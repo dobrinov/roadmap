@@ -1,0 +1,18 @@
+plan "Data roadmap"
+range Aug 2026 .. Jun 2027
+today 2026-11-27
+brand name "Data"
+
+process "Discovery → Build → Live"
+phase discovery "Discovery"  teal    dashed optional
+phase build     "Build"      blue    solid required
+phase live      "Live"       green   milestone required
+
+# Trust and safety
+## Fraud scoring for cards
+discovery  Jan 4 .. Feb 12    fraud-discovery  after payments:virtual-cards
+build      Feb 15 .. Mar 26   fraud-build
+live       Mar 31             fraud-live
+
+# Undecided
+## Spend insights v2   maybe Feb .. May

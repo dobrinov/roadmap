@@ -1,0 +1,9 @@
+node_modules
+dist
+out
+release
+.vite
+*.tsbuildinfo
+.DS_Store
+.env
+apps/desktop/build/release-notes.md

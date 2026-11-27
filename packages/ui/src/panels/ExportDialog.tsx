@@ -1,0 +1,97 @@
+import { useMemo, useState } from 'react';
+import type { Doc } from '@gantt/core';
+import { embedSnippet, exportHtml, exportSvg, svgToPng } from '../export';
+import type { ViewState } from '../layout';
+import type { ExportKind, PlanFile, Platform } from '../platform';
+import { type Theme, darkTheme, lightTheme } from '../theme';
+import { Icon } from '../icons';
+
+const FORMATS: Array<{ kind: ExportKind; name: string; desc: string }> = [
+  { kind: 'html', name: 'HTML', desc: 'One interactive file. Zoom, hover and click work offline, no server needed.' },
+  { kind: 'js', name: 'Embed', desc: 'A script that shows any .plan file inside Confluence, Notion or your own pages.' },
+  { kind: 'svg', name: 'SVG', desc: 'A sharp picture for docs, Figma and slides. Text stays selectable.' },
+  { kind: 'png', name: 'PNG', desc: 'An image at 2× for Slack, email and presentations.' },
+];
+
+export function ExportDialog({ doc, file, view, theme, logo, platform, onClose }: {
+  doc: Doc; file: PlanFile; view: ViewState; theme: Theme; logo: string | null; platform: Platform; onClose: () => void;
+}) {
+  const [kind, setKind] = useState<ExportKind>('html');
+  const [look, setLook] = useState<'app' | 'light' | 'dark' | 'transparent'>('app');
+  const [deps, setDeps] = useState(true);
+  const [today, setToday] = useState(true);
+  const [legend, setLegend] = useState(true);
+  const [showOpts, setShowOpts] = useState(false);
+  const [status, setStatus] = useState('');
+
+  const exportTheme: Theme = look === 'light' ? { ...lightTheme, accent: theme.accent, font: theme.font } : look === 'dark' ? { ...darkTheme, accent: theme.accent, font: theme.font } : theme;
+  const svg = useMemo(() => exportSvg(doc, {
+    view, theme: exportTheme, logo, dependencies: deps, todayLine: today, legend, transparent: look === 'transparent',
+  }), [doc, view, exportTheme, logo, deps, today, legend, look]);
+  const base = file.name.replace(/\.(plan|gantt)(space)?$/i, '');
+  const formats = view.company ? FORMATS.filter((f) => f.kind !== 'js') : FORMATS;
+  const current = FORMATS.find((f) => f.kind === kind)!;
+
+  const run = async () => {
+    setStatus('Exporting…');
+    try {
+      let ok = false;
+      if (kind === 'svg') ok = await platform.saveExport(`${base}.svg`, 'svg', svg);
+      else if (kind === 'png') ok = await platform.saveExport(`${base}.png`, 'png', await svgToPng(svg, 2));
+      else if (kind === 'html') {
+        const viewer = await platform.viewerScript();
+        ok = await platform.saveExport(`${base}.html`, 'html', exportHtml({ text: doc.text, title: doc.title ?? base, viewer, logo, theme: exportTheme.dark ? 'dark' : 'light', company: view.company }));
+      } else if (kind === 'js') {
+        ok = await platform.saveExport('plan-embed.js', 'js', await platform.viewerScript());
+      }
+      setStatus(ok ? (kind === 'js' ? 'Saved. Paste this next to your .plan file:' : 'Saved.') : '');
+    } catch (e) {
+      setStatus(`Export failed: ${(e as Error).message}`);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-label="Export">
+        <div className="modal-head">
+          <h2>Export</h2>
+          <button className="icon-btn small" aria-label="Close" onClick={onClose}><Icon name="close" size={12} /></button>
+        </div>
+        <div className="segmented wide" role="radiogroup" aria-label="Format">
+          {formats.map((f) => <button key={f.kind} role="radio" aria-checked={kind === f.kind} aria-pressed={kind === f.kind} onClick={() => { setKind(f.kind); setStatus(''); }}>{f.name}</button>)}
+        </div>
+        <p className="muted small">{current.desc}</p>
+        <div className="export-preview" dangerouslySetInnerHTML={{ __html: svg.replace(/^<\?xml[^>]*>/, '') }} />
+        {kind !== 'js' && (
+          <>
+            <button className="link small" onClick={() => setShowOpts(!showOpts)} aria-expanded={showOpts}>
+              <Icon name="chevron" size={10} style={{ transform: showOpts ? 'rotate(90deg)' : undefined }} /> Options
+            </button>
+            {showOpts && (
+              <div className="opts">
+                <div className="row gap">
+                  <span className="faint small opt-label">Look</span>
+                  {(['app', 'light', 'dark', 'transparent'] as const).map((l) => (
+                    <button key={l} className={`chip-btn${look === l ? ' on' : ''}`} onClick={() => setLook(l)}>{l === 'app' ? 'As in the app' : l[0]!.toUpperCase() + l.slice(1)}</button>
+                  ))}
+                </div>
+                <div className="row gap">
+                  <span className="faint small opt-label">Include</span>
+                  <label><input type="checkbox" checked={deps} onChange={(e) => setDeps(e.target.checked)} /> Dependencies</label>
+                  <label><input type="checkbox" checked={today} onChange={(e) => setToday(e.target.checked)} /> Today line</label>
+                  <label><input type="checkbox" checked={legend} onChange={(e) => setLegend(e.target.checked)} /> Legend</label>
+                </div>
+                <p className="faint small">Uses your current zoom and expanded rows.</p>
+              </div>
+            )}
+          </>
+        )}
+        {status && <p className="small">{status}</p>}
+        {status.startsWith('Saved. Paste') && <pre className="snippet">{embedSnippet(file.name)}</pre>}
+        <div className="modal-foot">
+          <button className="primary" onClick={run}>Export {current.name}</button>
+        </div>
+      </div>
+    </div>
+  );
+}

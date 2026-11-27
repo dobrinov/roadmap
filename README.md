@@ -1,0 +1,76 @@
+# Roadmap
+
+Timelines that live in plain-text files. Comment on the chart, and Claude updates the file.
+
+- **Visions → initiatives → phases.** Each initiative's spike, build, external waits, beta and GA sit on one line.
+- **Your process.** Pick Spike → Build → Beta → GA, Discovery → Spike → Ship, and so on, or define your own, with required and optional phases.
+- **Agreed vs flexible dates.** Mark committed dates `fixed`; everything else is a goal that can move.
+- **Plan health.** Late blockers, dependency clashes and broken rules are flagged. "Find options" asks Claude for two or three ways to fix one.
+- **Comments → edits.** Click a bar and write "Apple needs two more weeks"; Claude moves it and everything waiting on it.
+- **History.** Every change is a revision, with who made it and why. Revert to any point, or mark baselines.
+- **Done work out of the way.** Finished initiatives drop off the chart (**✓ N done** or D brings them back); done phases in active ones are greyed out.
+- **Zoom levels.** W shows every phase on its own row, M shows initiatives with their phases on one line, Q shows visions and launches.
+- **Presentation mode**, with your logo and colours.
+- **Export** to interactive HTML, an embeddable `<plan-chart>` script, SVG and PNG.
+- **Undecided** ideas, with or without a rough window.
+- **Company view.** A `.planspace` file rolls several team plans into one high-level roadmap. Links between teams (`after platform:au-region`) are drawn and checked, and any initiative opens its team's plan.
+- **Updates.** New versions download in the background, a banner offers "Restart to update", and "What's new" shows the changelog.
+
+The file format is documented in [docs/format.md](docs/format.md). See [examples/payments-h2.plan](examples/payments-h2.plan) and the company example, [examples/company.planspace](examples/company.planspace).
+
+## For people using it
+
+1. Download the installer for your computer (`.dmg` for Mac, `.exe` for Windows) and open it.
+2. Open Roadmap and choose **New plan**, or double-click any `.plan` file. To see several teams together, choose **Company view…** and pick their plans.
+3. To let Claude edit plans from comments, open **Settings** (the gear icon) → **App** and paste a Claude API key. It's stored in your system keychain.
+
+Plans are ordinary files. Put them in a shared drive or a git repository and everyone sees the same thing. If someone edits a file elsewhere (a text editor, a git pull, Claude Code), the app updates straight away and records the change in history.
+
+## For developers
+
+Requirements: Node 22+ and pnpm.
+
+```sh
+pnpm install
+pnpm test              # core, ui and agent tests
+pnpm typecheck
+pnpm dev:desktop       # the desktop app (Electron) with hot reload
+pnpm dev:web           # the same UI in a browser, with files in localStorage
+pnpm dist:desktop      # installers into apps/desktop/release
+pnpm release:desktop   # build and publish a release (see below)
+```
+
+### Releasing an update
+
+1. Bump `version` in `apps/desktop/package.json`.
+2. Add a `## <version> — <date>` section at the top of [CHANGELOG.md](CHANGELOG.md), written for the people who use the app. The test suite fails if it is missing.
+3. Run `GH_TOKEN=… pnpm release:desktop`. It copies that section into the release notes and publishes the installers and update feed to GitHub Releases (`build.publish` in `apps/desktop/package.json`).
+
+Installed apps check for updates at launch and every six hours. They download the update in the background, then show "Roadmap <version> is ready" with **Restart** and **What's new**. If the person ignores it, the update installs when they quit. After restarting, a "What's new" dialog lists every changelog section since the version they last saw. **Help → What's New** and **Check for Updates…** are in the menu.
+
+If Electron's binary fails to download, run `node node_modules/electron/install.js`.
+
+### Layout
+
+```
+packages/core     The .plan and .planspace parsers, scheduling, plan-health checks, edits, diffs. Pure TypeScript, no dependencies.
+packages/ui       React UI: chart, popovers, panels, presentation, export, themes. Talks to its host only via `Platform`.
+packages/agent    Claude integration: turns a comment or a problem into file edits, using a small set of tools.
+apps/desktop      Electron shell: files, file watching, history, keychain, menus, installers, auto-update.
+apps/web          The same UI in a browser. The starting point for the hosted version.
+apps/viewer       A standalone read-only viewer, bundled into HTML exports and the embed script.
+```
+
+### Design decisions
+
+- **Electron for the desktop app.** Everything is TypeScript: the chart, the parser and the Claude agent run unchanged in the desktop app today and in a server or browser for the web version tomorrow. That is the same approach Figma takes. Installers come from electron-builder (signed `.dmg` and `.exe` once certificates are added), and updates arrive through electron-updater.
+- **The file is the source of truth.** Every edit (yours, Claude's, or one made outside the app) is a minimal change to the text that keeps ids, comments and alignment. History is stored next to the app, so the folder you share stays clean.
+- **`Platform` interface (`packages/ui/src/platform.ts`).** The UI never touches the file system or network directly. The desktop implements it over IPC; a hosted web version implements it over an API, with company accounts, shared workspaces and real-time collaboration. `.plan` files stay exportable and importable, like `.fig` files.
+- **Claude.** The agent uses `claude-opus-5-5` through the Anthropic SDK's tool runner. Its tools are `shift_item` (moves dependents, never fixed dates), `set_flag`, `edit_lines`, `check_plan` and, in replan mode, `propose_option`. Every result is re-parsed, and a broken file is never saved. Server-side refusal fallbacks are enabled. On desktop the API key lives in the OS keychain; the hosted version will call Claude from its own backend.
+
+### Roadmap
+
+- [ ] Hosted web version: accounts, shared workspaces, comments stored per plan, live collaboration.
+- [ ] `gantt` CLI: `gantt check` and `gantt export --format svg|png|html` for CI and scripts.
+- [ ] Drag to move bars, with Claude explaining the knock-on effects.
+- [ ] Code signing and notarisation, and pointing `build.publish` in `apps/desktop/package.json` at the real GitHub repository. Automatic updates on macOS only work for a signed app.

@@ -1,0 +1,21 @@
+plan "Platform roadmap"
+range Aug 2026 .. Jun 2027
+today 2026-11-27
+brand name "Platform"
+
+process "Build → Wait → Live"
+phase discovery "Discovery"      teal    dashed optional
+phase build     "Build"          blue    solid required
+phase wait      "External wait"  red     hatched optional anywhere
+phase live      "Live"           green   milestone required
+
+# Run where our customers are
+## AU data residency
+build  Aug 1 .. Oct 15     residency-build  done
+wait   Oct 16 .. Nov 20    entity-account   "AU entity account"  by AWS
+live   Dec 12              au-region        "AU region live"     after entity-account
+
+# Faster, cheaper infrastructure
+## Event bus migration
+build  Oct 1 .. ~Apr 30    events-migrate   "Migrate services"
+live   May 4?              old-bus-off      "Old bus off"        after events-migrate

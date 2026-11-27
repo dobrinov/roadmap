@@ -1,0 +1,15 @@
+{
+  "name": "gantt-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.14.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @gantt/web dev",
+    "dev:desktop": "pnpm --filter @gantt/desktop dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "dist:desktop": "pnpm --filter @gantt/desktop dist",
+    "release:desktop": "pnpm --filter @gantt/desktop release"
+  }
+}

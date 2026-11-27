@@ -1,0 +1,145 @@
+import type { Brand } from '@gantt/core';
+
+/**
+ * Everything the UI needs from its host. The desktop app implements this
+ * over Electron IPC; a hosted web version implements it over an API.
+ */
+export interface PlanFile {
+  /** Opaque location (a file path on desktop, a document id on the web). */
+  path: string;
+  name: string;
+  text: string;
+}
+
+export interface Revision {
+  id: string;
+  at: number;
+  author: 'you' | 'claude';
+  /** Where the change came from: "comment", "replan", "editor", "file" (edited outside the app)… */
+  source: string;
+  message: string;
+  text: string;
+  baseline?: string;
+}
+
+export interface SaveMeta {
+  author: Revision['author'];
+  source: string;
+  message: string;
+}
+
+export interface AgentFocus {
+  itemId?: string;
+  initiativeId?: string;
+  issueId?: string;
+}
+
+export interface AgentRequest {
+  path: string;
+  text: string;
+  instruction: string;
+  focus?: AgentFocus;
+  /** "edit": change the plan. "options": propose up to three alternative plans. */
+  mode: 'edit' | 'options';
+}
+
+export interface AgentOption {
+  title: string;
+  outcome: string;
+  summary: string;
+  text: string;
+  recommended?: boolean;
+}
+
+export interface AgentResult {
+  ok: boolean;
+  summary: string;
+  /** The new file text (mode "edit"), when anything changed. */
+  text?: string;
+  options?: AgentOption[];
+  error?: string;
+}
+
+export interface Settings {
+  theme: 'system' | 'light' | 'dark';
+  hasApiKey: boolean;
+  /** Branding applied to plans that don't set their own. */
+  brand: Brand;
+  /** Logo shown when a plan doesn't set one (data URL). */
+  logo?: string | null;
+}
+
+export interface AppInfo {
+  version: string;
+  /** The version the person last saw "What's new" for; null on a first run. */
+  previousVersion: string | null;
+  /** CHANGELOG.md, shipped with the app. */
+  changelog: string;
+}
+
+/** Where an automatic update is. Hosts without updates (the hosted web app) stay "unsupported". */
+export type UpdateState =
+  | { kind: 'idle' }
+  | { kind: 'checking' }
+  | { kind: 'none'; manual: boolean }
+  | { kind: 'downloading'; version: string; percent: number }
+  | { kind: 'ready'; version: string; notes: string | null }
+  | { kind: 'error'; message: string; manual: boolean }
+  | { kind: 'unsupported' };
+
+export type ExportKind = 'svg' | 'png' | 'html' | 'js' | 'plan';
+
+export interface Platform {
+  kind: 'desktop' | 'web';
+  openFile(): Promise<PlanFile | null>;
+  readFile(path: string): Promise<PlanFile>;
+  /** Asks where to save a new plan and writes it. */
+  createFile(suggestedName: string, text: string): Promise<PlanFile | null>;
+  saveFile(path: string, text: string, meta: SaveMeta): Promise<void>;
+  recent(): Promise<Array<{ path: string; name: string }>>;
+  /** The plan to reopen on launch (the last one that was open), if any. */
+  restore(): Promise<PlanFile | null>;
+  /** Called when the open file changes on disk (another editor, git pull, Claude Code…). */
+  onExternalChange(cb: (file: PlanFile) => void): () => void;
+  /** Called when the OS or menu asks to open a file / start a new one. */
+  onCommand(cb: (cmd: { kind: 'open'; file: PlanFile } | { kind: 'new' } | { kind: 'new-space' } | { kind: 'present' } | { kind: 'export' } | { kind: 'whats-new' }) => void): () => void;
+  /** Watches these files for outside changes (a company view watches every team plan). */
+  watch(paths: string | string[] | null): void;
+
+  /** Reads a file referenced from another one (a team plan listed in a .planspace file). */
+  readLinked(fromPath: string, ref: string): Promise<PlanFile>;
+  /** Asks which plans make up a new company view, and where to save its .planspace file. */
+  createSpace(): Promise<PlanFile | null>;
+  /** Lets the user pick team plans to add to a company view; returns paths relative to it. */
+  pickPlans(spacePath: string): Promise<Array<{ path: string; name: string; title?: string }>>;
+
+  history(path: string): Promise<Revision[]>;
+  setBaseline(path: string, revisionId: string, name: string | null): Promise<void>;
+
+  /** Turns a logo reference in a plan (relative path or URL) into something an <img> can show. */
+  resolveAsset(path: string, ref: string): Promise<string | null>;
+  /** Lets the user pick a logo image; returns the reference to write into the plan. */
+  pickLogo(path: string): Promise<string | null>;
+
+  askClaude(req: AgentRequest, onProgress: (message: string) => void): Promise<AgentResult>;
+  cancelClaude(): void;
+
+  saveExport(defaultName: string, kind: ExportKind, data: string | Uint8Array): Promise<boolean>;
+  /** The standalone viewer bundle used for HTML and embed exports. */
+  viewerScript(): Promise<string>;
+
+  getSettings(): Promise<Settings>;
+  setSettings(patch: Partial<Omit<Settings, 'hasApiKey'>>): Promise<Settings>;
+  /** Stores the Claude API key in the OS keychain. Empty string removes it. */
+  setApiKey(key: string): Promise<Settings>;
+  setFullscreen(on: boolean): void;
+
+  appInfo(): Promise<AppInfo>;
+  /** Remembers that "What's new" for this version has been shown. */
+  markSeen(version: string): void;
+  updateState(): Promise<UpdateState>;
+  onUpdate(cb: (state: UpdateState) => void): () => void;
+  checkForUpdates(): void;
+  /** Restarts the app into the downloaded update. */
+  installUpdate(): void;
+}

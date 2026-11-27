@@ -1,0 +1,64 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { computeIssues, countable, parse } from '@gantt/core';
+import { Chart } from './Chart';
+import { computeLayout, defaultView, type ViewState, type Zoom } from './layout';
+import { DoneToggle, KeyBar } from './KeyBar';
+import { Presentation } from './Presentation';
+import type { Platform } from './platform';
+import { applyTheme, themeFor } from './theme';
+import { Icon } from './icons';
+
+const noopPlatform = {
+  history: async () => [],
+  setFullscreen: (on: boolean) => {
+    if (on) document.documentElement.requestFullscreen?.().catch(() => {});
+    else if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  },
+} as unknown as Platform;
+
+/** Read-only chart for exported HTML files and the embed script. */
+export function Viewer({ text, logo, mode = 'light', company = false }: { text: string; logo?: string | null; mode?: 'light' | 'dark'; company?: boolean }) {
+  const doc = useMemo(() => parse(text), [text]);
+  const issues = useMemo(() => computeIssues(doc), [doc]);
+  const [view, setView] = useState<ViewState>(() => ({ ...defaultView(doc), company }));
+  const [selected, setSelected] = useState<string | null>(null);
+  const [showKey, setShowKey] = useState(false);
+  const [allDeps, setAllDeps] = useState(false);
+  const [present, setPresent] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const theme = useMemo(() => themeFor(doc.brand, mode), [doc.brand, mode]);
+  const layout = useMemo(() => computeLayout(doc, view, issues), [doc, view, issues]);
+  useEffect(() => { if (root.current) applyTheme(theme, root.current); }, [theme]);
+  const counted = countable(issues);
+
+  return (
+    <div className="app viewer" ref={root}>
+      <header className="topbar">
+        <div className="title">
+          {logo && <img src={logo} alt="" className="logo" />}
+          <span className="plan-name">{doc.title ?? 'Plan'}</span>
+          {doc.brand.name && <span className="faint small">{doc.brand.name}</span>}
+        </div>
+        <div className="actions">
+          {counted.length > 0 && <span className="issues-pill static watch" title={counted.map((i) => i.title).join('\n')}><span className="dot" />{counted.length} issue{counted.length === 1 ? '' : 's'}</span>}
+          <DoneToggle view={view} hidden={layout.doneLanes} onView={setView} />
+          <div className="segmented" role="group" aria-label="Zoom">
+            {(['week', 'month', 'quarter'] as Zoom[]).map((z) => (
+              <button key={z} aria-pressed={view.zoom === z} onClick={() => setView({ ...view, zoom: z })}>{z[0]!.toUpperCase()}</button>
+            ))}
+          </div>
+          <button className={`icon-btn${showKey ? ' on' : ''}`} aria-label="Key" title="Key and filters" onClick={() => setShowKey(!showKey)}><Icon name="key" /></button>
+          <button className="icon-btn" aria-label="Present" title="Present" onClick={() => setPresent(true)}><Icon name="present" /></button>
+        </div>
+      </header>
+      {showKey && <KeyBar doc={doc} view={view} onView={setView} allDeps={allDeps} onAllDeps={setAllDeps} />}
+      <div className="body">
+        <main className="main">
+          <Chart doc={doc} layout={layout} theme={theme} issues={issues} allDeps={allDeps} selected={selected} onSelect={setSelected} readOnly
+            onToggle={(id) => setView((v) => ({ ...v, collapsed: { ...v.collapsed, [id]: !(v.collapsed[id] ?? false) } }))} />
+        </main>
+      </div>
+      {present && <Presentation doc={doc} issues={issues} theme={theme} logo={logo ?? null} platform={noopPlatform} path="" company={company} onExit={() => setPresent(false)} />}
+    </div>
+  );
+}

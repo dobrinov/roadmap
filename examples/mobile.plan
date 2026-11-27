@@ -1,0 +1,22 @@
+plan "Mobile roadmap"
+range Aug 2026 .. Jun 2027
+today 2026-11-27
+brand name "Mobile"
+
+process "Design → Build → Beta → Release"
+phase design    "Design"   pink    solid optional
+phase build     "Build"    blue    solid required
+phase beta      "Beta"     amber   solid optional
+phase release   "Release"  green   milestone required
+
+# A calmer, faster app
+## App redesign
+design   Aug 1 .. Sep 15     redesign-design  done
+build    Sep 16 .. Nov 15    redesign-build   done
+beta     Nov 16 .. Dec 14    redesign-beta
+release  Dec 15              redesign-release  fixed
+
+## Add cards to wallets from the app
+build    Nov 15 .. Jan 10    wallet-build     after payments:apple-pay
+beta     Jan 11 .. Feb 14    wallet-beta
+release  Feb 15              wallet-release

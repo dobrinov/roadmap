@@ -1,0 +1,8 @@
+space "Company roadmap"
+today 2026-11-27
+range Aug 2026 .. Jun 2027
+
+team payments  payments-h2.plan  "Payments"
+team platform  platform.plan     "Platform"
+team mobile    mobile.plan       "Mobile"
+team data      data.plan         "Data"
