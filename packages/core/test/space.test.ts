@@ -41,6 +41,14 @@ describe('company view', () => {
     expect(c.doc.phases.filter((p) => p.name === 'Build')).toHaveLength(1);
   });
 
+  test('the company text names each plan above its goals, so exports show it too', () => {
+    const c = load();
+    expect(c.text).toContain('section "Payments"');
+    const again = parse(c.text);
+    expect(again.diagnostics).toEqual([]);
+    expect(again.sections.map((x) => [x.title, x.visionIds])).toEqual(c.plans.map((p) => [p.name, p.visionIds]));
+  });
+
   test('cross-team links resolve to items and to initiatives', () => {
     const c = load();
     expect(c.doc.itemById.get('payments--region-ga')!.after).toContain('platform--au-region');

@@ -235,6 +235,66 @@ function ItemPanel({ doc, it, issues, commit, select, onOptions, onClose }: { do
   );
 }
 
+/**
+ * The phase card's Edit tab: its name, dates, who does it, its line, and what it waits on.
+ * Done, agreed, blocked, moving and deleting are on the card's Overview tab.
+ */
+export function PhaseEdit({ doc, it, commit, select }: { doc: Doc; it: Item; commit: (text: string, message: string) => void; select: (id: string) => void }) {
+  const ph = doc.phaseById.get(it.phase)!;
+  const ini = doc.initiatives.find((i) => i.id === it.initiativeId)!;
+  const ms = isEvent(doc, it);
+  const name = itemTitle(doc, it);
+  const holds = dependentsOf(doc, it.id);
+  const candidates = doc.items.filter((x) => x.id !== it.id && !it.after.includes(x.id) && !holds.some((h) => h.id === x.id));
+  const move = (ds: number, de: number, what: string) => commit(setItemDates(doc, it.id, it.start + ds, it.end + de), `${name} ${what}`);
+  const setStart = (d: Day | null) => {
+    if (d === null || d === it.start) return;
+    if (ms) move(d - it.start, d - it.start, `moved to ${formatShort(d)}`);
+    else if (d <= it.end) commit(setItemDates(doc, it.id, d, it.end), `${name} now starts ${formatShort(d)}`);
+    else move(d - it.start, d - it.start, `now starts ${formatShort(d)}`);
+  };
+  const setEnd = (d: Day | null) => { if (d !== null && d !== it.end) move(0, Math.max(it.start, d) - it.end, `now ends ${formatShort(Math.max(it.start, d))}`); };
+  return (
+    <>
+      <div className="field">
+        <label htmlFor="pc-label">Name</label>
+        <TextField id="pc-label" value={it.label ?? ''} label="Name" placeholder={ph.name}
+          onCommit={(v) => commit(setItemLabel(doc, it.id, v || null), v ? `Renamed to ${v}` : `${ini.title} ${ph.name.toLowerCase()} has no name of its own now`)} />
+      </div>
+      <div className="field">
+        <span className="lab">{ms ? 'Date' : 'Dates'}{!ms && <span className="faint"> · {weeks(it.start, it.end)}{it.softEnd ? ', soft end' : ''}{it.tentative ? ', tentative' : ''}</span>}</span>
+        {ms
+          ? <DateField doc={doc} value={it.start} label="Date" onCommit={setStart} />
+          : <div className="two"><DateField doc={doc} value={it.start} label="Start" onCommit={setStart} /><DateField doc={doc} value={it.end} label="End" onCommit={setEnd} /></div>}
+        {!ms && <div className="row gap"><button className="small" onClick={() => move(0, -7, 'is a week shorter')} disabled={it.end - 7 < it.start}>A week shorter</button><button className="small" onClick={() => move(0, 7, 'is a week longer')}>A week longer</button></div>}
+      </div>
+      <div className="field">
+        <label htmlFor="pc-by">{ph.anywhere ? 'Waiting on' : <>Done by <span className="faint">· if another team does it</span></>}</label>
+        <TextField id="pc-by" value={it.by ?? ''} label={ph.anywhere ? 'Waiting on' : 'Done by'} placeholder={ph.anywhere ? 'e.g. Apple, Legal' : 'e.g. Mobile team'}
+          onCommit={(v) => commit(setItemBy(doc, it.id, v || null), v ? `${name} ${ph.anywhere ? 'waits on' : 'is done by'} ${v}` : `${name}: cleared who ${ph.anywhere ? 'it waits on' : 'does it'}`)} />
+      </div>
+      <div className="field">
+        <label htmlFor="pc-after">Depends on</label>
+        <select id="pc-after" value="" onChange={(e) => { const on = doc.itemById.get(e.target.value); if (on) commit(addDependency(doc, it.id, on.id), `${name} now waits on ${itemTitle(doc, on)}`); }}>
+          <option value="">+ Add something it waits on…</option>
+          {doc.initiatives.filter((i) => i.items.some((x) => candidates.includes(x))).map((i) => (
+            <optgroup key={i.id} label={i.title}>{i.items.filter((x) => candidates.includes(x)).map((x) => <option key={x.id} value={x.id}>{x.label ?? doc.phaseById.get(x.phase)?.name} · {formatShort(x.end)}</option>)}</optgroup>
+          ))}
+        </select>
+      </div>
+      {it.lane && (
+        <div className="field"><span className="lab">Line</span>
+          <div className="row gap"><span className="small grow">Line {it.lane}, where you put it</span>
+            <button className="link small" onClick={() => commit(setItemLane(doc, it.id, null), `${name} goes on whichever line fits`)}>Make automatic</button></div>
+        </div>
+      )}
+      <div className="row gap">
+        <button className="link small" onClick={() => select(`#${ini.id}`)}>{ini.title} settings <Icon name="right" size={10} /></button>
+      </div>
+    </>
+  );
+}
+
 function InitiativePanel({ doc, ini, issues, commit, select, onOptions, onClose }: { doc: Doc; ini: Initiative; issues: Issue[] } & InspectorActions) {
   const [blocking, setBlocking] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);

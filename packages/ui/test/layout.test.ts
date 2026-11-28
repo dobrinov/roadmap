@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeIssues, parse } from '@gantt/core';
 import { SAMPLE_PLAN, SAMPLE_COMPANY } from '../../core/test/fixtures';
-import { computeLayout, defaultView, fillLayout, fitLabel, relatedTo, setAllGroups, toggleGroup, upstreamOf } from '../src/layout';
+import { computeLayout, defaultView, fillLayout, fitLabel, msRight, relatedTo, setAllGroups, toggleGroup, upstreamOf } from '../src/layout';
 
 const expandedView = (d: typeof doc) => setAllGroups(defaultView(d), false);
 
@@ -63,6 +63,48 @@ describe('blocked', () => {
     const row = l.rows.find((r) => r.title === 'Vendor portal')!;
     const note = row.segs.find((g) => g.kind === 'note') as { text: string; tone?: string } | undefined;
     expect(note).toMatchObject({ text: "Blocked: Legal hasn't signed off the vendor terms", tone: 'risk' });
+  });
+
+  it('turns a blocked initiative\'s open bars and milestones red, but not work waiting on it', () => {
+    const d = parse('plan "A"\ntoday 2026-11-27\n# V\n## One  blocked "why"\nbuild Dec 1 +2w one-build\nga Dec 20 one-ga after one-build\n## Two\nbuild Jan 4 +2w two-build after one-ga');
+    const l = computeLayout(d, expandedView(d), computeIssues(d));
+    const colorOf = (id: string) => l.rows.flatMap((r) => r.segs).find((g) => (g.kind === 'bar' && g.itemIds.includes(id)) || (g.kind === 'ms' && g.itemId === id)) as { colors: { border: string } } | undefined;
+    expect(colorOf('one-build')?.colors.border).toBe('#DC2626');
+    expect(colorOf('one-ga')?.colors.border).toBe('#DC2626');
+    expect(colorOf('two-build')?.colors.border).not.toBe('#DC2626');
+  });
+
+  it('a dot takes its worst problem\'s colour and lists every problem on the row, and a goal\'s lists everything under it', () => {
+    // One is late (a warning) and blocked (red); Two waits on it.
+    const d = parse('plan "A"\ntoday 2026-11-27\n# V\n## One  blocked "why"\nbuild Nov 1 +2w one-build\nga Dec 20 one-ga after one-build\n## Two\nbuild Jan 4 +2w two-build after one-ga');
+    const l = computeLayout(d, expandedView(d), computeIssues(d));
+    const one = l.rows.find((r) => r.title === 'One')!;
+    expect(one.status?.tone).toBe('risk');
+    expect(one.problems?.[0]).toBe('Blocked: why');
+    expect(one.problems!.length).toBeGreaterThan(1);
+    const goal = l.rows.find((r) => r.kind === 'vision' && r.title === 'V')!;
+    expect(goal.status?.tone).toBe('risk');
+    expect(goal.problems).toEqual(expect.arrayContaining(['One: Blocked: why', 'Two: Waiting on One, which is blocked']));
+    expect(goal.problems!.length).toBe(one.problems!.length + 1);
+    // Late and blocked: the bar, its "+Nd" badge and the late line are red.
+    const segs = one.segs;
+    expect(segs.find((g) => g.kind === 'bar' && g.itemIds.includes('one-build'))).toMatchObject({ late: expect.stringMatching(/^\+\d+d$/), blocked: true });
+    expect(segs.find((g) => g.kind === 'tail' && g.itemId === 'one-build')).toMatchObject({ blocked: true });
+  });
+});
+
+describe('launch labels', () => {
+  it('a link from a launch starts after its date label, and a blocked note leaves room for the link handle', () => {
+    const d = parse('plan "A"\ntoday 2026-11-27\n# V\n## One  blocked "why"\nbuild Dec 1 +2w one-build\nga Jan 20 one-ga after one-build\n## Two\nbuild Mar 1 +2w two-build after one-ga');
+    const l = computeLayout(d, expandedView(d), computeIssues(d));
+    const row = l.rows.find((r) => r.title === 'One')!;
+    const ms = row.segs.find((g) => g.kind === 'ms' && g.itemId === 'one-ga') as { cx: number; size: number; label: string; showLabel: boolean };
+    expect(ms.showLabel).toBe(true);
+    const end = msRight(ms, l.scale);
+    const dep = l.deps.find((x) => x.from === 'one-ga' && x.to === 'two-build')!;
+    expect(Number(/^M([\d.]+)/.exec(dep.d)![1])).toBeGreaterThan(end);
+    const note = row.segs.find((g) => g.kind === 'note') as { x: number };
+    expect(note.x).toBeGreaterThanOrEqual(end + 26);
   });
 });
 
@@ -130,6 +172,17 @@ describe('presentation layout', () => {
 });
 
 describe('company layout', () => {
+  it('shows plan headings from the plan text alone (exports, presentations), but not on a single goal', async () => {
+    const { buildCompany, computeIssues: issuesOf, parse: p, parseSpace } = await import('@gantt/core');
+    const space = parseSpace(SAMPLE_COMPANY['company.planspace']!);
+    const c = buildCompany(space, space.teams.map((ref) => ({ ref, doc: p(SAMPLE_COMPANY[ref.path]!) })));
+    const doc = p(c.text);
+    const view = { zoom: 'month' as const, collapsed: {}, hiddenPhases: {}, company: true };
+    expect(computeLayout(doc, view, issuesOf(doc)).rows.filter((r) => r.kind === 'section').map((r) => r.title)).toEqual(['Payments', 'Platform', 'Mobile', 'Data']);
+    const one = computeLayout(doc, { ...view, onlyVision: doc.visions[0]!.id }, issuesOf(doc));
+    expect(one.rows.some((r) => r.kind === 'section')).toBe(false);
+  });
+
   it('puts each plan\'s goals under a heading with its name, which can be folded away', async () => {
     const { buildCompany, computeIssues: issuesOf, parse: p, parseSpace } = await import('@gantt/core');
     const space = parseSpace(SAMPLE_COMPANY['company.planspace']!);

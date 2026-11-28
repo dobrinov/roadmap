@@ -1,7 +1,7 @@
 import {
   type Day, type Doc, type Initiative, type Issue, type Item, type LaneMode, type Status, type Vision,
   MONTHS, MONTHS_LONG, addMonths, dayFromYMD, docRange, docToday, formatShort, initiativeStatus, itemTitle, ownLabel,
-  blockedItems, isEvent, phaseColors, statusOf, ymd,
+  blockedItems, isEvent, phaseColors, slugify, statusOf, ymd,
 } from '@gantt/core';
 
 export type Zoom = 'week' | 'month' | 'quarter';
@@ -44,9 +44,9 @@ export interface Colors { fill: string; border: string; text: string; soft: stri
 
 export type Seg =
   /** `neutral`: drawn in the theme's quiet grey instead of a phase colour (collapsed groups). */
-  | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean }
+  | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean; /** Blocked: drawn red, its late badge too. */ blocked?: boolean }
   | { kind: 'ms'; cx: number; cy: number; size: number; itemId: string; label: string; tip: string; colors: Colors; tentative: boolean; fixed: boolean; done: boolean; showLabel: boolean; neutral?: boolean; /** Joined to the bar it ends and waits on it. */ linked?: boolean }
-  | { kind: 'tail'; x: number; w: number; top: number; h: number; itemId: string; label: string; tip: string }
+  | { kind: 'tail'; x: number; w: number; top: number; h: number; itemId: string; label: string; tip: string; /** Blocked work is late in red, not amber. */ blocked?: boolean }
   | { kind: 'pill'; x: number; w: number; top: number; h: number; tone: Status['tone']; tip: string; pickId?: string }
   /** maybe: an undecided idea's rough window; window: a committed timeframe with no phases yet; track: the timeframe behind its phases. */
   | { kind: 'band'; x: number; w: number; top: number; h: number; label: string; tip: string; variant?: 'maybe' | 'window' | 'track' }
@@ -75,6 +75,8 @@ export interface Row {
   lanes?: { mode: LaneMode; own: boolean; count: number; overlaps: boolean };
   /** Initiative rows: why it is blocked ('' when no reason was given). */
   blocked?: string;
+  /** Every problem on this row (for goals and plans, everything under them), worst first, for the tooltip on its dot. */
+  problems?: string[];
   /** Vision rows: every item in the group (a collapsed row stands for all of them). */
   itemIds?: string[];
   /** Summary rows (collapsed): what sits under each spot, for the hover tooltip. */
@@ -149,6 +151,8 @@ export const PAUSE_DAYS = 7;
 const DONE_COLORS: Colors = phaseColors('slate');
 /** Late work, in the collapsed timeline. */
 const LATE_COLORS: Colors = { fill: '#FEF3C7', border: '#F59E0B', text: '#78350F', soft: '#FFFBEB' };
+/** Open work in a blocked initiative. */
+const BLOCKED_COLORS: Colors = { fill: '#FEE2E2', border: '#DC2626', text: '#7F1D1D', soft: '#FEF2F2' };
 
 export function isUndecidedVision(v: Vision): boolean {
   return v.initiatives.length > 0 && v.initiatives.every((i) => !!i.maybe);
@@ -175,6 +179,12 @@ export function setAllGroups(view: ViewState, collapse: boolean): ViewState {
 
 function charsFit(width: number, fontPx = 11): number {
   return Math.floor((width - 14) / (fontPx * 0.56));
+}
+
+/** Where a launch's drawn date label ends (its diamond's right edge when it has none): links and handles start after it. */
+export function msRight(g: { cx: number; size: number; label: string; showLabel: boolean }, k = 1): number {
+  // The label starts 7px after the diamond; 11px text runs about 0.6em a character.
+  return g.cx + g.size / 2 + (g.showLabel ? 7 * k + g.label.length * 11 * k * 0.6 : 0);
 }
 
 export function fitLabel(text: string, width: number, fontPx = 11): string {
@@ -274,8 +284,9 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   /** Done work in an active initiative stays on its line, greyed out. */
   const held = blockedItems(doc);
   // Done is grey, blocked red, late amber; everything else its phase colour.
-  // No red on the timeline: blocked work keeps its phase colour and says why in a note; problems are listed in plan health.
-  const colorsOf = (it: Item) => (it.done ? DONE_COLORS : overdue.has(it.id) ? LATE_COLORS : phaseColors(phaseOf(it).color));
+  // Only a blocked initiative's own open work turns red (it also says why in a note); work waiting on it keeps its colour.
+  const isBlocked = (it: Item) => !it.done && !!held.get(it.id)?.direct;
+  const colorsOf = (it: Item) => (it.done ? DONE_COLORS : isBlocked(it) ? BLOCKED_COLORS : overdue.has(it.id) ? LATE_COLORS : phaseColors(phaseOf(it).color));
   const phaseOf = (it: Item) => doc.phaseById.get(it.phase)!;
   const isMs = (it: Item) => isEvent(doc, it);
   const overdue = new Set(issues.filter((i) => i.kind === 'overdue').map((i) => i.itemId));
@@ -310,8 +321,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     return {
       kind: 'bar', x, w, top: Math.round((rowH - h) / 2), h, itemIds: group.map((g) => g.id), late,
       label: shown, full: compact ? undefined : titles.join(' + '), when: compact ? undefined : `${whenText(it)}${flags ? ` · ${flags}` : ''}`, tip: `${titles.join(' + ')} · ${whenText(it)}${flags ? ` · ${flags}` : ''}`,
-      colors: allDone ? DONE_COLORS : group.some((g) => !g.done && overdue.has(g.id)) ? LATE_COLORS : phaseColors(ph.color), style: ph.style === 'milestone' || allDone ? 'solid' : ph.style, soft: it.softEnd && !allDone,
-      fixed: group.some((g) => g.fixed), done: allDone,
+      colors: allDone ? DONE_COLORS : group.some(isBlocked) ? BLOCKED_COLORS : group.some((g) => !g.done && overdue.has(g.id)) ? LATE_COLORS : phaseColors(ph.color), style: ph.style === 'milestone' || allDone ? 'solid' : ph.style, soft: it.softEnd && !allDone,
+      fixed: group.some((g) => g.fixed), done: allDone, blocked: !allDone && group.some(isBlocked),
       comments: group.reduce((n, g) => n + (comments[g.id] ?? 0), 0), compact,
     };
   };
@@ -342,7 +353,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         const x = X(it.end + 1);
         const w = Math.max(6, X(today + 1) - x);
         const h = barH(rowH);
-        out.push({ kind: 'tail', x, w, top: Math.round((rowH - h) / 2), h, itemId: it.id, label: `+${today - it.end}d`, tip: `${itemTitle(doc, it)} is ${today - it.end} days late: it was due ${formatShort(it.end)} and is still open` });
+        out.push({ kind: 'tail', x, w, top: Math.round((rowH - h) / 2), h, itemId: it.id, label: `+${today - it.end}d`, blocked: isBlocked(it), tip: `${itemTitle(doc, it)} is ${today - it.end} days late: it was due ${formatShort(it.end)} and is still open` });
       }
     }
     // Late tails go underneath so they never cover the next phase.
@@ -508,10 +519,39 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     const t = initiativeStatus(doc, ini, issues, today).tone;
     return t === 'risk' || t === 'watch';
   };
+  type Problem = { tone: 'risk' | 'watch'; text: string };
+  const worstFirst = (a: Problem, b: Problem) => (a.tone === 'risk' ? 0 : 1) - (b.tone === 'risk' ? 0 : 1);
+  /** Every problem with this work, worst first: blocked, then each error and warning on its items. */
+  const problemsOf = (items: Item[], status: Status): Problem[] => {
+    const ids = new Set(items.map((i) => i.id));
+    const out: Problem[] = [];
+    const hold = items.map((i) => held.get(i.id)).filter((b) => !!b);
+    const own = hold.find((b) => b.direct);
+    if (own) out.push({ tone: 'risk', text: `Blocked${own.initiative.blocked!.reason ? `: ${own.initiative.blocked!.reason}` : ''}` });
+    else if (hold[0]) out.push({ tone: 'risk', text: `Waiting on ${hold[0].initiative.title}, which is blocked` });
+    for (const x of issues) {
+      if (x.kind === 'blocked' || !x.itemId || !ids.has(x.itemId) || (x.severity !== 'error' && x.severity !== 'warning')) continue;
+      if (!out.some((p) => p.text === x.title)) out.push({ tone: x.severity === 'error' ? 'risk' : 'watch', text: x.title });
+    }
+    // Not an issue as such, but still flagged (e.g. waiting on someone else).
+    if (!out.length && (status.tone === 'risk' || status.tone === 'watch')) out.push({ tone: status.tone, text: status.text });
+    return out.sort(worstFirst);
+  };
+  /** A row's dot: the worst colour among its problems (red over amber), and all of them listed in its tooltip. */
+  const withProblems = (status: Status, problems: Problem[]): { status: Status; problems?: string[] } => (problems.length
+    ? { status: { tone: problems[0]!.tone, text: status.tone === problems[0]!.tone ? status.text : problems[0]!.text }, problems: problems.map((p) => p.text) }
+    : { status });
+  const initiativeProblems = (ini: Initiative) => withProblems(initiativeStatus(doc, ini, issues, today), ini.maybe ? [] : problemsOf(ini.items, initiativeStatus(doc, ini, issues, today)));
+  /** Goals and plans: every problem of every initiative under them, each named after its initiative. */
+  const parentStatus = (inis: Initiative[], items: Item[]) => withProblems(statusOf(doc, items, issues, today),
+    inis.filter((i) => !i.maybe).flatMap((ini) => problemsOf(ini.items, initiativeStatus(doc, ini, issues, today)).map((p) => ({ ...p, text: `${ini.title}: ${p.text}` }))).sort(worstFirst));
   // Undecided ideas always come last, wherever they are in the file.
   const undecidedLast = (vs: Vision[]) => [...vs.filter((v) => !isUndecidedVision(v)), ...vs.filter(isUndecidedVision)];
   // Company view: each plan's goals together, under its name (its undecided ideas last within it).
-  const sections = view.sections?.length ? view.sections : null;
+  // Passed in (the app knows each plan's team), else the plan's own `section` lines (exports, presentations).
+  const sections = view.onlyVision ? null : view.sections?.length ? view.sections
+    : doc.sections?.length ? doc.sections.map((x, i) => ({ id: `${slugify(x.title) || 'plan'}-${i + 1}`, title: x.title, visionIds: x.visionIds }))
+    : null;
   const sectionOf = new Map<string, NonNullable<ViewState['sections']>[number]>();
   for (const sec of sections ?? []) for (const id of sec.visionIds) sectionOf.set(id, sec);
   const ordered = sections
@@ -536,7 +576,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
       const sh = sz(44);
       rows.push({
         key: `s:${sec.id}`, kind: 'section', depth: 0, y, h: sh, title: sec.title, canToggle: true, expanded: !shut, undecided: false, visionId: key,
-        status: statusOf(doc, all, issues, today), segs: shut ? stacked(inis, sh) : [], spots: shut ? spotsFor(all) : undefined, itemIds: all.map((it) => it.id), line: -1,
+        ...parentStatus(inis, all), segs: shut ? stacked(inis, sh) : [], spots: shut ? spotsFor(all) : undefined, itemIds: all.map((it) => it.id), line: -1,
       });
       if (shut) for (const it of all) itemY.set(it.id, y + sh / 2);
       y += sh;
@@ -565,7 +605,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     }
     rows.push({
       key: `v:${v.id}`, kind: 'vision', depth: 0, y, h, title: v.title, canToggle, expanded, undecided, visionId: v.id,
-      status: undecided ? { tone: 'maybe', text: 'Ideas we have not committed to yet' } : statusOf(doc, items, issues, today), segs, spots, itemIds: items.map((it) => it.id), line: v.line,
+      ...(undecided ? { status: { tone: 'maybe', text: 'Ideas we have not committed to yet' } as Status } : parentStatus(v.initiatives, items)), segs, spots, itemIds: items.map((it) => it.id), line: v.line,
     });
     if (!expanded) for (const it of items) { itemY.set(it.id, y + h / 2); collapsedIn.set(it.id, v.id); }
     y += h;
@@ -623,16 +663,17 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
       }
       // A blocked initiative says why, in red, just after its last phase (in week view, on its own row).
       if (ini.blocked && !ini.maybe) {
-        const ends = isegs.map((g) => (g.kind === 'bar' ? g.x + g.w : g.kind === 'ms' ? g.cx + g.size + (g.showLabel ? 7 + g.label.length * 6.2 * k : 0) : g.kind === 'tail' ? g.x + g.w : 0));
+        const ends = isegs.map((g) => (g.kind === 'bar' ? g.x + g.w : g.kind === 'ms' ? msRight(g, k) : g.kind === 'tail' ? g.x + g.w : 0));
         const open = ini.items.filter((it) => visible(it) && !it.done);
-        const x = isegs.length && !week ? Math.max(...ends) + 12 : open.length ? X(Math.min(...open.map((it) => it.start))) : X(today) + 12;
+        // Far enough along that the link handle (just after the last phase) never sits on the note.
+        const x = isegs.length && !week ? Math.max(...ends) + 28 * k : open.length ? X(Math.min(...open.map((it) => it.start))) : X(today) + 12;
         const reason = ini.blocked.reason || 'no reason given';
         const text = `Blocked: ${reason.length > 70 ? `${reason.slice(0, 69)}…` : reason}`;
         isegs = [...isegs, { kind: 'note', x, y: Math.min(ih, baseH) / 2 + 4 * k, text, tone: 'risk', tip: `${ini.title} is blocked: ${reason}` }];
       }
       rows.push({
         key: `i:${ini.id}`, kind: 'initiative', depth: 1, y, h: ih, title: ini.title, canToggle: false, expanded: false, undecided: !!ini.maybe, blocked: ini.blocked?.reason, lanes: lanesInfo,
-        visionId: v.id, initiativeId: ini.id, status: initiativeStatus(doc, ini, issues, today), segs: isegs, line: ini.line,
+        visionId: v.id, initiativeId: ini.id, ...initiativeProblems(ini), segs: isegs, line: ini.line,
       });
       if (!week || company) for (const it of ini.items) itemY.set(it.id, y + baseH / 2 + (laneOf.get(it.id) ?? 0) * LANE);
       y += ih;
@@ -668,6 +709,9 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     const dx = Math.max(24, Math.abs(x2 - x1) / 2);
     return `M${x1} ${y1} C${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
   };
+  /** Launches drawn with a date label: their links start after the label, so the line never runs through it. */
+  const labelEnd = new Map<string, number>();
+  for (const r of rows) for (const g of r.segs) if (g.kind === 'ms' && g.showLabel) labelEnd.set(g.itemId, msRight(g, k) + 2);
   if (view.zoom !== 'quarter') {
     for (const t of doc.items) {
       for (const sid of t.after) {
@@ -680,7 +724,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         const y1 = itemY.get(s.id);
         const y2 = itemY.get(t.id);
         if (y1 === undefined || y2 === undefined) continue;
-        const x1 = isMs(s) ? X(s.start) + ppd / 2 + 8 : X(s.end + 1);
+        const x1 = isMs(s) ? labelEnd.get(s.id) ?? X(s.start) + ppd / 2 + 8 : X(s.end + 1);
         const x2 = isMs(t) ? X(t.start) + ppd / 2 - 8 : X(t.start);
         const from = summarised ? `#${s.initiativeId}` : s.id;
         const to = summarised ? `#${t.initiativeId}` : t.id;

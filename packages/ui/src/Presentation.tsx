@@ -287,6 +287,8 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
     || (!!ini.window && ini.window.end >= from && ini.window.start <= to));
   const visions = doc.visions.filter((v) => !isUndecidedVision(v) && v.initiatives.some(inWindow));
   const undecided = doc.initiatives.filter((ini) => ini.maybe);
+  /** Company view: the plan a goal comes from. */
+  const planOf = (visionId: string) => doc.sections?.find((x) => x.visionIds.includes(visionId))?.title;
   const range = docRange(doc);
   const span = `${formatShort(Math.max(from, range.start))} – ${formatShort(Math.min(to, range.end))}`;
 
@@ -345,10 +347,10 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
         const committed = v.initiatives.filter(inWindow).length;
         const dates = items.length ? `${formatShort(Math.max(from, Math.min(...items.map((x) => x.start))))} – ${formatShort(Math.min(to, Math.max(...items.map((x) => x.end))))}` : '';
         s.push({
-          key: v.id, label: v.title,
+          key: v.id, label: planOf(v.id) ? `${planOf(v.id)} · ${v.title}` : v.title,
           render: () => (
             <div className="slide">
-              {head(v.title, <><span className={`tone ${st.tone}`}>{st.text}</span>{dates && <span>{dates}</span>}<span>{committed} initiative{committed === 1 ? '' : 's'}</span></>)}
+              {head(v.title, <>{planOf(v.id) && <span>{planOf(v.id)}</span>}<span className={`tone ${st.tone}`}>{st.text}</span>{dates && <span>{dates}</span>}<span>{committed} initiative{committed === 1 ? '' : 's'}</span></>)}
               {chart(v.id, 'month')}
             </div>
           ),

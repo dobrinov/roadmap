@@ -13,7 +13,7 @@ import { CommentBox } from './CommentBox';
 import { ItemToolbar } from './ItemToolbar';
 import { PlanTitle } from './PlanTitle';
 import { AskBar, type Proposal } from './AskBar';
-import { Inspector } from './Inspector';
+import { Inspector, PhaseEdit } from './Inspector';
 import { ViewMenu } from './ViewMenu';
 import { PhaseActions } from './PhaseActions';
 import { loadView, saveView, withSaved } from './viewMemory';
@@ -75,9 +75,6 @@ function Workspace({ platform }: { platform: Platform }) {
   }, []);
   /** An item id, "#<initiative>" or "@<vision>". */
   const [selected, setSelected] = useState<string | null>(null);
-  /** The selected phase's full details are open in the side panel (instead of its card on the chart). */
-  const [details, setDetails] = useState(false);
-  useEffect(() => { setDetails(false); }, [selected]);
   const [side, setSide] = useState<Side>(null);
   const [modal, setModal] = useState<Modal>(null);
   const [customiseTab, setCustomiseTab] = useState<CustomiseTab>('process');
@@ -689,8 +686,8 @@ function Workspace({ platform }: { platform: Platform }) {
   };
 
   const select = (id: string | null) => { setSelected(id); if (id && side !== 'company') setSide(null); };
-  // A phase shows a card on the chart; its full details open in the side panel on request. Initiatives and goals use the panel.
-  const showInspector = !company && !!selected && !side && (!doc?.itemById.has(selected) || details);
+  // A phase shows a card on the chart with everything in it (tabs); initiatives and goals use the side panel.
+  const showInspector = !company && !!selected && !side && !doc?.itemById.has(selected);
   const doneCount = layout.doneLanes;
   /** Answers the "log this?" question. */
   const answerLog = async (log: boolean) => {
@@ -792,11 +789,13 @@ function Workspace({ platform }: { platform: Platform }) {
             openGroupLabel="Open the plan"
             renderPopoverActions={company ? companyActions : (id: string) => {
               const it = doc.itemById.get(id);
-              return it ? <PhaseActions doc={doc} it={it} commit={(t, m) => change(t, m, () => it.id)} onDetails={() => setDetails(true)} onDelete={() => { removeSelected(it.id); setSelected(null); }} /> : null;
+              return it ? <PhaseActions key={it.id} doc={doc} it={it} commit={(t, m) => change(t, m, () => it.id)} onDelete={() => { removeSelected(it.id); setSelected(null); }} /> : null;
             }}
             {...(company ? {} : {
               cards: false,
-              phaseCard: !details,
+              phaseCard: true,
+              renderPhaseEdit: (id: string) => { const it = doc.itemById.get(id); return it ? <PhaseEdit key={id} doc={doc} it={it} commit={(t, m) => change(t, m, () => it.id)} select={select} /> : null; },
+              onIssueOptions: (i: { id: string }) => { setHealthFocus(i.id); setSide('health'); },
               onSelectInitiative: (id: string) => select(`#${id}`),
               onSelectVision: (id: string) => select(`@${id}`),
               onAddRow, onMove, onAddAt, onMoveVision, onMoveInitiative, onMovePhase, onLink, onUnlink, onRename, onRenamePhase, ghost, baseline: compare ? baseline : null,

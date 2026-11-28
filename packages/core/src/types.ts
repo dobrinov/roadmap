@@ -130,6 +130,11 @@ export interface Doc {
   itemById: Map<string, Item>;
   /** Recorded date changes, in file order. */
   dateChanges: DateChange[];
+  /**
+   * `section "Name"` lines: the goals after one belong to it, until the next. The company view writes one per plan,
+   * so the plan's name shows above its goals wherever the chart is drawn.
+   */
+  sections: Array<{ title: string; visionIds: string[]; line: number }>;
   diagnostics: Diagnostic[];
   /** Reference day used to infer years for "Mon D" dates. */
   refDay: Day;

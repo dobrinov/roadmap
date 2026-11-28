@@ -146,6 +146,6 @@ discovery Jan 4 +6w      fraud         after payments:virtual-cards
 
 A plan opened on its own ignores these links. The company view resolves them, draws them, and flags clashes between teams, such as one team starting before another team's work it depends on is done.
 
-In the company view each plan's goals are grouped under a heading with the plan's name (its `Name`, else its title), in the order the plans are listed. Fold a heading to see that plan as one row, or click **Open** on it to open the plan. Each initiative is one bar coloured by health, with its launches on it. Press **W** for every initiative's phases and **Q** for one row per team. Click a bar for details, to comment, or to open the team's plan. Edits made there are saved to that team's file.
+In the company view each plan's goals are grouped under a heading with the plan's name (its `Name`, else its title), in the order the plans are listed. Fold a heading to see that plan as one row, or click **Open** on it to open the plan. The headings also appear in exports and presentations (in the exported plan text they're `section "Payments"` lines; a goal slide names its plan instead). Each initiative is one bar coloured by health, with its launches on it. Press **W** for every initiative's phases and **Q** for one row per team. Click a bar for details, to comment, or to open the team's plan. Edits made there are saved to that team's file.
 
 See [examples/company.planspace](../examples/company.planspace).

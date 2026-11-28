@@ -122,7 +122,7 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
             const bx = s.x + Math.max(2, s.w - bw - 3);
             return (
               <g style={{ pointerEvents: 'none' }}>
-                <rect x={bx} y={s.top + s.h / 2 - 8 * k} width={bw} height={16 * k} rx={8 * k} fill={theme.watch} />
+                <rect x={bx} y={s.top + s.h / 2 - 8 * k} width={bw} height={16 * k} rx={8 * k} fill={s.blocked ? theme.risk : theme.watch} />
                 <text x={bx + bw / 2} y={s.top + s.h / 2 + 3.5 * k} textAnchor="middle" fontSize={10 * k} fontWeight="700" fill="#FFFFFF">{s.late}</text>
               </g>
             );
@@ -155,14 +155,15 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
       );
     }
     case 'tail': {
-      // Late (amber): a thin line from when it was due to today, ending in a dot (the "+25d" badge sits on the bar).
+      // Late (amber, red when blocked): a thin line from when it was due to today, ending in a dot (the "+25d" badge sits on the bar).
       const cy = s.top + s.h / 2;
+      const c = s.blocked ? theme.risk : theme.watch;
       return (
         <g {...pick(s.itemId, s.x, s.top + s.h, s.top)} aria-label={s.tip}>
           {!quiet && <title>{s.tip}</title>}
           <rect x={s.x} y={s.top} width={s.w} height={s.h} fill="transparent" />
-          <line x1={s.x} x2={s.x + s.w} y1={cy} y2={cy} stroke={theme.watch} strokeWidth="2" />
-          <circle cx={s.x + s.w} cy={cy} r="3" fill={theme.watch} />
+          <line x1={s.x} x2={s.x + s.w} y1={cy} y2={cy} stroke={c} strokeWidth="2" />
+          <circle cx={s.x + s.w} cy={cy} r="3" fill={c} />
         </g>
       );
     }
@@ -193,7 +194,8 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
       );
     case 'note':
       return s.tone === 'risk'
-        ? <text x={s.x} y={s.y} fontSize={11 * k} fontWeight="600" fill={theme.muted}>{s.tip && !quiet && <title>{s.tip}</title>}{s.text}</text>
+        // Outlined in the background colour, so a link passing by goes behind the words instead of through them.
+        ? <text x={s.x} y={s.y} fontSize={11 * k} fontWeight="600" fill={theme.muted} stroke={theme.bg} strokeWidth={4} strokeLinejoin="round" paintOrder="stroke">{s.tip && !quiet && <title>{s.tip}</title>}{s.text}</text>
         : <text x={s.x} y={s.y} fontSize={11 * k} fill={theme.faint}>{s.text}</text>;
   }
 }

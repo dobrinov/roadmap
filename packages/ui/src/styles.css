@@ -143,7 +143,14 @@ p { margin: 0; }
 .pc-title { font-size: 14px; font-weight: 600; line-height: 20px; }
 .pc-when { font-size: 12px; line-height: 16px; color: var(--muted); }
 .pc-head .close-btn { margin: -4px -4px 0 0; }
-.pc-problem { font-size: 12px; line-height: 16px; color: var(--watch); }
+.pc-problem { display: flex; align-items: baseline; gap: 8px; font-size: 12px; line-height: 16px; color: var(--watch); }
+.pc-problem.risk { color: var(--risk); }
+.pc-problem > span { flex: 1; min-width: 0; }
+.pc-problem .link { flex: none; white-space: nowrap; }
+.pc-tabs { align-self: stretch; } .pc-tabs button { flex: 1; justify-content: center; }
+.pc-body { display: flex; flex-direction: column; gap: 10px; max-height: 340px; overflow-y: auto; margin: 0 -6px; padding: 0 6px 6px; }
+.pc-body .field { gap: 4px; }
+.pc-body input, .pc-body select { width: 100%; }
 /* What the selected phase depends on, and what needs it. Each row opens that phase. */
 .pc-deps { display: flex; flex-direction: column; gap: 1px; margin: 0 -6px; max-height: 168px; overflow-y: auto; }
 .pc-deps-head { padding: 0 6px 2px; font-size: 11px; font-weight: 600; color: var(--muted); }
@@ -431,7 +438,7 @@ button.danger:hover:not(:disabled) { background: var(--risk); filter: brightness
 .side-head { position: sticky; top: 0; z-index: 2; background: var(--bg); display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px 16px; }
 .side-head h2 { flex: 1; min-width: 0; font-size: 14px; display: flex; align-items: center; }
 .side-body { padding: 0 16px 24px; display: flex; flex-direction: column; gap: 16px; }
-.side .field > label, .side .field > .lab, .field > .lab { font-size: 12px; font-weight: 500; color: var(--muted); }
+.side .field > label, .side .field > .lab, .field > .lab, .pc-body .field > label { font-size: 12px; font-weight: 500; color: var(--muted); }
 .side input, .side select { width: 100%; min-width: 0; }
 .side .row input { width: auto; }
 input.invalid { border-color: var(--risk); }

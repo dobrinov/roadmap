@@ -285,6 +285,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     return initiative;
   };
 
+  const sections: Doc['sections'] = [];
   lines.forEach((raw, ln) => {
     const trimmed = raw.trim();
     if (!trimmed || trimmed.startsWith('//')) return;
@@ -295,6 +296,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
       if (level === 1) {
         vision = { id: headingId(slugify(titleText)), title: titleText, line: ln, initiatives: [] };
         visions.push(vision);
+        sections[sections.length - 1]?.visionIds.push(vision.id);
         initiative = undefined;
       } else {
         const v = ensureVision(ln);
@@ -335,6 +337,11 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     }
     const toks = tokenized[ln]!;
     const head = toks[0]!;
+    if (head.text === 'section' && !head.quoted) {
+      if (toks[1]?.text) sections.push({ title: toks[1].text, visionIds: [], line: ln });
+      else diag(ln, 'section needs a name, e.g. section "Payments"');
+      return;
+    }
     if (['plan', 'gantt', 'range', 'today', 'year', 'lanes', 'brand', 'rule', 'process', 'use', 'phase', 'moved'].includes(head.text)) return;
     const phase = phaseById.get(head.text);
     if (!phase) {
@@ -432,7 +439,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
 
   return {
     text, lines, title, range, today: opts.today ?? today, yearStart, lanes, brand, rules, processName, usesProcess,
-    phases, phaseById, visions, initiatives, items, itemById, dateChanges, diagnostics, refDay,
+    phases, phaseById, visions, initiatives, items, itemById, dateChanges, sections, diagnostics, refDay,
   };
 }
 

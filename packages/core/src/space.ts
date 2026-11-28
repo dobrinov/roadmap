@@ -227,7 +227,10 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
     }
   }
 
+  let lastTeam: string | null = null;
   for (const g of groups) {
+    // Each plan's name above its goals (kept in the text, so exports and presentations show it too).
+    if (g.team !== lastTeam) { out.push(`section "${q(teamNames.get(g.team) ?? g.team)}"`); lastTeam = g.team; }
     g.line = out.length;
     out.push(`# ${g.title}`);
     for (const { t, ini } of g.entries) {

@@ -1,38 +1,73 @@
+import { useState } from 'react';
 import type { Doc, Item } from '@gantt/core';
-import { isEvent, itemTitle, openBefore, setDone, setFixed, setItemDates } from '@gantt/core';
+import { isEvent, itemTitle, openBefore, setBlocked, setDone, setDoneWithBefore, setFixed, setItemDates } from '@gantt/core';
 import { Icon } from './icons';
 
-/** The quick actions on a phase's card: done, agreed, a week earlier or later, all details, delete. */
-export function PhaseActions({ doc, it, commit, onDetails, onDelete }: {
+/**
+ * The quick actions on a phase's card: done, agreed, blocked, a week earlier or later, delete.
+ * Anything that needs a question answered first (finishing earlier work, why it's blocked) asks right here in the card.
+ */
+export function PhaseActions({ doc, it, commit, onDelete }: {
   doc: Doc; it: Item;
   commit: (text: string, message: string) => void;
-  onDetails: () => void;
   onDelete: () => void;
 }) {
+  const [open, setOpen] = useState<null | 'done' | 'block'>(null);
+  const [reason, setReason] = useState('');
   const name = itemTitle(doc, it);
   const ms = isEvent(doc, it);
+  const ini = doc.initiatives.find((i) => i.id === it.initiativeId)!;
+  const before = openBefore(doc, it.id);
+  const toggle = (p: 'done' | 'block') => setOpen(open === p ? null : p);
   const shift = (days: number) => commit(setItemDates(doc, it.id, it.start + days, it.end + days), `${name} moved a week ${days < 0 ? 'earlier' : 'later'}`);
   const done = () => {
-    // Work before it is still open: the details panel asks whether to finish that too.
-    if (!it.done && openBefore(doc, it.id).length) { onDetails(); return; }
+    // Work before it is still open: ask whether to finish that too.
+    if (!it.done && before.length) { toggle('done'); return; }
     commit(setDone(doc, it.id, !it.done), `${name} marked ${it.done ? 'open' : 'done'}`);
   };
+  const blocked = !!ini.blocked;
   return (
-    <div className="pc-actions">
-      <button className="pc-icon" aria-pressed={it.done} data-tip={it.done ? 'Done · click to reopen' : 'Mark done'} aria-label={it.done ? 'Reopen' : 'Mark done'} onClick={done}>
-        <Icon name="check" size={16} />
-      </button>
-      {ms && (
-        <button className="pc-icon" aria-pressed={it.fixed} data-tip={it.fixed ? 'Agreed by everyone · click to make it a goal' : 'Mark as agreed by everyone'} aria-label="Agreed date"
-          onClick={() => commit(setFixed(doc, it.id, !it.fixed), it.fixed ? `${name} is now a goal that can move` : `${name} is now agreed by everyone`)}>
-          <Icon name="diamond" size={15} />
+    <>
+      <div className="pc-actions">
+        <button className="pc-icon" aria-pressed={it.done || open === 'done'} onClick={done} aria-label={it.done ? 'Reopen' : 'Mark done'}
+          data-tip={it.done ? 'Done · click to reopen' : before.length ? `Mark done · ${before.length} thing${before.length === 1 ? '' : 's'} before it ${before.length === 1 ? 'is' : 'are'} still open` : 'Mark done'}>
+          <Icon name="check" size={16} />
         </button>
+        {ms && (
+          <button className="pc-icon" aria-pressed={it.fixed} data-tip={it.fixed ? 'Agreed by everyone · click to make it a goal' : 'Mark as agreed by everyone'} aria-label="Agreed date"
+            onClick={() => commit(setFixed(doc, it.id, !it.fixed), it.fixed ? `${name} is now a goal that can move` : `${name} is now agreed by everyone`)}>
+            <Icon name="diamond" size={15} />
+          </button>
+        )}
+        <button className={`pc-icon${blocked ? ' risk' : ''}`} aria-pressed={blocked || open === 'block'}
+          data-tip={blocked ? `Unblock ${ini.title}` : `Mark ${ini.title} as blocked`} aria-label={blocked ? `Unblock ${ini.title}` : `Mark ${ini.title} as blocked`}
+          onClick={() => (blocked ? commit(setBlocked(doc, ini.id, null), `${ini.title} is no longer blocked`) : toggle('block'))}>
+          <Icon name="blocked" size={16} strokeWidth={1.6} />
+        </button>
+        <button className="pc-comment" data-tip="A week earlier" onClick={() => shift(-7)}>−1w</button>
+        <button className="pc-comment" data-tip="A week later" onClick={() => shift(7)}>+1w</button>
+        <span className="grow" />
+        <button className="pc-icon" data-tip="Delete" aria-label="Delete" onClick={onDelete}><Icon name="trash" size={15} /></button>
+      </div>
+      {open && (
+        <div className="pc-panel" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(null); } }}>
+          {open === 'done' ? (
+            <div className="done-check">
+              <p>{before.length === 1 ? 'This comes before it and isn\'t done yet:' : `These ${before.length} come before it and aren't done yet:`}</p>
+              <ul>{before.slice(0, 6).map((b) => <li key={b.id}>{itemTitle(doc, b)}</li>)}{before.length > 6 && <li>and {before.length - 6} more</li>}</ul>
+              <div className="row gap">
+                <button className="primary small" onClick={() => { setOpen(null); commit(setDoneWithBefore(doc, it.id), `${name} marked done, with ${before.length} before it`); }}>Mark all done</button>
+                <button className="small" onClick={() => setOpen(null)}>Cancel</button>
+              </div>
+            </div>
+          ) : (
+            <form className="block-form" onSubmit={(e) => { e.preventDefault(); if (!reason.trim()) return; commit(setBlocked(doc, ini.id, reason.trim()), `${ini.title} marked blocked: ${reason.trim()}`); setOpen(null); setReason(''); }}>
+              <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} aria-label={`Why is ${ini.title} blocked?`} placeholder={`Why is ${ini.title} blocked?`} />
+              <button type="submit" className="primary small" disabled={!reason.trim()}>Block</button>
+            </form>
+          )}
+        </div>
       )}
-      <button className="pc-comment" data-tip="A week earlier" onClick={() => shift(-7)}>−1w</button>
-      <button className="pc-comment" data-tip="A week later" onClick={() => shift(7)}>+1w</button>
-      <span className="grow" />
-      <button className="pc-icon" data-tip="Delete" aria-label="Delete" onClick={onDelete}><Icon name="trash" size={15} /></button>
-      <button className="pc-comment" onClick={onDetails}>Details <Icon name="right" size={11} /></button>
-    </div>
+    </>
   );
 }

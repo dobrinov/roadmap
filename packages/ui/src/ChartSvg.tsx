@@ -65,10 +65,11 @@ export function ChartSvg(props: ChartSvgProps) {
       <g transform={`translate(${PAD},${chartTop})`}>
         {layout.rows.map((r, i) => (
           <g key={r.key} transform={`translate(0,${r.y})`}>
-            {r.kind === 'vision' && i > 0 && <line x1={0} x2={labelWidth + layout.width} y1={0} y2={0} stroke={theme.line} />}
-            <text x={8 + r.depth * 16} y={(r.kind === 'initiative' ? Math.min(r.h, 36) : r.h) / 2 + 4} fontSize={r.kind === 'vision' ? 13 : 12} fontWeight={r.kind === 'vision' ? 600 : 400}
+            {r.kind === 'section' && <rect x={0} y={0} width={labelWidth} height={r.h} fill={theme.hover} />}
+            {(r.kind === 'vision' || r.kind === 'section') && i > 0 && layout.rows[i - 1]?.kind !== 'section' && <line x1={0} x2={labelWidth + layout.width} y1={0} y2={0} stroke={theme.line} />}
+            <text x={8 + r.depth * 16} y={(r.kind === 'initiative' ? Math.min(r.h, 36) : r.h) / 2 + 4} fontSize={r.kind === 'section' ? 14 : r.kind === 'vision' ? 13 : 12} fontWeight={r.kind === 'section' ? 700 : r.kind === 'vision' ? 600 : 400}
               fill={r.undecided ? theme.muted : r.kind === 'task' ? theme.muted : theme.text}>
-              {fitLabel(r.title, labelWidth - 28 - r.depth * 16, r.kind === 'vision' ? 13 : 12)}
+              {fitLabel(r.title, labelWidth - 28 - r.depth * 16, r.kind === 'section' ? 14 : r.kind === 'vision' ? 13 : 12)}
             </text>
             {r.status && (r.status.tone === 'risk' || r.status.tone === 'watch') && (
               <circle cx={labelWidth - 14} cy={r.h / 2} r="3.5" fill={toneColor(theme, r.status.tone)} />

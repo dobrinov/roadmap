@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Day, Doc, Issue, Item } from '@gantt/core';
 import { type LaneMode, blockedItems, isEvent, dependentsOf, formatShort, initiativeStatus, itemTitle, phaseColors, ymd } from '@gantt/core';
-import { fillLayout, relatedTo, upstreamOf, type Layout, type Row, type Spot } from './layout';
+import { fillLayout, msRight, relatedTo, upstreamOf, type Layout, type Row, type Spot } from './layout';
 import { type DragState, DepLines, Grid, MarkDefs, RowMarks } from './Marks';
 import { type Theme, themedColors, toneColor } from './theme';
 import { Icon } from './icons';
@@ -19,6 +19,10 @@ export interface ChartProps {
   onToggleAll?: (collapse: boolean) => void;
   /** Rendered inside the popover for the selected item, or "#<initiative id>" (comment box, actions). */
   renderPopoverActions?: (id: string) => ReactNode;
+  /** The phase card's Edit tab (name, dates, who, links). Without it the card has no tabs. */
+  renderPhaseEdit?: (id: string) => ReactNode;
+  /** "Find options" on a problem in the phase card. */
+  onIssueOptions?: (issue: Issue) => void;
   /** Shows an "open" button on vision rows (company view: open the team's plan). */
   onOpenGroup?: (visionId: string) => void;
   openGroupLabel?: string;
@@ -97,6 +101,9 @@ export function Chart(props: ChartProps) {
   const labels = useRef<HTMLDivElement>(null);
   /** The phase under the pointer: its links show (nothing fades). Kept a moment after leaving, to reach its handle or a line. */
   const [hover, setHover] = useState<string | null>(null);
+  /** The phase card's open tab; back to Overview whenever another phase is picked. */
+  const [cardTab, setCardTab] = useState<'overview' | 'edit'>('overview');
+  useEffect(() => setCardTab('overview'), [selected]);
   const [hoverDep, setHoverDep] = useState<string | null>(null);
   /** The bar under the pointer: its whole name and dates. */
   const [barTip, setBarTip] = useState<{ text: string; when?: string; x: number; y: number; w: number } | null>(null);
@@ -167,7 +174,8 @@ export function Chart(props: ChartProps) {
     const x = (it.start - layout.start) * layout.ppd;
     const labels = el.querySelector('.chart-labels')?.clientWidth ?? 0;
     const view = el.clientWidth - labels;
-    if (x < el.scrollLeft || x > el.scrollLeft + view - 120) el.scrollTo({ left: Math.max(0, x - view * 0.3), behavior: 'smooth' });
+    // Leave room on the right for the phase's card (288px wide).
+    if (x < el.scrollLeft || x > el.scrollLeft + view - 320) el.scrollTo({ left: Math.max(0, x - view * 0.3), behavior: 'smooth' });
     if (y + HEADER_H < el.scrollTop + 40 || y + HEADER_H > el.scrollTop + el.clientHeight - 140) el.scrollTo({ top: Math.max(0, y - 160), behavior: 'smooth' });
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -307,12 +315,14 @@ export function Chart(props: ChartProps) {
     if (!item || !cardAt) return null;
     const ph = doc.phaseById.get(item.phase)!;
     const c = themedColors(phaseColors(ph.color), theme);
-    const facts: Array<{ k: string; v: string; tone?: 'risk' }> = [];
-    const issue = props.issues.find((i) => i.itemId === item.id && (i.severity === 'error' || i.severity === 'warning'));
+    const facts: Array<{ k: string; v: string; tone?: 'risk' | 'watch'; issue?: Issue }> = [];
     const held = blockedItems(doc).get(item.id);
     if (held?.direct) facts.push({ k: 'Blocked', v: held.initiative.blocked!.reason || 'No reason given', tone: 'risk' });
     else if (held) facts.push({ k: 'Held up by', v: `${held.initiative.title}, blocked${held.initiative.blocked!.reason ? `: ${held.initiative.blocked!.reason}` : ''}`, tone: 'risk' });
-    if (issue && !(held && issue.kind === 'blocked')) facts.push({ k: 'Problem', v: issue.title, tone: 'risk' });
+    // Every problem with this phase, worst first.
+    const mine = props.issues.filter((i) => i.itemId === item.id && (i.severity === 'error' || i.severity === 'warning') && !(held && i.kind === 'blocked'))
+      .sort((a, b) => (a.severity === 'error' ? 0 : 1) - (b.severity === 'error' ? 0 : 1));
+    for (const issue of mine) facts.push({ k: 'Problem', v: issue.title, tone: issue.severity === 'error' ? 'risk' : 'watch', issue });
     if (item.by) facts.push({ k: doc.phaseById.get(item.phase)?.anywhere ? 'Waiting on' : 'Done by', v: item.by });
     if (item.after.length) facts.push({ k: 'After', v: item.after.map((a) => (doc.itemById.get(a) ? itemTitle(doc, doc.itemById.get(a)!) : a)).join(', ') });
     const deps = dependentsOf(doc, item.id);
@@ -516,13 +526,15 @@ export function Chart(props: ChartProps) {
   };
 
   const linkEditing = !!(props.onLink || props.onUnlink) && layout.zoom !== 'quarter' && !props.readOnly;
-  /** Where a phase ends on the chart: its link handle sits just after it. */
+  /** Where a phase ends on the chart: its link handle sits just after it (after a launch's date label, so it never covers it). */
   const endOf = (id: string) => {
     const it = doc.itemById.get(id);
     const y = layout.itemY.get(id);
     if (!it || y === undefined) return null;
     const X = (d: Day) => (d - layout.start) * layout.ppd;
-    return { x: isEvent(doc, it) ? X(it.start) + layout.ppd / 2 + 8 : X(it.end + 1), y };
+    if (!isEvent(doc, it)) return { x: X(it.end + 1), y };
+    const ms = layout.rows.flatMap((r) => r.segs).find((g): g is Extract<typeof g, { kind: 'ms' }> => g.kind === 'ms' && g.itemId === id);
+    return { x: ms ? msRight(ms, layout.scale) + 2 : X(it.start) + layout.ppd / 2 + 8, y };
   };
   /** Where a phase starts on the chart: its "depends on" handle sits just before it. */
   const startOf = (id: string) => {
@@ -777,7 +789,7 @@ export function Chart(props: ChartProps) {
               {iniPop.facts.length > 0 && (
                 <dl className="facts">
                   {iniPop.facts.map((f) => (
-                    <div key={f.k}><dt>{f.k}</dt><dd style={f.tone ? { color: toneColor(theme, 'watch') } : undefined}>{f.v}</dd></div>
+                    <div key={f.k}><dt>{f.k}</dt><dd style={f.tone ? { color: toneColor(theme, f.tone === 'risk' ? 'risk' : 'watch') } : undefined}>{f.v}</dd></div>
                   ))}
                 </dl>
               )}
@@ -787,7 +799,7 @@ export function Chart(props: ChartProps) {
           {popover && cardAt && (
             // The selected phase's card: name and dates, a problem if there is one, what it waits on, and its actions.
             <div className="popover phase-card" role="dialog" aria-label={itemTitle(doc, popover.item)} onPointerDown={(e) => e.stopPropagation()}
-              style={{ left: Math.max(8, Math.min(cardAt.x, layout.width - 296)), top: HEADER_H + (cardAt.y + 8 + 230 < layout.height + 120 ? cardAt.y + 8 : Math.max(0, cardAt.top - 230)) }}>
+              style={{ left: Math.max(8, Math.min(cardAt.x, layout.width - 296)), top: HEADER_H + (cardAt.y + 8 + 300 < layout.height + 120 ? cardAt.y + 8 : Math.max(0, cardAt.top - 300)) }}>
               <div className="pc-head">
                 <div className="pc-name">
                   <span className="pc-type" style={{ background: popover.c.soft, color: popover.c.text, borderColor: popover.c.border }}>
@@ -801,9 +813,22 @@ export function Chart(props: ChartProps) {
                 </div>
                 <button className="icon-btn close-btn" aria-label="Close" onClick={() => props.onSelect(null)}><Icon name="close" size={16} strokeWidth={1.75} /></button>
               </div>
-              {popover.facts.find((f) => f.tone) && (
-                <div className="pc-problem">{popover.facts.find((f) => f.tone)!.k === 'Problem' ? '' : `${popover.facts.find((f) => f.tone)!.k}: `}{popover.facts.find((f) => f.tone)!.v}</div>
+              {props.renderPhaseEdit && (
+                <div className="segmented pc-tabs" role="tablist" aria-label="Phase">
+                  {([['overview', 'Overview'], ['edit', 'Edit']] as const).map(([k, l]) => (
+                    <button key={k} role="tab" aria-selected={cardTab === k} aria-pressed={cardTab === k} onClick={() => setCardTab(k)}>{l}</button>
+                  ))}
+                </div>
               )}
+              {props.renderPhaseEdit && cardTab === 'edit' ? <div className="pc-body" role="tabpanel">{props.renderPhaseEdit(popover.item.id)}</div> : (<>
+              {popover.facts.filter((f) => f.tone).map((f) => (
+                <div key={`${f.k}:${f.v}`} className={`pc-problem ${f.tone}`}>
+                  <span>{f.k === 'Problem' ? '' : `${f.k}: `}{f.v}</span>
+                  {f.issue && props.onIssueOptions && f.issue.kind !== 'diagnostic' && f.issue.kind !== 'stale' && (
+                    <button className="link small" onClick={() => props.onIssueOptions!(f.issue!)}><Icon name="sparkle" size={11} /> Find options</button>
+                  )}
+                </div>
+              ))}
               {([['Depends on', popover.after], ['Required for', popover.before]] as const).map(([head, list]) => list.length > 0 && (
                 <div key={head} className="pc-deps">
                   <div className="pc-deps-head">{head}</div>
@@ -831,6 +856,7 @@ export function Chart(props: ChartProps) {
                 </div>
               ))}
               {props.renderPopoverActions?.(popover.item.id)}
+              </>)}
             </div>
           )}
         </div>
@@ -980,7 +1006,11 @@ function Label({ row, theme, onToggle, onOpen, openLabel = 'Open', onLanes, defa
       {row.blocked !== undefined && <span className="blocked-tag" tabIndex={0} data-tip={row.blocked ? `Blocked: ${row.blocked}` : 'Blocked (no reason given)'}>Blocked</span>}
       {onLanes && row.lanes && <LanesMenu row={row} defaultMode={defaultLanes} onLanes={onLanes} />}
       {team && <button className="team-tag" title={`From ${team.name}. Click to open that plan.`} onClick={(e) => { e.stopPropagation(); team.open(); }}>{team.name}</button>}
-      {flag && <span className="dot status-dot" tabIndex={0} role="img" aria-label={row.status!.text} data-tip={row.status!.text} style={{ background: toneColor(theme, row.status!.tone) }} />}
+      {flag && (() => {
+        // A parent row lists every problem under it; a single one reads as it is.
+        const tip = row.problems && row.problems.length > 1 ? `${row.problems.length} problems:\n${row.problems.map((p) => `• ${p}`).join('\n')}` : row.problems?.[0] ?? row.status!.text;
+        return <span className="dot status-dot" tabIndex={0} role="img" aria-label={tip} data-tip={tip} style={{ background: toneColor(theme, row.status!.tone) }} />;
+      })()}
       {onGrab && <span className="grip" title="Drag to reorder" aria-hidden><Icon name="grip" size={14} strokeWidth={2.4} /></span>}
       {onOpen && row.kind === 'section' && (
         <button className="section-open" title={`${openLabel}: ${row.title}`} aria-label={`${openLabel}: ${row.title}`} onClick={() => onOpen(row.visionId)}>
