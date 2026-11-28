@@ -6,7 +6,7 @@ that you can review, revert, keep in git or send to someone.
 Plans used to be saved as `.gantt` (and company views as `.ganttspace`). The app still opens those files; new ones are saved as `.plan` and `.planspace`.
 
 ```plan
-plan "Payments roadmap — H2"
+plan "Payments"
 range Aug 2026 .. Mar 2027
 brand name "Payments"
 rule buffer 2w before ga
@@ -36,14 +36,32 @@ ga     Mar 1?             cards-ga    after cards-beta  fixed
 | `plan "Title"` | The plan's name. Older files start with `gantt "Title"`, which still works. |
 | `range Aug 2026 .. Mar 2027` | The months shown. Without it, the range fits the data. |
 | `today 2026-11-27` | Pins "today" (useful for reviews and tests). Normally the real date is used. |
-| `brand name "Acme"` · `brand logo "acme.svg"` · `brand accent #4F46E5` · `brand font "Inter"` · `brand theme dark` | Branding used in the app, exports and presentations. The logo path is relative to the plan file. |
+| `lanes auto` · `lanes one` · `lanes split` | How initiatives lay out their phases. `auto` (the default) uses one line and adds lanes only where phases overlap; `one` keeps everything on one line; `split` gives each phase its own lane. One initiative can differ: `## NZ launch  lanes split`. |
+| `year starts Apr` | The month the financial year starts in. The Q view counts quarters from it (Q1 FY27 = Apr–Jun 2026). Without it, quarters follow the calendar year. Also allowed in a `.planspace`. |
+| `brand name "Acme"` · `brand logo "acme.svg"` · `brand accent #4F46E5` · `brand font "Inter"` | Branding used in the app, exports and presentations. The logo path is relative to the plan file. Light or dark is an app setting (Customise › App), not part of the plan. |
 | `rule buffer 2w before ga` | A check: warn when a `ga` item has less than two weeks of buffer after what precedes it. |
 | `process "Name"` | The name of the process the phases come from. |
-| `phase <id> "<Name>" <colour> <style> <required\|optional> [anywhere]` | Defines a phase. Styles: `solid`, `dashed`, `hatched`, `milestone`. Colours: `violet blue red amber green teal pink orange indigo slate` or `#RRGGBB`. `required` phases are checked; `optional` ones may be skipped; `anywhere` phases (such as external waits) can happen at any point. |
+| `phase <id> "<Name>" <colour> <style> <required\|optional> [anywhere]` | Defines a phase. Styles: `solid`, `dashed`, `hatched`, `milestone`. Colours: `violet blue green teal pink indigo slate` or `#RRGGBB`. Red, amber and orange are kept for problems (late, blocked, at risk), so a phase that asks for one is drawn in a calm colour instead (indigo, teal or pink). `required` phases are checked; `optional` ones may be skipped; `anywhere` phases (such as external waits) can happen at any point. |
 
 Without any `phase` lines, the default Spike → Build → Beta → GA process is used.
 
 ## Visions, initiatives and items
+
+An initiative can carry a planned timeframe at the end of its heading, written as a range:
+
+```
+## Gift cards  Apr .. Jun 2027
+```
+
+With no phases yet it shows as one plain bar; once phases are added, the timeframe stays as a faint track behind them, and the plan warns when a phase runs outside it. (A title that just ends in a month is not read as a timeframe; it needs the `..`.)
+
+An initiative can be flagged as blocked, with a reason, at the end of its heading:
+
+```
+## Vendor portal  blocked "Legal hasn't signed off the vendor terms"
+```
+
+Its open work, and everything that waits on it (all the way down, across teams in the company view), shows in red, and the plan reports it as an issue until the flag is removed.
 
 - `# Title` starts a **vision**, a long-term goal.
 - `## Title` starts an **initiative**, a way of reaching the vision. Initiatives can overlap in time.
@@ -51,8 +69,11 @@ Without any `phase` lines, the default Spike → Build → Beta → GA process i
 - Every other line is an **item**:
 
 ```
-<phase> <dates> [id] ["label"] [by <who>] [after <id> …] [done] [fixed]
+<phase> <dates> [id] ["label"] [by <who>] [lane <n>] [after <id> …] [done] [fixed]
 ```
+
+The `"label"` is optional. Without one, a phase shows its type (`Build`, `Beta`, …), which is usually all you need.
+A label that only repeats its initiative's name is treated as no label.
 
 ### Dates
 
@@ -74,9 +95,21 @@ Write `Jan 12 2028` only when it's ambiguous.
 | Flag | Meaning |
 |---|---|
 | `after a b` | Waits on items `a` and `b`. Draws dependency lines; when they slip, this item moves with them. `after platform:au-region` waits on another team's plan (see [Company view](#company-view-planspace)). |
-| `by Apple` | Who an external wait depends on. |
+| `by Apple` | Who an external wait depends on, or (`by "Wallets team"`) which other team does a phase. |
+| `lane 2` | Which line of its initiative the phase is drawn on (1 = top). Set by dragging a bar up or down; other phases fit around it. |
 | `done` | Finished. Shown greyed out; once every item of an initiative is `done`, the initiative is hidden unless you turn on **✓ N done** (D). Late items that aren't `done` are flagged. |
-| `fixed` | An **agreed, committed date**. Everything else is a flexible goal. Fixed dates never move automatically, and Claude won't move them unless you explicitly ask; if a slip runs into one, the plan warns "Committed date at risk". |
+| `fixed` | A **date agreed by all stakeholders**, drawn as a solid diamond. Everything else is a goal that may move (a dashed diamond). Agreed dates never move automatically, and Claude won't move them unless you explicitly ask; if a slip runs into one, the plan warns "Agreed date at risk". |
+
+### Logged date changes
+
+When a phase's dates change in the app (dragged, ±1w, or Claude moved it), you're asked whether to log the change. A logged change is written at the end of the file, so a re-plan can be explained to stakeholders:
+
+```
+moved push-build  Nov 30 2026 .. Dec 18 2026  to  Dec 7 2026 .. Jan 4 2027  on Nov 28 2026
+moved launch  Jan 15 2027  to  Jan 29 2027  on Nov 28 2026  shared
+```
+
+Logging another move of the same phase updates its line (from where it was, to where it is now); logging a move back removes the line. **Date changes** (the ✓ button) lists the changes not yet shared: leave any out (that deletes the line), copy them as text or a picture, and **Mark as shared** (adds `shared`) once you've told people. Presentations can include them on a "Dates that moved" slide.
 
 Comments start with `//`.
 

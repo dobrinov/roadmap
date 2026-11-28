@@ -18,10 +18,115 @@ function write(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full or blocked */ }
 }
 
+// The example files as they were last seeded, so newer examples can replace
+// them, but only while nobody has edited them.
+const SEEDED = 'gantt:seeded';
+
 function files(): Record<string, string> {
   const f = read<Record<string, string>>(FILES, {});
-  for (const [name, text] of Object.entries(SAMPLE_COMPANY)) if (f[name] === undefined) f[name] = text;
+  const seeded = read<Record<string, string> | null>(SEEDED, null);
+  let changed = false;
+  for (const [name, text] of Object.entries(SAMPLE_COMPANY)) {
+    // Before seeds were recorded (seeded === null) the examples are taken as unedited.
+    const untouched = f[name] === undefined || seeded === null || f[name] === seeded[name];
+    if (untouched && f[name] !== text) { f[name] = text; changed = true; }
+  }
+  // Example files from an older example that nobody edited go away with it.
+  for (const name of Object.keys(seeded ?? {})) {
+    if (SAMPLE_COMPANY[name] === undefined && f[name] === seeded![name]) { delete f[name]; changed = true; }
+  }
+  if (renamePaymentsPlan(f)) changed = true;
+  if (calmColours(f)) changed = true;
+  if (workReleaseColours(f)) changed = true;
+  if (changed) write(FILES, f);
+  if (changed || seeded === null) write(SEEDED, SAMPLE_COMPANY);
   return f;
+}
+
+/**
+ * One-time fix for the old payments example kept in the browser: it is the plan for the
+ * Payments project, not a half-year roadmap. Renames it to "Payments", drops the range
+ * that pinned it to H2, and moves it (and its history) to payments.plan.
+ */
+function renamePaymentsPlan(f: Record<string, string>): boolean {
+  const OLD = 'payments-h2.plan';
+  const NEW = 'payments.plan';
+  const text = f[OLD];
+  if (text === undefined || !/^plan "Payments roadmap — H2"[ \t]*$/m.test(text) || f[NEW] !== undefined) return false;
+  f[NEW] = text.replace(/^plan "Payments roadmap — H2"[ \t]*$/m, 'plan "Payments"').replace(/^range [^\n]*\n/m, '');
+  delete f[OLD];
+  try {
+    const h = localStorage.getItem(HISTORY + OLD);
+    if (h !== null) { localStorage.setItem(HISTORY + NEW, h); localStorage.removeItem(HISTORY + OLD); }
+    if (localStorage.getItem('gantt:last') === OLD) localStorage.setItem('gantt:last', NEW);
+  } catch { /* blocked storage */ }
+  // Company views that list it follow the new name.
+  for (const [name, t] of Object.entries(f)) {
+    if (name.endsWith('space') && t.includes(OLD)) f[name] = t.split(OLD).join(NEW);
+  }
+  record(NEW, f[NEW], { author: 'you', source: 'file', message: 'Renamed to Payments; no longer limited to H2' });
+  return true;
+}
+
+/**
+ * One-time move to calm phase colours in plans kept in the browser: amber reads as a warning and red
+ * as a problem, so Beta-like phases become teal and external waits indigo. A phase that was already
+ * teal moves to violet (or pink) so the two don't clash. Each changed plan gets a history entry.
+ */
+function calmColours(f: Record<string, string>): boolean {
+  const DONE = 'gantt:calm-colours';
+  try { if (localStorage.getItem(DONE)) return false; localStorage.setItem(DONE, '1'); } catch { return false; }
+  let changed = false;
+  for (const [name, text] of Object.entries(f)) {
+    if (!name.endsWith('.plan')) continue;
+    const lines = text.split('\n');
+    const phase = (l: string) => /^phase\s+(\S+)\s+"[^"]*"\s+(\S+)\s+(\S+)/.exec(l);
+    const colours = new Set(lines.map(phase).filter(Boolean).map((m) => m![2]));
+    const free = ['violet', 'pink', 'blue'].find((c) => !colours.has(c)) ?? 'violet';
+    let touched = false;
+    const next = lines.map((l) => {
+      const m = phase(l);
+      if (!m) return l;
+      const [, id, colour, style] = m;
+      const swap = (to: string) => { touched = true; return l.replace(new RegExp(`(^phase\\s+\\S+\\s+"[^"]*"\\s+)${colour}(\\s)`), `$1${to}$2`); };
+      if (colour === 'amber' && style !== 'milestone') return swap('teal');
+      if (colour === 'red' && style === 'hatched') return swap('indigo');
+      // Something already teal makes way for the new teal phases.
+      if (colour === 'teal' && lines.some((x) => { const n = phase(x); return n && n[2] === 'amber' && n[3] !== 'milestone'; }) && id !== 'wait') return swap(free);
+      return l;
+    });
+    if (!touched) continue;
+    f[name] = next.join('\n');
+    record(name, f[name], { author: 'you', source: 'file', message: 'Calmer colours: Beta-like phases teal, external waits indigo' });
+    changed = true;
+  }
+  return changed;
+}
+
+/** One-time move to colours with meaning in plans kept in the browser: work phases blue, release phases green. */
+function workReleaseColours(f: Record<string, string>): boolean {
+  const DONE = 'gantt:work-release-colours';
+  try { if (localStorage.getItem(DONE)) return false; localStorage.setItem(DONE, '1'); } catch { return false; }
+  const WORK = new Set(['spike', 'discovery', 'design', 'build', 'scope', 'explore', 'prep', 'plan']);
+  const RELEASE = new Set(['beta', 'pilot', 'rollout', 'ga', 'launch', 'live', 'release', 'ship']);
+  let changed = false;
+  for (const [name, text] of Object.entries(f)) {
+    if (!name.endsWith('.plan')) continue;
+    let touched = false;
+    const next = text.split('\n').map((l) => {
+      const m = /^(phase\s+(\S+)\s+"([^"]*)"\s+)(\S+)(\s.*)$/.exec(l);
+      if (!m) return l;
+      const key = (RELEASE.has(m[2]!) || RELEASE.has(m[3]!.toLowerCase())) ? 'green' : (WORK.has(m[2]!) || WORK.has(m[3]!.toLowerCase())) ? 'blue' : null;
+      if (!key || m[4] === key) return l;
+      touched = true;
+      return `${m[1]}${key}${m[5]}`;
+    });
+    if (!touched) continue;
+    f[name] = next.join('\n');
+    record(name, f[name], { author: 'you', source: 'file', message: 'Colours with meaning: work phases blue, release phases green' });
+    changed = true;
+  }
+  return changed;
 }
 
 function pickFiles(accept: string, multiple = false): Promise<File[]> {
@@ -74,6 +179,11 @@ export function createBrowserPlatform(): Platform {
     async restore() {
       const last = localStorage.getItem('gantt:last');
       return last && files()[last] !== undefined ? this.readFile(last) : null;
+    },
+    async peekFile(path) {
+      const text = files()[path];
+      if (text === undefined) throw new Error(`${path} is not in this browser's files`);
+      return text;
     },
     async readFile(path) {
       localStorage.setItem('gantt:last', path);

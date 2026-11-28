@@ -1,6 +1,6 @@
 import { type Day, MONTHS, endOfMonth, formatIso, ymd } from './dates';
 import { parse, tokenize } from './parse';
-import type { Brand, Diagnostic, Doc, Item, Phase } from './types';
+import type { Brand, Diagnostic, Doc, Initiative, Item, Phase } from './types';
 
 /**
  * A company view: a `.planspace` file that lists several team plans.
@@ -26,6 +26,7 @@ export interface Space {
   title?: string;
   today?: Day;
   range?: { start: Day; end: Day };
+  yearStart: number;
   brand: Brand;
   teams: TeamRef[];
   diagnostics: Diagnostic[];
@@ -46,7 +47,7 @@ export function parseSpace(text: string, opts: { today?: Day } = {}): Space {
     const head = tokenize(l)[0];
     if (!head || head.quoted) return l;
     if (head.text === 'space') return l.replace('space', 'plan');
-    if (['plan', 'gantt', 'today', 'range', 'brand'].includes(head.text) || l.trim().startsWith('//')) return l;
+    if (['plan', 'gantt', 'today', 'range', 'year', 'brand'].includes(head.text) || l.trim().startsWith('//')) return l;
     return '';
   });
   const base = parse(shared.join('\n'), opts);
@@ -56,7 +57,7 @@ export function parseSpace(text: string, opts: { today?: Day } = {}): Space {
     const toks = tokenize(l);
     const head = toks[0];
     if (!head || head.quoted) return;
-    if (['space', 'plan', 'gantt', 'today', 'range', 'brand'].includes(head.text)) return;
+    if (['space', 'plan', 'gantt', 'today', 'range', 'year', 'brand'].includes(head.text)) return;
     if (head.text !== 'team') {
       diagnostics.push({ line: ln, severity: 'error', message: `Expected "team <id> <file>", got "${head.text}"` });
       return;
@@ -79,7 +80,7 @@ export function parseSpace(text: string, opts: { today?: Day } = {}): Space {
     teams.push({ id, path, name, line: ln });
   });
 
-  return { title: base.title, today: base.today, range: base.range, brand: base.brand, teams, diagnostics };
+  return { title: base.title, today: base.today, range: base.range, yearStart: base.yearStart, brand: base.brand, teams, diagnostics };
 }
 
 /** Text for a new .planspace file. */
@@ -116,12 +117,15 @@ export interface CompanyProblem {
 }
 
 export interface Company {
-  /** One plan holding every team: each team is a vision, ids are "<team>--<id>". */
+  /** One plan holding every team. Goals with the same name are merged across plans; ids are "<team>--<id>". */
   doc: Doc;
   /** The same plan as text (used for HTML exports). */
   text: string;
   teams: TeamPlan[];
+  /** Goals that come from a single plan: goal id → team id. Goals shared by several plans aren't listed. */
   teamOfVision: Map<string, string>;
+  /** Team id → the name shown for its plan. */
+  teamNames: Map<string, string>;
   /** Company initiative id → the team and the initiative id in its own plan. */
   initiativeOrigin: Map<string, { team: string; id: string }>;
   problems: CompanyProblem[];
@@ -155,12 +159,14 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
   const today = opts.today ?? space.today ?? teams.find((t) => t.doc?.today !== undefined)?.doc?.today;
   if (today !== undefined) out.push(`today ${formatIso(today)}`);
   if (space.range) out.push(`range ${formatIso(space.range.start)} .. ${formatIso(space.range.end)}`);
+  // The company's year, else the first team's that sets one.
+  const yearStart = space.yearStart || teams.find((t) => t.doc?.yearStart)?.doc?.yearStart || 0;
+  if (yearStart) out.push(`year starts ${MONTHS[yearStart]}`);
   const b = space.brand;
   if (b.name) out.push(`brand name "${q(b.name)}"`);
   if (b.logo) out.push(`brand logo "${q(b.logo)}"`);
   if (b.accent) out.push(`brand accent ${b.accent}`);
   if (b.font) out.push(`brand font "${q(b.font)}"`);
-  if (b.theme) out.push(`brand theme ${b.theme}`);
   out.push('');
 
   // Phases: teams that share a phase (same id, colour and style) share one key entry.
@@ -195,9 +201,13 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
     return last ? `${other.ref.id}${SEP}${last.id}` : null;
   };
 
+  // Goals with the same name in different plans become one group; each initiative remembers its plan.
+  const teamNames = new Map<string, string>();
+  const groups: Array<{ title: string; key: string; entries: Array<{ t: TeamPlan; ini: Initiative }> }> = [];
+  const norm = (x: string) => x.toLowerCase().replace(/\s+/g, ' ').trim();
   for (const t of teams) {
-    const name = t.ref.name ?? t.doc?.title ?? t.ref.id;
-    out.push(`# ${name.replace(/\s+\/\/.*/, '')}`);
+    const name = (t.ref.name ?? t.doc?.title ?? t.ref.id).replace(/\s+\/\/.*/, '');
+    teamNames.set(t.ref.id, name);
     if (!t.doc) {
       problems.push({ team: t.ref.id, message: `${name}: ${t.error ?? `could not read ${t.ref.path}`}` });
       continue;
@@ -205,14 +215,30 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
     for (const d of t.doc.diagnostics.filter((x) => x.severity === 'error')) {
       problems.push({ team: t.ref.id, message: `${t.ref.path}, line ${d.line + 1}: ${d.message}` });
     }
-    for (const ini of t.doc.initiatives) {
+    for (const v of t.doc.visions) {
+      if (!v.initiatives.length) continue;
+      // Work written before any goal heading goes under the plan's own name.
+      const title = (v.line >= 0 ? v.title : name).replace(/\s+\/\/.*/, '');
+      let g = groups.find((x) => x.key === norm(title));
+      if (!g) { g = { title, key: norm(title), entries: [] }; groups.push(g); }
+      for (const ini of v.initiatives) g.entries.push({ t, ini });
+    }
+  }
+
+  for (const g of groups) {
+    out.push(`# ${g.title}`);
+    for (const { t, ini } of g.entries) {
+      const tdoc = t.doc!;
       let head = `## ${ini.title}`;
       if (ini.maybe) head += ini.maybe.start !== undefined ? ` maybe ${monthWindow(ini.maybe.start, ini.maybe.end!)}` : ' maybe';
+      if (ini.window && !ini.maybe) head += ` ${formatIso(ini.window.start)} .. ${formatIso(ini.window.end)}`;
+      if (ini.lanes) head += ` lanes ${ini.lanes}`;
+      if (ini.blocked) head += ` blocked "${q(ini.blocked.reason)}"`;
       iniAt.set(out.length, { team: t.ref.id, id: ini.id });
       out.push(head);
       for (const it of ini.items) {
         const phase = phaseIdOf.get(`${t.ref.id}|${it.phase}`) ?? it.phase;
-        const milestone = t.doc.phaseById.get(it.phase)?.style === 'milestone';
+        const milestone = tdoc.phaseById.get(it.phase)?.style === 'milestone';
         const when = milestone || it.start === it.end
           ? `${formatIso(it.start)}${it.tentative ? '?' : ''}`
           : `${formatIso(it.start)} .. ${it.softEnd ? '~' : ''}${formatIso(it.end)}${it.tentative ? '?' : ''}`;
@@ -224,7 +250,8 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
         }
         const parts = [phase, when, `${t.ref.id}${SEP}${it.id}`];
         if (it.label) parts.push(`"${q(it.label)}"`);
-        if (it.by) parts.push(`by ${it.by}`);
+        if (it.by) parts.push(`by ${/\s/.test(it.by) ? `"${q(it.by)}"` : it.by}`);
+        if (it.lane) parts.push(`lane ${it.lane}`);
         if (after.length) parts.push(`after ${after.join(' ')}`);
         if (it.done) parts.push('done');
         if (it.fixed) parts.push('fixed');
@@ -239,12 +266,16 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
   for (const d of doc.diagnostics) problems.push({ message: `Company view, line ${d.line + 1}: ${d.message} (${doc.lines[d.line]?.trim()})` });
   doc.diagnostics = [];
 
-  const teamOfVision = new Map<string, string>();
-  doc.visions.forEach((v, i) => { if (teams[i]) teamOfVision.set(v.id, teams[i]!.ref.id); });
   const initiativeOrigin = new Map<string, { team: string; id: string }>();
   for (const ini of doc.initiatives) {
     const o = iniAt.get(ini.line);
     if (o) initiativeOrigin.set(ini.id, o);
   }
-  return { doc, text, teams, teamOfVision, initiativeOrigin, problems };
+  // A goal that comes from one plan only can open that plan.
+  const teamOfVision = new Map<string, string>();
+  for (const v of doc.visions) {
+    const ts = new Set(v.initiatives.map((i) => initiativeOrigin.get(i.id)?.team).filter(Boolean));
+    if (ts.size === 1) teamOfVision.set(v.id, [...ts][0]!);
+  }
+  return { doc, text, teams, teamOfVision, teamNames, initiativeOrigin, problems };
 }

@@ -1,0 +1,31 @@
+plan "Platform roadmap"
+range Sep 2026 .. Aug 2027
+today 2026-11-27
+year starts Apr
+brand name "Lumen"
+
+process "Design → Build → Rollout"
+phase design   "Design"         blue    solid      required
+phase build    "Build"          blue    solid      required
+phase wait     "External wait"  indigo  hatched    optional anywhere
+phase rollout  "Rollout"        green   solid      optional
+phase live     "100% live"      green   milestone  required
+
+# Foundations
+## Ledger v2
+design   Sep 7 .. Oct 2     ledger-design  done
+build    Oct 5 .. Dec 11    ledger-build   after ledger-design
+live     Dec 18             ledger-v2      "Ledger v2 live"  after ledger-build  fixed
+
+## Event streaming
+design   Oct 12 .. Oct 30   streaming-design  done
+build    Nov 2 .. Feb 26    streaming-build   after streaming-design
+rollout  Mar 1 .. Mar 31    streaming-rollout after streaming-build
+live     Apr 7              streaming-live    after streaming-rollout
+
+# Spend less on infrastructure
+## Leave the old data centre
+wait     Jan 4 .. Feb 12    dc-contract    "Cloud contract"  by AWS
+design   Jan 11 .. Feb 5    dc-design
+build    Feb 15 .. May 28   dc-migrate     after dc-contract dc-design
+live     Jun 30             dc-closed      "Old data centre closed"  after dc-migrate  fixed

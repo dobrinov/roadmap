@@ -1,5 +1,5 @@
+import { uiPhaseColors } from './theme';
 import type { Doc } from '@gantt/core';
-import { phaseColors } from '@gantt/core';
 import type { ViewState } from './layout';
 import { Icon } from './icons';
 
@@ -9,7 +9,7 @@ export function KeyBar({ doc, view, onView, allDeps, onAllDeps }: {
   return (
     <div className="keybar">
       {doc.phases.map((p) => {
-        const c = phaseColors(p.color);
+        const c = uiPhaseColors(p.color);
         const off = !!view.hiddenPhases[p.id];
         return (
           <button key={p.id} className={`key-item${off ? ' off' : ''}`} aria-pressed={!off} title={off ? 'Show' : 'Hide'}
@@ -22,7 +22,8 @@ export function KeyBar({ doc, view, onView, allDeps, onAllDeps }: {
         );
       })}
       <span className="key-sep" />
-      <span className="key-item static"><Icon name="lock" size={11} /> Fixed date</span>
+      <span className="key-item static"><span className="key-ms fixed" /> Date agreed by all stakeholders</span>
+      <span className="key-item static"><span className="key-ms goal" /> Goal, may move</span>
       <span className="key-item static"><span className="key-bar dashed-end" /> Soft end (~)</span>
       <span className="key-item static"><span className="key-ms hollow" /> Tentative (?)</span>
       <span className="grow" />

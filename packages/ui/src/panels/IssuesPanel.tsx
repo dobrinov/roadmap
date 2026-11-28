@@ -1,24 +1,35 @@
-import { useState } from 'react';
-import { type Doc, type Issue, countable, describeChanges, parse, setDone, shiftItem } from '@gantt/core';
+import { useEffect, useState } from 'react';
+import { type Doc, type Issue, openBefore, setDoneWithBefore, shiftItem } from '@gantt/core';
 import type { AgentOption, Platform, SaveMeta } from '../platform';
+import type { Proposal } from '../AskBar';
 import { Icon } from '../icons';
 
-export function IssuesPanel({ doc, issues, platform, path, text, onSelect, onApply, onClose }: {
-  doc: Doc; issues: Issue[]; platform: Platform; path: string; text: string;
-  onSelect: (itemId: string) => void; onApply: (text: string, meta: SaveMeta) => Promise<void>; onClose: () => void;
+const GROUPS: Array<{ title: string; test: (i: Issue) => boolean }> = [
+  { title: 'Needs attention', test: (i) => i.severity === 'error' },
+  { title: 'Worth a look', test: (i) => i.severity === 'warning' },
+  { title: 'Still open', test: (i) => i.severity === 'info' },
+  { title: 'Notes', test: (i) => i.severity === 'note' },
+];
+
+/** Plan health, beside the chart: what doesn't add up, with ways to fix each problem. */
+export function IssuesPanel({ doc, issues, platform, path, text, connected, focus, onSelect, onApply, onPropose, onCustomise, onClose }: {
+  doc: Doc; issues: Issue[]; platform: Platform; path: string; text: string; connected: boolean;
+  /** A problem to find options for straight away (from a phase's panel). */
+  focus?: string | null;
+  onSelect: (id: string) => void; onApply: (text: string, meta: SaveMeta) => Promise<void>;
+  onPropose: (p: Proposal) => void; onCustomise: () => void; onClose: () => void;
 }) {
-  const list = countable(issues);
-  const notes = issues.filter((i) => i.severity === 'note');
-  const [active, setActive] = useState<Issue | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState('');
   const [options, setOptions] = useState<AgentOption[] | null>(null);
-  const [choice, setChoice] = useState(0);
   const [error, setError] = useState('');
 
   const findOptions = async (issue: Issue) => {
-    setActive(issue);
+    if (open === issue.id && (options || busy)) { setOpen(null); return; }
+    setOpen(issue.id);
     setOptions(null);
     setError('');
+    if (!connected) { setError('Connect Claude in Customise › Claude to get options.'); return; }
     setBusy('Working out options…');
     const res = await platform.askClaude({
       path, text, mode: 'options', focus: { issueId: issue.id, itemId: issue.itemId },
@@ -26,90 +37,70 @@ export function IssuesPanel({ doc, issues, platform, path, text, onSelect, onApp
     }, setBusy);
     setBusy('');
     if (!res.ok || !res.options?.length) { setError(res.error ?? res.summary ?? 'No options came back.'); return; }
-    setOptions(res.options);
-    setChoice(Math.max(0, res.options.findIndex((o) => o.recommended)));
+    setOptions([...res.options].sort((a, b) => Number(!!b.recommended) - Number(!!a.recommended)));
   };
 
-  const dot = (s: Issue['severity']) => (s === 'error' ? 'var(--risk)' : s === 'warning' ? 'var(--watch)' : 'var(--faint)');
+  useEffect(() => {
+    const i = focus ? issues.find((x) => x.id === focus) : undefined;
+    if (i) void findOptions(i);
+  }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (active && (options || busy || error)) {
-    const opt = options?.[choice];
-    const changes = opt ? describeChanges(doc, parse(opt.text)) : [];
-    return (
-      <aside className="drawer" aria-label="Replan">
-        <div className="drawer-head">
-          <button className="link" onClick={() => { setActive(null); setOptions(null); }}><Icon name="left" size={12} /> Issues</button>
-          <button className="icon-btn small" aria-label="Close" onClick={onClose}><Icon name="close" size={12} /></button>
-        </div>
-        <h2>{active.title}</h2>
-        {busy && <p className="muted shimmer">{busy}</p>}
-        {error && <p className="error-text">{error}</p>}
-        {options && (
-          <>
-            <div className="options" role="radiogroup" aria-label="Options">
-              {options.map((o, i) => (
-                <button key={i} role="radio" aria-checked={choice === i} className={`option${choice === i ? ' on' : ''}`} onClick={() => setChoice(i)}>
-                  <span className="radio" />
-                  <span className="option-body">
-                    <span className="option-title">{o.title}{o.recommended && <span className="faint small"> · suggested</span>}</span>
-                    <span className="option-outcome">{o.outcome}</span>
-                    {choice === i && <span className="option-summary">{o.summary}</span>}
-                  </span>
-                </button>
-              ))}
-            </div>
-            {changes.length > 0 && (
-              <div className="changes">
-                {changes.map((c, i) => (
-                  <div key={i} className="change"><span>{c.what}</span><s>{c.from}</s><b>{c.to}</b></div>
-                ))}
-              </div>
-            )}
-            <div className="drawer-foot">
-              <button className="primary" onClick={async () => {
-                await onApply(opt!.text, { author: 'claude', source: 'replan', message: `${opt!.title}: ${opt!.summary}` });
-                setActive(null); setOptions(null);
-              }}>Apply</button>
-            </div>
-          </>
-        )}
-      </aside>
-    );
-  }
+  const errors = issues.filter((i) => i.severity === 'error').length;
+  const warnings = issues.filter((i) => i.severity === 'warning').length;
 
   return (
-    <aside className="drawer" aria-label="Issues">
-      <div className="drawer-head">
-        <h2>{list.length ? `${list.length} thing${list.length === 1 ? '' : 's'} don't add up` : 'Plan looks healthy'}</h2>
-        <button className="icon-btn small" aria-label="Close" onClick={onClose}><Icon name="close" size={12} /></button>
-      </div>
-      <div className="issue-list">
-        {list.map((i) => (
-          <div key={i.id} className="issue" title={i.detail}>
-            <span className="dot" style={{ background: dot(i.severity) }} />
-            <div className="issue-body">
-              <button className="issue-title" onClick={() => i.itemId && onSelect(i.itemId)}>{i.title}</button>
-              <span className="issue-detail">{i.detail}</span>
-              <div className="issue-actions">
-                {i.kind === 'stale' && i.itemId && (
-                  <>
-                    <button onClick={() => onApply(setDone(doc, i.itemId!, true), { author: 'you', source: 'issues', message: `Marked done: ${i.title.replace(/ is still open$/, '')}` })}>Mark done</button>
-                    <button onClick={() => onApply(shiftItem(doc, i.itemId!, 0, 7).text, { author: 'you', source: 'issues', message: `Gave one more week: ${i.title.replace(/ is still open$/, '')}` })}>+1 week</button>
-                  </>
-                )}
-                {i.kind !== 'diagnostic' && i.kind !== 'stale' && (
-                  <button className="accent-link" onClick={() => findOptions(i)}><Icon name="sparkle" size={12} /> Find options</button>
-                )}
-              </div>
+    <aside className="side" aria-label="Plan health">
+      <div className="side-head"><h2>Plan health</h2><button className="icon-btn close-btn" aria-label="Close" onClick={onClose}><Icon name="close" size={16} strokeWidth={1.75} /></button></div>
+      <div className="side-body">
+        <p className="muted">
+          {errors + warnings === 0
+            ? 'Nothing to look at. Dependencies line up and every rule passes.'
+            : `${errors ? `${errors} problem${errors === 1 ? '' : 's'}${warnings ? ' and ' : ''}` : ''}${warnings ? `${warnings} thing${warnings === 1 ? '' : 's'} worth a look` : ''}. Nothing changes until you apply a fix.`}
+        </p>
+        {GROUPS.map((g) => {
+          const list = issues.filter(g.test);
+          if (!list.length) return null;
+          return (
+            <div key={g.title} className="issue-group">
+              <div className="group-h">{g.title}</div>
+              {list.map((i) => (
+                <div key={i.id} className="issue-card">
+                  <div className="issue-t"><span className={`dot ${i.severity}`} /><span>{i.title}</span></div>
+                  <p className="muted small">{i.detail}</p>
+                  <div className="row gap">
+                    {i.itemId && <button className="small ghost" onClick={() => onSelect(i.itemId!)}>Show</button>}
+                    {!i.itemId && i.initiativeId && <button className="small ghost" onClick={() => onSelect(`#${i.initiativeId}`)}>Show</button>}
+                    {i.kind === 'stale' && i.itemId && (
+                      <>
+                        <button className="small" onClick={() => onApply(setDoneWithBefore(doc, i.itemId!), { author: 'you', source: 'issues', message: `Marked done: ${i.title.replace(/ is still open$/, '')}` })}>
+                          {openBefore(doc, i.itemId).length ? `Mark done, with ${openBefore(doc, i.itemId).length} before it` : 'Mark done'}
+                        </button>
+                        <button className="small" onClick={() => onApply(shiftItem(doc, i.itemId!, 0, 7).text, { author: 'you', source: 'issues', message: `Gave one more week: ${i.title.replace(/ is still open$/, '')}` })}>Give it a week</button>
+                      </>
+                    )}
+                    {i.kind !== 'diagnostic' && i.kind !== 'stale' && i.severity !== 'note' && (
+                      <button className="small" aria-expanded={open === i.id} onClick={() => findOptions(i)}><Icon name="sparkle" size={12} /> {open === i.id && (options || busy) ? 'Hide options' : 'Find options'}</button>
+                    )}
+                  </div>
+                  {open === i.id && (
+                    <div className="opts-list">
+                      {busy && <p className="muted small shimmer">{busy}</p>}
+                      {error && <p className="error-text small">{error}{!connected && <> <button className="link small" onClick={onCustomise}>Open Customise</button></>}</p>}
+                      {options?.map((o, k) => (
+                        <button key={k} className="opt" onClick={() => onPropose({ title: o.title, summary: `${o.outcome}. ${o.summary}`, text: o.text, author: 'claude', source: 'replan' })}>
+                          <b>{o.title}{o.recommended && <span className="tag rec">Suggested</span>}</b>
+                          <small>{o.outcome} · {o.summary}</small>
+                        </button>
+                      ))}
+                      {options && <p className="faint small">Pick one to see it on the chart before applying it.</p>}
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
-          </div>
-        ))}
-        {notes.length > 0 && (
-          <details className="notes">
-            <summary>{notes.length} note{notes.length === 1 ? '' : 's'}</summary>
-            {notes.map((n) => <p key={n.id} className="small muted">{n.title}</p>)}
-          </details>
-        )}
+          );
+        })}
+        <p className="faint small">Checks come from your rules. <button className="link small" onClick={onCustomise}>Change them in Customise › Rules</button></p>
       </div>
     </aside>
   );

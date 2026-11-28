@@ -1,36 +1,105 @@
+import { uiPhaseColors } from './theme';
 import { useEffect, useState } from 'react';
+import { type Doc, computeIssues, countable, docRange, docToday, isEvent, isSpacePath, parse, parseSpace } from '@gantt/core';
 import type { PlanFile, Platform } from './platform';
 import { AppMark, Icon } from './icons';
 
-export function Welcome({ platform, onOpen, onNew, onNewSpace }: { platform: Platform; onOpen: (f: PlanFile) => void; onNew: () => void; onNewSpace: () => void }) {
-  const [recent, setRecent] = useState<Array<{ path: string; name: string }>>([]);
-  const [error, setError] = useState('');
-  useEffect(() => { platform.recent().then(setRecent).catch(() => setRecent([])); }, [platform]);
+const EXAMPLES = [
+  'Payments H1: Apple Pay in March after Apple’s review, card controls, then virtual cards in May',
+  'Mobile app relaunch: design sprint in January, beta in April, launch before summer',
+  'Data platform: move to the new warehouse, retire the old one by June',
+];
 
-  const openRecent = async (path: string) => {
+interface Card { path: string; name: string; title: string; space: boolean; doc?: Doc; teams?: number; problems: number; errors: number }
+
+/** A tiny picture of the plan: one thin bar per phase still to come. */
+function Thumb({ doc }: { doc: Doc }) {
+  const r = docRange(doc);
+  const span = Math.max(1, r.end - r.start);
+  const today = docToday(doc);
+  const inis = doc.initiatives.filter((i) => !i.maybe && i.items.some((x) => !x.done)).slice(0, 7);
+  return (
+    <div className="thumb" aria-hidden="true">
+      {inis.map((ini, k) => ini.items.filter((x) => !isEvent(doc, x)).map((x) => (
+        <i key={x.id} style={{ left: `${((x.start - r.start) / span) * 100}%`, width: `${Math.max(1, ((x.end - x.start) / span) * 100)}%`, top: 8 + k * 9, background: x.done ? 'var(--line)' : ini.blocked ? 'var(--risk)' : uiPhaseColors(doc.phaseById.get(x.phase)?.color ?? 'slate').border }} />
+      )))}
+      {today >= r.start && today <= r.end && <span className="thumb-today" style={{ left: `${((today - r.start) / span) * 100}%` }} />}
+    </div>
+  );
+}
+
+export function Welcome({ platform, connected, onOpen, onNew, onNewSpace }: {
+  platform: Platform; connected: boolean; onOpen: (f: PlanFile) => void; onNew: (description: string) => void; onNewSpace: () => void;
+}) {
+  const [cards, setCards] = useState<Card[]>([]);
+  const [desc, setDesc] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let live = true;
+    platform.recent().then(async (list) => {
+      const out = await Promise.all(list.slice(0, 9).map(async (r): Promise<Card | null> => {
+        try {
+          const f = { text: await platform.peekFile(r.path) };
+          if (isSpacePath(r.path)) {
+            const sp = parseSpace(f.text);
+            return { path: r.path, name: r.name, title: sp.title ?? r.name, space: true, teams: sp.teams.length, problems: 0, errors: 0 };
+          }
+          const doc = parse(f.text);
+          const iss = countable(computeIssues(doc));
+          return { path: r.path, name: r.name, title: doc.title ?? r.name, space: false, doc, problems: iss.filter((i) => i.severity === 'error' || i.severity === 'warning').length, errors: iss.filter((i) => i.severity === 'error').length };
+        } catch { return null; }
+      }));
+      if (live) setCards(out.filter((c): c is Card => !!c));
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [platform]);
+
+  const open = async (path: string) => {
     try { onOpen(await platform.readFile(path)); } catch (e) { setError((e as Error).message); }
   };
 
   return (
     <div className="welcome">
       <div className="welcome-inner">
-        <AppMark size={48} />
-        <h1>Roadmap</h1>
-        <p className="muted">Timelines in plain-text files. Comment on the chart and Claude updates the file.</p>
-        <div className="welcome-actions">
-          <button className="primary" onClick={onNew}><Icon name="plus" size={14} /> New plan</button>
-          <button onClick={async () => { const f = await platform.openFile(); if (f) onOpen(f); }}><Icon name="open" size={14} /> Open…</button>
-          <button onClick={onNewSpace} title="Combine several team plans into one company roadmap"><Icon name="company" size={14} /> Company view…</button>
+        <div className="welcome-top">
+          <AppMark size={28} /><span className="welcome-name">Roadmap</span><span className="grow" />
+          <button className="small ghost" onClick={async () => { const f = await platform.openFile(); if (f) onOpen(f); }}><Icon name="open" size={14} /> Open a file…</button>
+          <button className="small ghost" onClick={onNewSpace}><Icon name="company" size={14} /> Company view…</button>
         </div>
-        {recent.length > 0 && (
-          <div className="recent">
-            <span className="faint small">Recent</span>
-            {recent.map((r) => (
-              <button key={r.path} className="recent-item" onClick={() => openRecent(r.path)} title={r.path}>
-                <Icon name={/\.(plan|gantt)space$/i.test(r.name) ? 'company' : 'file'} size={14} /> {r.name}
-              </button>
-            ))}
+        <div className="hero">
+          <h1>What are you planning?</h1>
+          <p className="muted">Describe it the way you would to a colleague. {connected ? 'Claude drafts the plan with sensible defaults, and you adjust from there.' : 'You start from sensible defaults and adjust from there.'}</p>
+          <form className="composer" onSubmit={(e) => { e.preventDefault(); onNew(desc.trim()); }}>
+            <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} aria-label="Describe your plan"
+              placeholder="e.g. Payments H1: Apple Pay in March after Apple’s review, then virtual cards in May"
+              onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onNew(desc.trim()); } }} />
+            <div className="row gap">
+              <span className="faint small grow">{connected ? 'Nothing is final until you keep it.' : 'Connect Claude in Customise to have it drafted for you.'}</span>
+              <button type="button" className="small" onClick={() => onNew('')}>Start blank</button>
+              <button type="submit" className="primary small" disabled={!desc.trim()}><Icon name="sparkle" size={13} /> {connected ? 'Draft the plan' : 'Set it up'}</button>
+            </div>
+          </form>
+          <div className="examples">
+            {EXAMPLES.map((x) => <button key={x} className="example" onClick={() => setDesc(x)}>{x}</button>)}
           </div>
+        </div>
+        {cards.length > 0 && (
+          <>
+            <div className="section-h">Recent</div>
+            <div className="cards">
+              {cards.map((c) => (
+                <button key={c.path} className="card" onClick={() => open(c.path)} title={c.path}>
+                  {c.space ? <div className="thumb space" aria-hidden="true"><Icon name="company" size={26} strokeWidth={1.2} /></div> : c.doc && <Thumb doc={c.doc} />}
+                  <span className="card-t">{c.title}</span>
+                  <span className="card-m">{c.space ? `Company view · ${c.teams} team plan${c.teams === 1 ? '' : 's'}` : c.name}</span>
+                  {!c.space && (
+                    <span className="card-m">{c.problems ? <><span className={`dot ${c.errors ? 'error' : 'warning'}`} />{c.problems} to look at</> : <><span className="dot ok" />On track</>}</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </>
         )}
         {error && <p className="error-text">{error}</p>}
       </div>

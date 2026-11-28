@@ -3,8 +3,9 @@ import {
   parseDuration, parseIso, todayDay,
 } from './dates';
 import { DEFAULT_PROCESS } from './process';
-import type {
-  Brand, Diagnostic, Doc, Initiative, Item, MaybeWindow, Phase, PhaseStyle, Rule, Vision, WhenForm,
+import {
+  type Brand, type DateChange, type Diagnostic, type Doc, type Initiative, type Item, type LaneMode, type MaybeWindow, type Phase,
+  type PhaseStyle, type Rule, type Vision, type WhenForm, LANE_MODES,
 } from './types';
 
 export interface Token {
@@ -37,7 +38,7 @@ export function tokenize(line: string): Token[] {
   return out;
 }
 
-export const KEYWORDS = new Set(['after', 'by', 'done', 'maybe', 'fixed']);
+export const KEYWORDS = new Set(['after', 'by', 'done', 'maybe', 'fixed', 'lane', 'draft']);
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/i;
 const REF_RE = /^[a-z0-9][a-z0-9-]*(:[a-z0-9][a-z0-9-]*)?$/i;
 const STYLES: PhaseStyle[] = ['solid', 'dashed', 'hatched', 'milestone'];
@@ -154,6 +155,8 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
   let title: string | undefined;
   let range: Doc['range'];
   let today: Day | undefined;
+  let yearStart = 0;
+  let lanes: LaneMode = 'auto';
   let processName: string | undefined;
   let usesProcess: string | undefined;
   const systemToday = opts.today ?? todayDay();
@@ -179,6 +182,19 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
         const w = parseWhen(toks, 1, systemToday);
         if (typeof w === 'string') diag(ln, `today: ${w}`);
         else today = w.start;
+        break;
+      }
+      case 'lanes': {
+        const m = arg(1) as LaneMode;
+        if (!LANE_MODES.includes(m)) diag(ln, 'lanes needs auto, one or split, e.g. lanes one', 'warning');
+        else lanes = m;
+        break;
+      }
+      case 'year': {
+        // year starts Apr
+        const m = arg(1) === 'starts' && arg(2) ? monthIndex(arg(2)!) : -1;
+        if (m < 0) diag(ln, 'year needs a month, e.g. year starts Apr');
+        else yearStart = m;
         break;
       }
       case 'brand': {
@@ -282,6 +298,9 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
         initiative = undefined;
       } else {
         const v = ensureVision(ln);
+        const flags = headingFlags(titleText);
+        titleText = flags.base;
+        const { blocked, lanes: iniLanes } = flags;
         let maybe: MaybeWindow | undefined;
         const mm = /^(.*?)\s+maybe(?:\s+(.*))?$/.exec(titleText);
         if (mm) {
@@ -294,7 +313,21 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
             else { maybe.start = w.start; maybe.end = w.end; }
           }
         }
-        initiative = { id: headingId(slugify(titleText)), title: titleText, line: ln, visionId: v.id, items: [], maybe };
+        // A committed timeframe at the end of the heading: "## NZ launch  Jan .. Mar 2027" (a range, so a title
+        // that merely ends in a month is left alone).
+        let window: Initiative['window'];
+        if (!maybe) {
+          const toks = tokenize(titleText);
+          const dots = toks.map((t) => t.text).lastIndexOf('..');
+          for (let s = Math.max(1, dots - 3); dots > 0 && s < dots; s++) {
+            const w = parseWhen(toks, s, refDay);
+            if (typeof w === 'string' || w.next !== toks.length) continue;
+            window = { start: w.start, end: w.end, text: titleText.slice(toks[s]!.start).trim() };
+            titleText = titleText.slice(0, toks[s]!.start).trim();
+            break;
+          }
+        }
+        initiative = { id: headingId(slugify(titleText)), title: titleText, line: ln, visionId: v.id, items: [], maybe, blocked, lanes: iniLanes, window };
         v.initiatives.push(initiative);
         initiatives.push(initiative);
       }
@@ -302,7 +335,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     }
     const toks = tokenized[ln]!;
     const head = toks[0]!;
-    if (['plan', 'gantt', 'range', 'today', 'brand', 'rule', 'process', 'use', 'phase'].includes(head.text)) return;
+    if (['plan', 'gantt', 'range', 'today', 'year', 'lanes', 'brand', 'rule', 'process', 'use', 'phase', 'moved'].includes(head.text)) return;
     const phase = phaseById.get(head.text);
     if (!phase) {
       diag(ln, `"${head.text}" is not a phase. Known phases: ${phases.map((p) => p.id).join(', ')}`);
@@ -314,6 +347,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     let id: string | undefined;
     let label: string | undefined;
     let by: string | undefined;
+    let lane: number | undefined;
     const after: string[] = [];
     let done = false;
     let fixed = false;
@@ -326,6 +360,10 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
         const who = toks[k + 1];
         if (!who) diag(ln, 'by needs a name, e.g. by Apple');
         else { by = who.text; k++; }
+      } else if (t.text === 'lane') {
+        const n = Number(toks[k + 1]?.text);
+        if (!Number.isInteger(n) || n < 1) diag(ln, 'lane needs a number, e.g. lane 2');
+        else { lane = n; k++; }
       } else if (t.text === 'after') {
         while (toks[k + 1] && !toks[k + 1]!.quoted && REF_RE.test(toks[k + 1]!.text) && !KEYWORDS.has(toks[k + 1]!.text)) {
           after.push(toks[k + 1]!.text);
@@ -336,6 +374,8 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
         done = true;
       } else if (t.text === 'fixed') {
         fixed = true;
+      } else if (t.text === 'draft') {
+        // Left over from an older version, which had drafts to approve: ignored.
       } else if (id === undefined && ID_RE.test(t.text) && !KEYWORDS.has(t.text)) {
         id = t.text;
       } else {
@@ -352,7 +392,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     } else usedIds.add(id);
     const item: Item = {
       id, explicitId, phase: phase.id, start: w.start, end: phase.style === 'milestone' ? w.start : w.end,
-      softEnd: w.softEnd, tentative: w.tentative, form: w.form, label, by, after, done, fixed, line: ln,
+      softEnd: w.softEnd, tentative: w.tentative, form: w.form, label, by, lane, after, done, fixed, line: ln,
       whenSpan: w.span, initiativeId: ini.id, visionId: ini.visionId,
     };
     ini.items.push(item);
@@ -368,10 +408,50 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
   }
   rules.forEach((r) => { if (!phaseById.has(r.phase)) diag(r.line, `rule: unknown phase "${r.phase}"`, 'warning'); });
 
+  // Recorded date changes: `moved <id>  <dates>  to  <dates>  on <day>  [shared]`.
+  const dateChanges: DateChange[] = [];
+  tokenized.forEach((toks, ln) => {
+    if (toks[0]?.text !== 'moved' || toks[0].quoted) return;
+    const bad = (why: string) => diag(ln, `moved: ${why}. Expected: moved <id>  Nov 30 2026 .. Dec 18 2026  to  Dec 7 2026 .. Jan 4 2027  on Nov 28 2026`, 'warning');
+    const id = toks[1]?.text;
+    if (!id) return bad('needs the id of the phase');
+    const a = parseWhen(toks, 2, refDay);
+    if (typeof a === 'string') return bad(a);
+    if (toks[a.next]?.text !== 'to') return bad('needs "to" between the old and new dates');
+    const b = parseWhen(toks, a.next + 1, refDay);
+    if (typeof b === 'string') return bad(b);
+    if (toks[b.next]?.text !== 'on') return bad('needs "on" and the day it was recorded');
+    const on = parseWhen(toks, b.next + 1, refDay);
+    if (typeof on === 'string') return bad(on);
+    let shared = false;
+    for (const t of toks.slice(on.next)) {
+      if (t.text === 'shared') shared = true;
+      else return bad(`didn't understand "${t.text}"`);
+    }
+    dateChanges.push({ id, from: { start: a.start, end: a.end }, to: { start: b.start, end: b.end }, on: on.start, shared, line: ln });
+  });
+
   return {
-    text, lines, title, range, today: opts.today ?? today, brand, rules, processName, usesProcess,
-    phases, phaseById, visions, initiatives, items, itemById, diagnostics, refDay,
+    text, lines, title, range, today: opts.today ?? today, yearStart, lanes, brand, rules, processName, usesProcess,
+    phases, phaseById, visions, initiatives, items, itemById, dateChanges, diagnostics, refDay,
   };
+}
+
+/**
+ * Splits the flags off the end of an initiative heading's text, in any order:
+ * `Title  maybe Jan .. Mar  lanes one  blocked "why"` → base "Title  maybe Jan .. Mar".
+ */
+export function headingFlags(text: string): { base: string; blocked?: { reason: string }; lanes?: LaneMode } {
+  let base = text.trim();
+  let blocked: { reason: string } | undefined;
+  let lanes: LaneMode | undefined;
+  for (;;) {
+    const b = /^(.*?)\s+blocked(?:\s+"([^"]*)")?$/.exec(base);
+    if (b && !blocked) { base = b[1]!.trim(); blocked = { reason: (b[2] ?? '').trim() }; continue; }
+    const l = /^(.*?)\s+lanes\s+(auto|one|split)$/.exec(base);
+    if (l && !lanes) { base = l[1]!.trim(); lanes = l[2] as LaneMode; continue; }
+    return { base, blocked, lanes };
+  }
 }
 
 /** The effective "today" for a document. */
@@ -385,6 +465,7 @@ export function docRange(doc: Doc): { start: Day; end: Day } {
   const days: Day[] = [];
   for (const it of doc.items) days.push(it.start, it.end);
   for (const ini of doc.initiatives) if (ini.maybe?.start !== undefined) days.push(ini.maybe.start, ini.maybe.end!);
+  for (const ini of doc.initiatives) if (ini.window) days.push(ini.window.start, ini.window.end);
   const t = docToday(doc);
   if (days.length === 0) return { start: addMonths(t, -1), end: addMonths(t, 6) - 1 };
   const min = Math.min(...days, t);

@@ -7,3 +7,5 @@ export * from './edit';
 export * from './diff';
 export * from './templates';
 export * from './space';
+export * from './authoring';
+export * from './changes';

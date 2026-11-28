@@ -1,0 +1,36 @@
+plan "Delivery roadmap"
+range Aug 2026 .. Jul 2027
+today 2026-11-27
+year starts Feb
+brand name "Harbor"
+
+process "Scope → Build → Pilot → Rollout"
+phase scope    "Scope"          blue    dashed   optional
+phase build    "Build"          blue    solid    required
+phase wait     "External wait"  indigo  hatched  optional anywhere
+phase pilot    "Pilot"          green   solid    optional
+phase rollout  "Rollout"        green   milestone required
+
+# Every slot on time
+## Driver app with live GPS
+build    Aug 10 .. Oct 23     driver-build     done
+pilot    Oct 26 .. Nov 20     driver-pilot     "Pilot in 3 stores"         after driver-build  done
+rollout  Dec 1                driver-app-gps   "Driver app in all stores"  after driver-pilot  fixed
+
+## Slot engine rebuild
+scope    Sep 7 .. Oct 2       slot-scope       done
+build    Oct 5 .. Jan 8       slot-build       after slot-scope
+pilot    Jan 11 .. Feb 5      slot-pilot       after slot-build
+rollout  Feb 15               slot-engine      "New slot engine everywhere"  after slot-pilot
+
+# Cheaper last mile
+## Electric vans
+wait     Sep 1 .. ~Jan 29     van-delivery     "Vans from the maker"  by Arrival
+build    Nov 2 .. Dec 18      chargers         "Depot chargers"
+pilot    Feb 1 .. Mar 26      van-pilot        after van-delivery chargers
+rollout  Apr 12?              vans-live        "Vans in every depot"  after van-pilot
+
+## Route batching
+build    Feb 22 .. Apr 9      batch-build      after slot-engine data:demand-forecast
+pilot    Apr 12 .. May 7      batch-pilot      after batch-build
+rollout  May 24               batch-rollout    after batch-pilot

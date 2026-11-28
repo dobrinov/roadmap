@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { SAMPLE_COMPANY, buildCompany, computeIssues, newSpaceText, parse, parseSpace, splitCompanyId, teamIdFor } from '../src/index';
+import { buildCompany, computeIssues, newSpaceText, parse, parseSpace, splitCompanyId, teamIdFor } from '../src/index';
+import { SAMPLE_COMPANY } from './fixtures';
 
 const load = (spaceText = SAMPLE_COMPANY['company.planspace']!, files: Record<string, string> = SAMPLE_COMPANY) => {
   const space = parseSpace(spaceText);
@@ -19,10 +20,17 @@ describe('company view', () => {
     expect(parseSpace('nonsense here').diagnostics[0]!.message).toMatch(/Expected "team/);
   });
 
-  test('teams become visions, ids are namespaced, everything parses', () => {
+  test('goals keep their names, the same goal in several plans is one group, ids are namespaced', () => {
     const c = load();
     expect(c.problems).toEqual([]);
-    expect(c.doc.visions.map((v) => v.title)).toEqual(['Payments', 'Platform', 'Mobile', 'Data']);
+    // Every goal from every plan is there once, and nothing is named after a team any more.
+    const goals = c.teams.flatMap((t) => t.doc!.visions.filter((v) => v.initiatives.length).map((v) => v.title.toLowerCase()));
+    expect(c.doc.visions.map((v) => v.title.toLowerCase()).sort()).toEqual([...new Set(goals)].sort());
+    expect(c.doc.visions.map((v) => v.title)).toContain('Cards that work everywhere');
+    // Each initiative knows its plan, and a goal from one plan can open it.
+    expect(c.teamNames.get('payments')).toBe('Payments');
+    const cards = c.doc.visions.find((v) => v.title === 'Cards that work everywhere')!;
+    expect(c.teamOfVision.get(cards.id)).toBe('payments');
     expect(c.doc.itemById.has('payments--region-ga')).toBe(true);
     expect(splitCompanyId('payments--region-ga')).toEqual({ team: 'payments', id: 'region-ga' });
     const ini = c.doc.initiatives.find((i) => i.title === 'AU data residency')!;
@@ -51,7 +59,19 @@ describe('company view', () => {
     const c = load(undefined, files);
     expect(c.problems.map((p) => p.message).join('\n')).toMatch(/Data: missing/);
     expect(c.problems.map((p) => p.message).join('\n')).toMatch(/after payments:nope/);
-    expect(c.doc.visions).toHaveLength(4);
+    expect(c.doc.initiatives.length).toBeGreaterThan(0);
+  });
+
+  test('goals with the same name in two plans are merged into one group', () => {
+    const files = { ...SAMPLE_COMPANY };
+    files['platform.plan'] = files['platform.plan']!.replace('# Run where our customers are', '# Cards that work everywhere');
+    const c = load(undefined, files);
+    const g = c.doc.visions.filter((v) => v.title === 'Cards that work everywhere');
+    expect(g).toHaveLength(1);
+    const teams = new Set(g[0]!.initiatives.map((i) => c.initiativeOrigin.get(i.id)!.team));
+    expect([...teams].sort()).toEqual(['payments', 'platform']);
+    // Shared by two plans: no single plan to open.
+    expect(c.teamOfVision.has(g[0]!.id)).toBe(false);
   });
 
   test('new space text round-trips', () => {

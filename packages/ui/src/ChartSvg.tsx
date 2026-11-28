@@ -2,7 +2,7 @@ import type { Doc, Phase } from '@gantt/core';
 import { formatLong, docToday, phaseColors } from '@gantt/core';
 import { fitLabel, type Layout } from './layout';
 import { DepLines, Grid, MarkDefs, RowMarks } from './Marks';
-import { type Theme, toneColor } from './theme';
+import { type Theme, themedColors, toneColor } from './theme';
 
 export interface ChartSvgProps {
   doc: Doc;
@@ -17,6 +17,8 @@ export interface ChartSvgProps {
   labelWidth?: number;
   scale?: number;
   transparent?: boolean;
+  /** Room to the right of the timeline for labels of launches near its end. */
+  padRight?: number;
 }
 
 const HEADER_H = 72;
@@ -24,8 +26,8 @@ const MONTHS_H = 32;
 const LEGEND_H = 36;
 const PAD = 24;
 
-function legendItems(phases: Phase[]) {
-  return phases.map((p) => ({ p, c: phaseColors(p.color) }));
+function legendItems(phases: Phase[], theme: Theme) {
+  return phases.map((p) => ({ p, c: themedColors(phaseColors(p.color), theme) }));
 }
 
 /** A self-contained SVG of the whole plan (used for SVG/PNG export, embeds and slides). */
@@ -33,7 +35,7 @@ export function ChartSvg(props: ChartSvgProps) {
   const { doc, layout, theme, header = true, legend = true, dependencies = true, todayLine = true, labelWidth = 260, scale = 1, logo } = props;
   const top = PAD + (header ? HEADER_H : 0);
   const chartTop = top + MONTHS_H;
-  const width = PAD * 2 + labelWidth + layout.width;
+  const width = PAD * 2 + labelWidth + layout.width + (props.padRight ?? 0);
   const height = chartTop + layout.height + (legend ? LEGEND_H + 8 : 0) + PAD;
   const title = doc.title ?? 'Plan';
   const brand = doc.brand.name;
@@ -41,7 +43,7 @@ export function ChartSvg(props: ChartSvgProps) {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" width={width * scale} height={height * scale} viewBox={`0 0 ${width} ${height}`}
       fontFamily={theme.font} role="img" aria-label={title}>
-      <MarkDefs layout={layout} />
+      <MarkDefs layout={layout} theme={theme} />
       {!props.transparent && <rect width={width} height={height} fill={theme.bg} />}
       {header && (
         <g>
@@ -56,12 +58,15 @@ export function ChartSvg(props: ChartSvgProps) {
         {layout.months.map((m) => (
           <text key={m.x} x={m.x + 8} y={20} fontSize="11" fontWeight="500" fill={m.current ? theme.text : theme.faint}>{m.label}</text>
         ))}
+        {layout.yearMarks.map((m) => (
+          <text key={`y${m.year}`} x={m.x + 5} y={6} fontSize="10" fontWeight="600" fill={theme.text}>{m.year}</text>
+        ))}
       </g>
       <g transform={`translate(${PAD},${chartTop})`}>
         {layout.rows.map((r, i) => (
           <g key={r.key} transform={`translate(0,${r.y})`}>
             {r.kind === 'vision' && i > 0 && <line x1={0} x2={labelWidth + layout.width} y1={0} y2={0} stroke={theme.line} />}
-            <text x={8 + r.depth * 16} y={r.h / 2 + 4} fontSize={r.kind === 'vision' ? 13 : 12} fontWeight={r.kind === 'vision' ? 600 : 400}
+            <text x={8 + r.depth * 16} y={(r.kind === 'initiative' ? Math.min(r.h, 36) : r.h) / 2 + 4} fontSize={r.kind === 'vision' ? 13 : 12} fontWeight={r.kind === 'vision' ? 600 : 400}
               fill={r.undecided ? theme.muted : r.kind === 'task' ? theme.muted : theme.text}>
               {fitLabel(r.title, labelWidth - 28 - r.depth * 16, r.kind === 'vision' ? 13 : 12)}
             </text>
@@ -74,7 +79,7 @@ export function ChartSvg(props: ChartSvgProps) {
       <g transform={`translate(${PAD + labelWidth},${chartTop})`}>
         <Grid layout={layout} theme={theme} />
         {dependencies && <DepLines layout={layout} theme={theme} all />}
-        {layout.rows.map((r) => <RowMarks key={r.key} row={r} theme={theme} />)}
+        {layout.rows.map((r) => <RowMarks key={r.key} row={r} theme={theme} scale={layout.scale} />)}
         {todayLine && layout.todayX !== null && (
           <g>
             <line x1={layout.todayX} x2={layout.todayX} y1={-MONTHS_H + 24} y2={layout.height} stroke={theme.text} strokeWidth="1" />
@@ -83,7 +88,7 @@ export function ChartSvg(props: ChartSvgProps) {
       </g>
       {legend && (
         <g transform={`translate(${PAD},${chartTop + layout.height + 20})`} fontSize="11" fill={theme.muted}>
-          {legendItems(doc.phases).map(({ p, c }) => {
+          {legendItems(doc.phases, theme).map(({ p, c }) => {
             const x = lx - PAD - labelWidth;
             const w = p.style === 'milestone' ? 14 : 22;
             lx += w + 10 + p.name.length * 6.4 + 18;

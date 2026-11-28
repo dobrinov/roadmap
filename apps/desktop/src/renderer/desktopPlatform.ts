@@ -28,6 +28,7 @@ export function createDesktopPlatform(): Platform {
     watch: (paths) => d().send('file:watch', paths),
     readLinked: (from, ref) => d().invoke<PlanFile>('file:readLinked', from, ref),
     createSpace: () => d().invoke<PlanFile | null>('file:createSpace'),
+    peekFile: (path) => d().invoke<string>('file:peek', path),
     pickPlans: (spacePath) => d().invoke('file:pickPlans', spacePath),
     history: (path) => d().invoke<Revision[]>('history:list', path),
     setBaseline: (path, id, name) => d().invoke<void>('history:baseline', path, id, name),

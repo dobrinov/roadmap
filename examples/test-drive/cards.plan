@@ -1,0 +1,77 @@
+plan "Cards roadmap"
+range Sep 2026 .. Aug 2027
+// "today" is pinned so the warnings below stay the same while you test. Delete this line to use the real date.
+today 2026-11-27
+year starts Apr
+brand name "Lumen"
+brand accent #3B5BDB
+rule buffer 2w before ga
+
+process "Spike → Build → Beta → GA"
+phase spike  "Spike"          violet  dashed     optional
+phase build  "Build"          blue    solid      required
+phase wait   "External wait"  indigo  hatched    optional anywhere
+phase beta   "Beta"           teal    solid      optional
+phase ga     "GA"             green   milestone  required
+
+# Pay anywhere with Lumen
+
+// Finished: every phase is done, so it's hidden until you turn on "Finished initiatives" (D).
+## Contactless payments
+spike  Sep 1 .. Sep 18     tap-spike   done
+build  Sep 21 .. Oct 23    tap-build   after tap-spike  done
+ga     Oct 28              tap-ga      after tap-build  fixed  done
+
+// A late external wait (amber, +14d), a launch agreed by everyone, and too little buffer before it.
+## Apple Pay and Google Pay
+build  Sep 14 .. Oct 23    wallets-build   done
+wait   Oct 26 .. Nov 13    apple-review    "Apple Pay review"   by Apple   after wallets-build
+wait   Oct 26 .. Nov 6     google-review   "Google Pay review"  by Google  after wallets-build  done
+beta   Nov 30 .. Jan 15    wallets-beta    after apple-review google-review
+ga     Jan 22              wallets-ga      after wallets-beta  fixed
+
+// A planned timeframe (the grey track), a duration (+3w), a soft end (~) and a tentative launch (?) outside the timeframe.
+## Virtual cards  Jan .. Mar 2027
+spike  Jan 4 +3w           virtual-spike   "Card vault spike"
+build  Jan 25 .. ~Mar 19   virtual-build   after virtual-spike
+ga     Apr 8?              virtual-ga      after virtual-build
+
+// A lane per phase, ISO dates, work in parallel, and an agreed launch that is now at risk.
+## Card controls  lanes split
+build  2026-12-01 .. 2027-01-29  controls-app    "App screens"
+build  Dec 14 .. Feb 12          controls-api    "Limits API"
+wait   Jan 11 .. Feb 5           controls-legal  "Legal review"  by Legal
+beta   Feb 15 .. Mar 12          controls-beta   after controls-app controls-api controls-legal
+ga     Mar 10                    controls-ga     after controls-beta  fixed
+
+# Grow everyday spending
+
+// Blocked: it and everything waiting on it turn red.
+## Rewards  blocked "Finance hasn't approved the points budget"
+spike  Nov 16 .. Dec 11    rewards-spike
+build  Jan 4 .. Mar 5      rewards-build   after rewards-spike
+ga     Mar 22              rewards-ga      after rewards-build
+
+// Held up by Rewards, and waits on the Growth team (only checked in the company view).
+## Cashback offers
+build  Apr 5 .. May 14     cashback-build  after rewards-ga growth:offer-engine
+ga     May 31              cashback-ga     after cashback-build
+
+// Everything on one line, a phase still open after its end, a beta that starts before its build ends, and no GA.
+## Savings pots  lanes one
+spike  Oct 5 .. Oct 30     pots-spike
+build  Nov 2 .. Dec 18     pots-build      after pots-spike
+beta   Dec 7 .. Jan 22     pots-beta       after pots-build
+
+// A timeframe and no phases yet: double-click in its row to add the first one.
+## Shared accounts  Apr .. Jun 2027
+
+// Waits on two other teams: Platform is on time, Risk is not.
+## Instant payouts
+build  Jan 11 .. Feb 26    payouts-build   after platform:ledger-v2
+beta   Mar 1 .. Mar 26     payouts-beta    after payouts-build risk:kyc-refresh
+ga     Apr 12              payouts-ga      after payouts-beta
+
+# Undecided
+## Crypto wallet  maybe Jun .. Aug 2027
+## Joint cards  maybe

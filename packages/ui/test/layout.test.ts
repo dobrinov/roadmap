@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_PLAN, computeIssues, parse } from '@gantt/core';
-import { computeLayout, defaultView, fillLayout } from '../src/layout';
+import { computeIssues, parse } from '@gantt/core';
+import { SAMPLE_PLAN, SAMPLE_COMPANY } from '../../core/test/fixtures';
+import { computeLayout, defaultView, fillLayout, fitLabel, relatedTo, setAllGroups, upstreamOf } from '../src/layout';
+
+const expandedView = (d: typeof doc) => setAllGroups(defaultView(d), false);
 
 const doc = parse(SAMPLE_PLAN);
+const issuesOf = (d: typeof doc) => computeIssues(d);
 const sample = doc;
 const issues = computeIssues(doc);
 
@@ -15,11 +19,119 @@ describe('layout', () => {
       expect(l.width).toBeGreaterThan(100);
     });
   }
+
+  it('shows a parent timeline only when collapsed', () => {
+    const view = { ...expandedView(doc), zoom: 'month' as const };
+    const v = doc.visions.find((x) => x.initiatives.some((i) => !i.maybe && i.items.length))!;
+    const row = (l: ReturnType<typeof computeLayout>) => l.rows.find((r) => r.key === `v:${v.id}`)!;
+    expect(row(computeLayout(doc, view, issues)).segs).toHaveLength(0);
+    // Groups start collapsed in the app.
+    expect(row(computeLayout(doc, { ...defaultView(doc), zoom: 'month' }, issues)).expanded).toBe(false);
+    expect(row(computeLayout(doc, { ...view, collapsed: { [v.id]: true } }, issues)).segs.length).toBeGreaterThan(0);
+    const week = computeLayout(doc, { ...view, zoom: 'week' }, issues);
+    expect(week.rows.filter((r) => r.kind === 'initiative' && !r.undecided).every((r) => r.segs.every((g) => g.kind === 'note'))).toBe(true);
+  });
+});
+
+describe('lanes', () => {
+  it('gives phases that run at the same time their own lanes', () => {
+    const l = computeLayout(doc, expandedView(doc), issues);
+    const nz = l.rows.find((r) => r.title === 'NZ launch')!;
+    expect(nz.h).toBeGreaterThan(36);
+    expect(l.itemY.get('nz-build')).not.toBe(l.itemY.get('nz-licence'));
+    // Bars in a row never overlap one another.
+    const bars = nz.segs.filter((g) => g.kind === 'bar') as Array<Extract<typeof nz.segs[number], { kind: 'bar' }>>;
+    for (const a of bars) for (const b of bars) if (a !== b && a.top === b.top) expect(a.x + a.w <= b.x || b.x + b.w <= a.x).toBe(true);
+    // A row with nothing overlapping keeps its usual height.
+    expect(l.rows.find((r) => r.title === 'Virtual cards')!.h).toBe(36);
+  });
+
+  it('follows the lane choice: one line, auto or a lane per phase', () => {
+    const height = (src: string, title: string) => computeLayout(parse(src), expandedView(parse(src)), []).rows.find((r) => r.title === title)!;
+    const one = height(`${SAMPLE_PLAN}\nlanes one`, 'NZ launch');
+    expect(one.h).toBe(36);
+    expect(one.lanes).toMatchObject({ mode: 'one', own: false, overlaps: true });
+    const split = height(SAMPLE_PLAN.replace('## AU/NZ region', '## AU/NZ region  lanes split'), 'AU/NZ region');
+    // Build, the wait and Beta each get a lane; the GA launch joins Beta's.
+    expect(split.lanes).toMatchObject({ mode: 'split', own: true, count: 3 });
+  });
+});
+
+describe('blocked', () => {
+  it('writes the reason next to a blocked initiative', () => {
+    const l = computeLayout(doc, expandedView(doc), issues);
+    const row = l.rows.find((r) => r.title === 'Vendor portal')!;
+    const note = row.segs.find((g) => g.kind === 'note') as { text: string; tone?: string } | undefined;
+    expect(note).toMatchObject({ text: "Blocked: Legal hasn't signed off the vendor terms", tone: 'risk' });
+  });
+});
+
+describe('timeframes', () => {
+  it('draws a timeframe with no phases as one bar, and behind phases as a track', () => {
+    const d = parse('plan "A"\ntoday 2026-11-27\n# V\n## Gift cards  Apr .. Jun 2027\n## NZ launch  Jan .. Mar 2027\nbuild Jan 4 .. Feb 5 nz');
+    const l = computeLayout(d, expandedView(d), computeIssues(d));
+    const band = (title: string) => l.rows.find((r) => r.title === title)!.segs.find((g) => g.kind === 'band') as { variant?: string } | undefined;
+    expect(band('Gift cards')?.variant).toBe('window');
+    expect(band('NZ launch')?.variant).toBe('track');
+  });
+});
+
+describe('time columns', () => {
+  it('shows weeks, months or quarters to match the zoom', () => {
+    const at = (zoom: 'week' | 'month' | 'quarter', d = doc) => computeLayout(d, { ...expandedView(d), zoom }, issuesOf(d)).months;
+    const weeks = at('week');
+    expect(weeks.length).toBeGreaterThan(at('month').length * 4 - 1);
+    // Weeks show only their ISO number (Nov 23 2026 starts week 48); a line marks where the new year begins.
+    expect(weeks.map((m) => m.label)).toContain('W48');
+    expect(weeks.every((m) => /^W\d+$/.test(m.label))).toBe(true);
+    const wl = computeLayout(doc, { ...expandedView(doc), zoom: 'week' }, issues);
+    expect(wl.yearMarks.map((m) => m.year)).toEqual([2027]);
+    expect(computeLayout(doc, expandedView(doc), issues).yearMarks).toHaveLength(0);
+    expect(at('month').map((m) => m.label)).toContain('November');
+    expect(at('quarter').map((m) => m.label)).toContain('Q4 2026');
+    // A financial year starting in April: Oct–Dec 2026 is Q3 of FY27.
+    const fy = parse(`${SAMPLE_PLAN}\nyear starts Apr`);
+    expect(at('quarter', fy).map((m) => m.label)).toContain('Q3 FY27');
+  });
+});
+
+describe('related work', () => {
+  it('follows links all the way back and forward', () => {
+    const l = computeLayout(doc, expandedView(doc), issues);
+    const deps = l.deps.map((d) => [d.from, d.to] as const);
+    // Pick something in the middle of a chain.
+    const mid = deps.find(([, to]) => deps.some(([f]) => f === to))![1];
+    const rel = relatedTo(l, mid);
+    for (const [f, t] of deps) {
+      if (t === mid) expect(rel.has(f)).toBe(true);
+      if (f === mid) expect(rel.has(t)).toBe(true);
+    }
+    // Unlinked work stays out.
+    const linked = new Set(deps.flat());
+    expect(l.rows.flatMap((r) => r.segs).some((g) => g.kind === 'bar' && !g.itemIds.some((id) => linked.has(id)) && g.itemIds.some((id) => rel.has(id)))).toBe(false);
+  });
+});
+
+describe('presentation layout', () => {
+  it('leaves undecided ideas out of the charts', () => {
+    const l = computeLayout(doc, { ...expandedView(doc), hideUndecided: true }, issues);
+    expect(l.rows.some((r) => r.undecided)).toBe(false);
+    expect(computeLayout(doc, expandedView(doc), issues).rows.some((r) => r.undecided)).toBe(true);
+  });
+
+  it('trims the chart to a window of time', () => {
+    const full = computeLayout(doc, expandedView(doc), issues);
+    const mid = full.start + Math.round((full.end - full.start) / 2);
+    const l = computeLayout(doc, { ...expandedView(doc), window: { start: mid, end: full.end } }, issues);
+    expect(l.start).toBe(mid);
+    expect(l.width).toBeLessThan(full.width);
+    for (const r of l.rows) for (const g of r.segs) if (g.kind === 'bar') expect(g.x).toBeGreaterThanOrEqual(0);
+  });
 });
 
 describe('company layout', () => {
   it('one summary bar per initiative, links between initiatives only', async () => {
-    const { SAMPLE_COMPANY, buildCompany, computeIssues: issuesOf, parse: p, parseSpace } = await import('@gantt/core');
+    const { buildCompany, computeIssues: issuesOf, parse: p, parseSpace } = await import('@gantt/core');
     const space = parseSpace(SAMPLE_COMPANY['company.planspace']!);
     const c = buildCompany(space, space.teams.map((ref) => ({ ref, doc: p(SAMPLE_COMPANY[ref.path]!) })));
     const view = { zoom: 'month' as const, collapsed: {}, hiddenPhases: {}, company: true };
@@ -44,7 +156,7 @@ describe('done work', () => {
   const lines = new Set(first.items.filter((it) => !it.done).map((it) => it.line));
   const doc = parse(SAMPLE_PLAN.split('\n').map((l, n) => (lines.has(n) ? `${l}  done` : l)).join('\n'));
   const issues = computeIssues(doc);
-  const view = { ...defaultView(doc), zoom: 'week' as const };
+  const view = { ...expandedView(doc), zoom: 'week' as const };
   const finished = doc.initiatives.filter((i) => !i.maybe && i.items.length && i.items.every((it) => it.done));
   const partly = doc.initiatives.filter((i) => i.items.some((it) => it.done) && i.items.some((it) => !it.done));
   const segsOf = (l: ReturnType<typeof computeLayout>) => l.rows.flatMap((r) => r.segs);
@@ -82,5 +194,136 @@ describe('fillLayout', () => {
     const f = fillLayout(l, 100, 10);
     expect(f.width).toBe(l.width);
     expect(f.height).toBe(l.height);
+  });
+});
+
+describe('plan view rows', () => {
+  it('adds "Add initiative" under each open goal and "Add a goal" at the end, only when editable', () => {
+    const view = { ...defaultView(doc), collapseByDefault: false, editable: true };
+    const rows = computeLayout(doc, view, computeIssues(doc)).rows;
+    const adds = rows.filter((r) => r.kind === 'add');
+    // Every goal on the chart except the undecided one (a goal whose work is all finished is hidden, with its row).
+    const shown = rows.filter((r) => r.kind === 'vision' && !r.undecided).map((r) => r.visionId);
+    expect(shown.length).toBeGreaterThan(1);
+    expect(adds.filter((r) => r.addTo).map((r) => r.addTo)).toEqual(shown);
+    expect(adds[adds.length - 1]).toMatchObject({ addTo: null, title: 'Add a goal' });
+    expect(computeLayout(doc, { ...view, editable: false }, computeIssues(doc)).rows.some((r) => r.kind === 'add')).toBe(false);
+    expect(computeLayout(doc, { ...view, zoom: 'quarter' }, computeIssues(doc)).rows.some((r) => r.kind === 'add')).toBe(false);
+  });
+
+  it('asks for a first phase in an empty initiative', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# Goal\n## Empty\n');
+    const row = computeLayout(d, { ...defaultView(d), collapseByDefault: false, editable: true }, []).rows.find((r) => r.kind === 'initiative')!;
+    expect(row.segs).toEqual([expect.objectContaining({ kind: 'note', text: 'Double-click in this row to add a phase' })]);
+  });
+});
+
+describe('links in collapsed groups', () => {
+  it('draws no link to or from a collapsed group', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# One\n## A\nbuild Jan 4 .. Jan 29  a1\nbuild Feb 1 .. Feb 26  a2  after a1\n\n# Two\n## B\nbuild Mar 1 .. Mar 26  b1  after a2\nbuild Apr 1 .. Apr 23  b2  after b1\n');
+    const links = (collapsed: Record<string, boolean>) => computeLayout(d, { ...defaultView(d), collapseByDefault: false, collapsed }, []).deps.map((x) => `${x.from}>${x.to}`);
+    expect(links({})).toEqual(['a1>a2', 'a2>b1', 'b1>b2']);
+    expect(links({ one: true })).toEqual(['b1>b2']);
+    expect(links({ one: true, two: true })).toEqual([]);
+  });
+});
+
+describe('collapsed groups', () => {
+  it('break the bar where work pauses for more than a week', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# One\n## A\nbuild Jan 4 .. Jan 29\nbuild Feb 1 .. Feb 26\nbuild Apr 5 .. Apr 30\n');
+    const row = computeLayout(d, { ...defaultView(d), collapseByDefault: true }, []).rows[0]!;
+    const bars = row.segs.filter((g) => g.kind === 'bar');
+    expect(bars).toHaveLength(2);
+  });
+
+  it('always puts Undecided last', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# Ideas\n## c  maybe\n\n# One\n## a\nbuild Jan 4 .. Feb 1\n');
+    const goals = computeLayout(d, defaultView(d), []).rows.filter((r) => r.kind === 'vision').map((r) => r.title);
+    expect(goals).toEqual(['One', 'Ideas']);
+  });
+
+  it('finds everything a piece of work waits on, and nothing that waits on it', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## Enabler\nbuild Jan 4 .. Jan 29  a\nwait Feb 1 .. Feb 12  b  after a\n## Launch\nbeta Feb 15 .. Mar 12  c  after b\n## Later\nbuild Mar 15 .. Apr 2  e  after c\n## Other\nbuild Jan 4 .. Feb 1  x\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    expect([...upstreamOf(l, ['c'])].sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('puts a pinned phase on its line, and the rest around it', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbeta Jan 4 .. Feb 26  b\nwait Jan 11 .. Jan 29  w  lane 3\nbuild Mar 1 .. Mar 26  c\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const row = l.rows.find((r) => r.kind === 'initiative')!;
+    const line = (id: string) => Math.round((l.itemY.get(id)! - row.y - 18) / 28) + 1;
+    expect([line('b'), line('w'), line('c')]).toEqual([1, 3, 1]);
+    expect(row.lanes!.count).toBe(3);
+  });
+
+  it('joins bars that touch, and caps a bar with the launch at its end', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 31  a\nbeta Feb 1 .. Feb 28  b  after a\nga Mar 1  c  after b\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const segs = l.rows.find((r) => r.kind === 'initiative')!.segs;
+    const bars = segs.filter((g) => g.kind === 'bar') as Array<Extract<typeof segs[number], { kind: 'bar' }>>;
+    expect(bars.map((b) => b.ends)).toEqual([{ l: true, r: false }, { l: false, r: false }]);
+    const ms = segs.find((g) => g.kind === 'ms') as Extract<typeof segs[number], { kind: 'ms' }>;
+    expect(ms.cx).toBe(bars[1]!.x + bars[1]!.w);
+    // No lines across the seams, but the links still count: selecting one highlights its neighbours.
+    expect(l.deps.filter((x) => !x.touching)).toEqual([]);
+    expect(relatedTo(l, 'b')).toEqual(new Set(['a', 'b', 'c']));
+  });
+
+  it('marks the seam where joined neighbours depend on each other', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 31  a\nbeta Feb 1 .. Feb 28  b  after a\nga Mar 1  c  after b\n## J\nbuild Jan 4 .. Jan 31  p\nbeta Feb 1 .. Feb 28  q\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const linked = l.rows.filter((r) => r.kind === 'initiative').flatMap((r) => r.segs)
+      .filter((g) => (g.kind === 'bar' || g.kind === 'ms') && g.linked)
+      .map((g) => (g.kind === 'bar' ? g.itemIds[0] : g.kind === 'ms' ? g.itemId : ''));
+    expect(linked).toEqual(['b', 'c']);
+  });
+
+  it('joins a launch just below the end of a bar at its top corner', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbeta Jan 4 .. Feb 26  b\n## J\nga Mar 1  g  after b\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const dep = l.deps.find((x) => x.to === 'g')!;
+    const end = dep.d.trim().split(/[ ,]+/).slice(-2).map(Number);
+    expect(end[1]).toBeLessThan(l.itemY.get('g')!);
+    expect(end[1]).toBeGreaterThan(l.itemY.get('b')!);
+  });
+});
+
+describe('fitLabel', () => {
+  it('shows an ellipsis when a bar is too narrow for any of its name', () => {
+    expect(fitLabel('Requesting cards API', 200)).toBe('Requesting cards API');
+    expect(fitLabel('Requesting cards API', 60)).toMatch(/^Req.*…$/);
+    expect(fitLabel('Requesting cards API', 26)).toBe('…');
+    expect(fitLabel('Requesting cards API', 10)).toBe('');
+    expect(fitLabel('', 26)).toBe('');
+  });
+});
+
+describe('quarter milestone names', () => {
+  const plan = (second: string) => parse(`plan "Cards"
+range Oct 2026 .. Jun 2027
+today 2026-11-27
+process "P"
+phase build "Build" blue solid
+phase ga "General availability" green milestone
+
+# Cards
+## Company cards
+build Oct 1 .. Dec 10
+ga Dec 15
+## Employee cards
+build Nov 1 .. Feb 10
+ga ${second}
+`);
+  const labels = (d: ReturnType<typeof parse>, scale = 1) => computeLayout(d, { ...defaultView(d), zoom: 'quarter', scale }, computeIssues(d))
+    .rows.find((r) => r.key === 'v:cards')!.segs.flatMap((s) => (s.kind === 'ms' ? [s.showLabel ? s.label : null] : []));
+
+  it('cut a name that would run into the next one down to its date', () => {
+    for (const scale of [1, 1.4]) {
+      expect(labels(plan('Feb 22'), scale)).toEqual(['Dec 15', 'Employee cards General availability · Feb 22']);
+    }
+  });
+  it('leave the label out when even the date does not fit', () => {
+    expect(labels(plan('Dec 20'))).toEqual([null, 'Employee cards General availability · Dec 20']);
   });
 });

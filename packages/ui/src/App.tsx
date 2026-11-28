@@ -1,27 +1,36 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  type Company, type Doc, type TeamRef, buildCompany, computeIssues, countable, isSpacePath, itemTitle, parse, parseSpace,
-  replaceLines, setDone, setFixed, splitCompanyId, teamIdFor,
+  type Company, type Day, type Doc, type TeamRef, addInitiative, addVision, buildCompany, deleteInitiative, deleteItem, deleteVision, setItemLabel, renameVision, renameInitiative, moveVision, moveVisionBy, moveInitiative, moveInitiativeBy, moveItem, moveItemBy, setItemLane, setItemDates, addDependency, removeDependency, waitsOn, computeIssues, countable, formatShort, insertItem,
+  isSpacePath, itemTitle, parse, parseSpace, openBefore, replaceLines, setBlocked, setDone, setDoneWithBefore, setFixed, shiftItem,
+  splitCompanyId, teamIdFor, type DateMove, describeDateChange, findDateMoves, logDateChanges, mergeDateMoves,
 } from '@gantt/core';
 import { Chart } from './Chart';
-import { computeLayout, defaultView, type ViewState, type Zoom } from './layout';
+import { computeLayout, defaultView, screenScale, setAllGroups, toggleGroup, type ViewState, type Zoom } from './layout';
 import type { PlanFile, Platform, SaveMeta, Settings } from './platform';
 import { applyTheme, themeFor } from './theme';
 import { Icon } from './icons';
-import { DoneToggle, KeyBar } from './KeyBar';
 import { CommentBox } from './CommentBox';
+import { ItemToolbar } from './ItemToolbar';
+import { PlanTitle } from './PlanTitle';
+import { AskBar, type Proposal } from './AskBar';
+import { Inspector } from './Inspector';
+import { ViewMenu } from './ViewMenu';
+import { PhaseActions } from './PhaseActions';
+import { loadView, saveView, withSaved } from './viewMemory';
 import { IssuesPanel } from './panels/IssuesPanel';
 import { HistoryPanel } from './panels/HistoryPanel';
+import { ReviewPanel } from './panels/ReviewPanel';
 import { ExportDialog } from './panels/ExportDialog';
-import { SettingsDialog } from './panels/SettingsDialog';
+import { CustomiseDialog, type CustomiseTab } from './panels/CustomiseDialog';
 import { NewPlanDialog } from './panels/NewPlanDialog';
-import { SourcePanel } from './panels/SourcePanel';
 import { CompanyPanel } from './panels/CompanyPanel';
 import { Presentation } from './Presentation';
 import { Welcome } from './Welcome';
 import { Updates } from './Updates';
 
-type Panel = null | 'issues' | 'history' | 'export' | 'settings' | 'new' | 'source' | 'present' | 'company';
+/** Side panels beside the chart. Details for the selection open there too, when nothing else is open. */
+type Side = null | 'health' | 'history' | 'company' | 'review';
+type Modal = null | 'customise' | 'share' | 'new' | 'present';
 
 export interface Toast {
   message: string;
@@ -47,18 +56,58 @@ export function App({ platform }: { platform: Platform }) {
 function Workspace({ platform }: { platform: Platform }) {
   const [file, setFile] = useState<PlanFile | null>(null);
   const [text, setText] = useState('');
+  const textRef = useRef('');
+  textRef.current = text;
   const [teams, setTeams] = useState<TeamState[]>([]);
+  const teamsRef = useRef<TeamState[]>([]);
+  teamsRef.current = teams;
   /** The company view to go back to after drilling into a team's plan. */
   const [back, setBack] = useState<{ path: string; title: string } | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [prefersDark, setPrefersDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
   const [view, setView] = useState<ViewState>({ zoom: 'month', collapsed: {}, hiddenPhases: {} });
+  /** Bigger timelines on big screens. */
+  const [scale, setScale] = useState(() => screenScale(innerWidth, innerHeight));
+  useEffect(() => {
+    const onResize = () => setScale(screenScale(innerWidth, innerHeight));
+    addEventListener('resize', onResize);
+    return () => removeEventListener('resize', onResize);
+  }, []);
+  /** An item id, "#<initiative>" or "@<vision>". */
   const [selected, setSelected] = useState<string | null>(null);
-  const [panel, setPanel] = useState<Panel>(null);
-  const [showKey, setShowKey] = useState(false);
+  /** The selected phase's full details are open in the side panel (instead of its card on the chart). */
+  const [details, setDetails] = useState(false);
+  useEffect(() => { setDetails(false); }, [selected]);
+  const [side, setSide] = useState<Side>(null);
+  const [modal, setModal] = useState<Modal>(null);
+  const [customiseTab, setCustomiseTab] = useState<CustomiseTab>('process');
+  const [newDescription, setNewDescription] = useState('');
+  const [menu, setMenu] = useState(false);
   const [allDeps, setAllDeps] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
+  /** Dates that just moved: the person is asked whether to log them to share. */
+  const [toLog, setToLog] = useState<{ path: string; moves: DateMove[] } | null>(null);
+  /** Adds newly moved dates to the question (one per phase; a phase moved back drops out). */
+  const askToLog = useCallback((path: string, moves: DateMove[], open = true) => {
+    setToLog((p) => {
+      const same = p && p.path === path;
+      if (!same && (!open || !moves.length)) return p;
+      const merged = same ? mergeDateMoves(p.moves, moves) : moves;
+      return merged.length ? { path, moves: merged } : null;
+    });
+  }, []);
+  /** The pointer is over the toast: keep it up until it leaves. */
+  const [toastHeld, setToastHeld] = useState(false);
   const [logo, setLogo] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  /** A plan Claude just drafted, with the empty plan it started from (so the draft can be undone). */
+  const [draft, setDraft] = useState<{ path: string; template: string } | null>(null);
+  const [compare, setCompare] = useState(false);
+  const [baseline, setBaseline] = useState<Doc | null>(null);
+  const [healthFocus, setHealthFocus] = useState<string | null>(null);
+  /** Changes that ⌘Z steps back through (newest last), and what ⌘⇧Z redoes. `after` is the text the change left. */
+  const undoStack = useRef<Array<{ path: string; before: string; after: string; message: string }>>([]);
+  const redoStack = useRef<Array<{ path: string; before: string; after: string; message: string }>>([]);
   const fileRef = useRef<PlanFile | null>(null);
   fileRef.current = file;
 
@@ -71,7 +120,11 @@ function Workspace({ platform }: { platform: Platform }) {
   const doc: Doc | null = useMemo(() => (company ? company.doc : file ? parse(text) : null), [company, file, text]);
   const issues = useMemo(() => (doc ? computeIssues(doc) : []), [doc]);
   const theme = useMemo(() => themeFor({ ...settings?.brand, ...doc?.brand }, settings?.theme ?? 'system', prefersDark), [doc?.brand, settings, prefersDark]);
-  const layout = useMemo(() => (doc ? computeLayout(doc, view, issues) : null), [doc, view, issues]);
+  const layout = useMemo(() => (doc ? computeLayout(doc, { ...view, scale }, issues) : null), [doc, view, issues, scale]);
+  const ghost = useMemo(() => (proposal ? parse(proposal.text) : null), [proposal]);
+  const connected = !!settings?.hasApiKey;
+  // The browser tab shows the plan's name, and follows a rename.
+  useEffect(() => { if (doc?.title) document.title = doc.title; }, [doc?.title]);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
   useEffect(() => {
@@ -90,25 +143,67 @@ function Workspace({ platform }: { platform: Platform }) {
     return () => { live = false; };
   }, [file, doc?.brand.logo, settings?.logo, platform]);
 
+  // Remember how this plan is being looked at, so a refresh or a restart opens it the same way.
+  useEffect(() => {
+    if (file) saveView(file.path, view, { allDeps, compare });
+  }, [file?.path, view, allDeps, compare]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Comparing with a baseline: load the most recent version marked as one.
+  useEffect(() => {
+    if (!compare || !file || isSpace) { setBaseline(null); return; }
+    let live = true;
+    platform.history(file.path).then((h) => {
+      const b = h.find((r) => r.baseline);
+      if (!live) return;
+      if (b) setBaseline(parse(b.text));
+      else { setCompare(false); setToast({ message: 'No baseline yet. In History, pick a version and choose “Mark as baseline”.' }); }
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [compare, file?.path, isSpace, platform]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const open = useCallback((f: PlanFile, opts: { back?: { path: string; title: string }; focusInitiative?: string } = {}) => {
     const spaceFile = isSpacePath(f.path);
     setFile(f);
     setText(f.text);
     setTeams([]);
     setBack(opts.back ?? null);
-    if (spaceFile) setView({ zoom: 'month', collapsed: {}, hiddenPhases: {}, company: true });
+    setProposal(null);
+    undoStack.current = [];
+    redoStack.current = [];
+    // Open the plan the way it was last looked at (zoom, open groups, filters…).
+    const saved = loadView(f.path);
+    setAllDeps(!!saved.allDeps);
+    setCompare(!spaceFile && !!saved.compare);
+    if (spaceFile) setView(withSaved({ zoom: 'month', collapsed: {}, collapseByDefault: true, hiddenPhases: {}, company: true }, saved));
     else {
       const d = parse(f.text);
-      const v = defaultView(d);
+      const v = { ...defaultView(d), editable: true };
       // Drilling down from the company view: show only the vision holding that initiative.
       const focus = opts.focusInitiative && d.initiatives.find((i) => i.id === opts.focusInitiative);
       if (focus) for (const vis of d.visions) v.collapsed[vis.id] = vis.id !== focus.visionId;
-      setView(v);
+      // A new or small plan opens with everything showing.
+      if (d.initiatives.length <= 6) v.collapseByDefault = false;
+      // Drilling down keeps its focus; otherwise the saved view wins.
+      setView(focus ? { ...withSaved(v, { ...saved, collapsed: undefined, collapseByDefault: undefined }), collapsed: v.collapsed } : withSaved(v, saved));
     }
     setSelected(null);
-    setPanel(null);
+    setSide(null);
+    setModal(null);
     if (!spaceFile) platform.watch(f.path);
-    document.title = f.name;
+    document.title = (isSpacePath(f.path) ? parseSpace(f.text).title : parse(f.text).title) ?? f.name.replace(/\.(plan|planspace|gantt|ganttspace)$/i, '');
+  }, [platform]);
+
+  const goHome = useCallback(() => {
+    setFile(null);
+    setText('');
+    setTeams([]);
+    setBack(null);
+    setSelected(null);
+    setSide(null);
+    setModal(null);
+    setProposal(null);
+    platform.watch(null);
+    document.title = 'Roadmap';
   }, [platform]);
 
   // A company view loads its team plans whenever its list of teams changes.
@@ -131,7 +226,7 @@ function Workspace({ platform }: { platform: Platform }) {
   }, [platform, open]);
 
   useEffect(() => platform.onExternalChange((f) => {
-    if (f.path === fileRef.current?.path) setText((cur) => (cur === f.text ? cur : f.text));
+    if (f.path === fileRef.current?.path) { setText((cur) => (cur === f.text ? cur : f.text)); setProposal(null); }
     else setTeams((ts) => ts.map((t) => (t.file?.path === f.path ? { ...t, file: f } : t)));
     setToast({ message: `Updated from ${f.name} on disk` });
   }), [platform]);
@@ -141,58 +236,204 @@ function Workspace({ platform }: { platform: Platform }) {
     if (f) open(f);
   }, [platform, open]);
 
+  const startNew = useCallback((description = '') => { setNewDescription(description); setModal('new'); }, []);
+
   useEffect(() => platform.onCommand((cmd) => {
     if (cmd.kind === 'open') open(cmd.file);
-    else if (cmd.kind === 'new') setPanel('new');
+    else if (cmd.kind === 'new') startNew('');
     else if (cmd.kind === 'new-space') void startSpace();
-    else if (cmd.kind === 'present') setPanel((p) => (p === 'present' ? null : 'present'));
-    else if (cmd.kind === 'export') setPanel('export');
-  }), [platform, open, startSpace]);
+    else if (cmd.kind === 'present') setModal((m) => (m === 'present' ? null : 'present'));
+    else if (cmd.kind === 'export') setModal('share');
+    else if (cmd.kind === 'undo' || cmd.kind === 'redo') {
+      // From the Edit menu: a text field being typed in gets its own undo; otherwise the plan does.
+      const el = document.activeElement as HTMLElement | null;
+      if (el?.closest('input, textarea, [contenteditable]')) document.execCommand(cmd.kind);
+      else if (fileRef.current) void (cmd.kind === 'undo' ? undoRef.current() : redoRef.current());
+    }
+  }), [platform, open, startSpace, startNew]);
 
   /** Every change goes through here: it's saved to its file and recorded in that file's history. */
   const saveTo = useCallback(async (path: string, next: string, prev: string, meta: SaveMeta, undoable = true) => {
     if (next === prev) return;
+    // Dates that moved: ask whether to log them.
+    askToLog(path, findDateMoves(prev, next));
     if (path === fileRef.current?.path) setText(next);
     else setTeams((ts) => ts.map((t) => (t.file?.path === path ? { ...t, file: { ...t.file, text: next } } : t)));
+    setProposal(null);
+    if (undoable) {
+      undoStack.current = [...undoStack.current.slice(-99), { path, before: prev, after: next, message: meta.message }];
+      redoStack.current = [];
+    }
     await platform.saveFile(path, next, meta);
     setToast(undoable ? { message: meta.message, undo: { path, text: prev } } : { message: meta.message });
-  }, [platform]);
+  }, [platform, askToLog]);
 
   const commit = useCallback((next: string, meta: SaveMeta, undoable = true) => {
     if (!file) return Promise.resolve();
     return saveTo(file.path, next, text, meta, undoable);
   }, [file, text, saveTo]);
 
-  const undo = useCallback(async () => {
-    if (!toast?.undo) return;
-    const { path, text: t } = toast.undo;
+  /** A change made by touching the plan (side panel, chart), then what to select once it's saved. */
+  const change = useCallback((next: string, message: string, select?: (d: Doc) => string | null) => {
+    void commit(next, { author: 'you', source: 'chart', message });
+    if (!select) return;
+    const d = parse(next);
+    const id = select(d);
+    setSelected(id);
+    // Whatever gets selected is shown: open the goal it sits in.
+    const vision = id?.startsWith('#') ? d.initiatives.find((i) => i.id === id.slice(1))?.visionId : id?.startsWith('@') ? id.slice(1) : id ? d.itemById.get(id)?.visionId : undefined;
+    if (vision) setView((v) => (v.collapsed[vision] === false ? v : { ...v, collapsed: { ...v.collapsed, [vision]: false } }));
+  }, [commit]);
+
+  /** The text a file has right now (the open plan, or a team plan in the company view). */
+  const currentText = useCallback((path: string): string | undefined => (path === fileRef.current?.path ? textRef.current : teamsRef.current.find((t) => t.file?.path === path)?.file?.text), []);
+  const writeBack = useCallback(async (path: string, t: string, message: string) => {
+    // Undoing a move that is waiting to be logged takes it out of the question.
+    const was = currentText(path);
+    if (was !== undefined) askToLog(path, findDateMoves(was, t), false);
     if (path === fileRef.current?.path) setText(t);
     else setTeams((ts) => ts.map((x) => (x.file?.path === path ? { ...x, file: { ...x.file, text: t } } : x)));
-    await platform.saveFile(path, t, { author: 'you', source: 'undo', message: `Undid: ${toast.message}` });
-    setToast({ message: 'Undone' });
-  }, [toast, platform]);
+    setProposal(null);
+    await platform.saveFile(path, t, { author: 'you', source: 'undo', message });
+  }, [platform, currentText, askToLog]);
+  // Another plan opened: the question was about the one before.
+  useEffect(() => setToLog(null), [file?.path]);
+
+  /** ⌘Z: step back one change. Skips changes whose file has since changed some other way (an editor, a git pull). */
+  const undo = useCallback(async () => {
+    for (;;) {
+      const step = undoStack.current.pop();
+      if (!step) { setToast({ message: 'Nothing to undo' }); return; }
+      if (currentText(step.path) !== step.after) continue;
+      redoStack.current.push(step);
+      await writeBack(step.path, step.before, `Undid: ${step.message}`);
+      setToast({ message: `Undid: ${step.message}` });
+      return;
+    }
+  }, [currentText, writeBack]);
+
+  /** ⌘⇧Z: put back what ⌘Z took away. */
+  const redo = useCallback(async () => {
+    for (;;) {
+      const step = redoStack.current.pop();
+      if (!step) { setToast({ message: 'Nothing to redo' }); return; }
+      if (currentText(step.path) !== step.before) continue;
+      undoStack.current.push(step);
+      await writeBack(step.path, step.after, `Redid: ${step.message}`);
+      setToast({ message: `Redid: ${step.message}` });
+      return;
+    }
+  }, [currentText, writeBack]);
 
   useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), toast.undo ? 12000 : 3500);
+    if (!toast || toastHeld) return;
+    const t = setTimeout(() => setToast(null), toast.undo ? 5000 : 3000);
     return () => clearTimeout(t);
-  }, [toast]);
+  }, [toast, toastHeld]);
+
+  const applyProposal = useCallback(() => {
+    if (!proposal || !file) return;
+    void saveTo(file.path, proposal.text, text, { author: proposal.author, source: proposal.source, message: proposal.title });
+  }, [proposal, file, text, saveTo]);
+
+  const propose = useCallback((p: Proposal) => {
+    if (settings?.claudeApply === 'auto' && p.source === 'comment' && file) void saveTo(file.path, p.text, text, { author: p.author, source: p.source, message: p.title });
+    else setProposal(p);
+  }, [settings?.claudeApply, file, text, saveTo]);
+
+  /** Deletes a phase, an initiative (with its phases) or a goal (with everything in it). */
+  const removeSelected = useCallback((id: string) => {
+    if (!doc || !file) return;
+    try {
+      if (id.startsWith('@')) {
+        const v = doc.visions.find((x) => x.id === id.slice(1));
+        if (!v || v.line < 0 || !/^\s*#\s/.test(doc.lines[v.line] ?? '')) return;
+        void commit(deleteVision(doc, v.id), { author: 'you', source: 'chart', message: `Deleted ${v.title}` });
+      } else if (id.startsWith('#')) {
+        const ini = doc.initiatives.find((x) => x.id === id.slice(1));
+        if (!ini) return;
+        void commit(deleteInitiative(doc, ini.id), { author: 'you', source: 'chart', message: `Deleted ${ini.title}${ini.items.length ? ` and its ${ini.items.length} phase${ini.items.length === 1 ? '' : 's'}` : ''}` });
+      } else {
+        const it = doc.itemById.get(id);
+        if (!it) return;
+        void commit(deleteItem(doc, it.id), { author: 'you', source: 'chart', message: `Deleted ${itemTitle(doc, it)}` });
+        setSelected(`#${it.initiativeId}`);
+        return;
+      }
+      setSelected(null);
+    } catch (err) {
+      setToast({ message: (err as Error).message });
+    }
+  }, [doc, file, commit]);
+
+  const undoRef = useRef(undo);
+  undoRef.current = undo;
+  const redoRef = useRef(redo);
+  redoRef.current = redo;
+
+  const openCustomise = useCallback((tab: CustomiseTab = 'process') => { setCustomiseTab(tab); setModal('customise'); setMenu(false); }, []);
 
   // Keyboard shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (target.closest('input, textarea, select, [contenteditable]')) return;
-      if (e.key === 'Escape') { setSelected(null); if (panel && panel !== 'present') setPanel(null); }
-      if (!doc || e.metaKey || e.ctrlKey || e.altKey) return;
+      // ⌘Z / Ctrl+Z undoes the last change to the plan; ⌘⇧Z / Ctrl+Y redoes it. In a text field they edit the text.
+      const mod = e.metaKey || e.ctrlKey;
+      const undoKey = mod && !e.altKey && e.key.toLowerCase() === 'z' && !e.shiftKey;
+      const redoKey = mod && !e.altKey && ((e.key.toLowerCase() === 'z' && e.shiftKey) || (e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'y'));
+      if ((undoKey || redoKey) && !target.closest('input, textarea, [contenteditable]') && fileRef.current && !(modal && modal !== 'customise')) {
+        e.preventDefault();
+        void (undoKey ? undo() : redo());
+        return;
+      }
+      if (target.closest('input, textarea, select, [contenteditable]')) {
+        if (e.key === 'Escape' && target.id === 'ask-input') target.blur();
+        return;
+      }
+      if (modal && modal !== 'present') { if (e.key === 'Escape') setModal(null); return; }
+      if (e.key === 'Escape') {
+        if (toast) setToast(null);
+        else if (proposal) setProposal(null);
+        else if (selected) setSelected(null);
+        else if (side) setSide(null);
+        return;
+      }
+      // ⌥↑ / ⌥↓ moves the selected goal or initiative up or down.
+      if (doc && e.altKey && !e.metaKey && !e.ctrlKey && !modal && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && selected && (/^[@#]/.test(selected) || view.zoom === 'week') && file && !isSpacePath(file.path)) {
+        e.preventDefault();
+        const dir = e.key === 'ArrowUp' ? -1 : 1;
+        const word = dir < 0 ? 'up' : 'down';
+        if (selected.startsWith('@')) {
+          const v = doc.visions.find((x) => x.id === selected.slice(1));
+          const next = v && moveVisionBy(doc, v.id, dir);
+          if (v && next) void commit(next, { author: 'you', source: 'chart', message: `Moved ${v.title} ${word}` });
+        } else if (selected.startsWith('#')) {
+          const ini = doc.initiatives.find((x) => x.id === selected.slice(1));
+          const next = ini && moveInitiativeBy(doc, ini.id, dir);
+          if (ini && next) void commit(next, { author: 'you', source: 'chart', message: `Moved ${ini.title} ${word}` });
+        } else {
+          const it = doc.itemById.get(selected);
+          const r = it && moveItemBy(doc, it.id, dir);
+          if (it && r) { setSelected(r.id); void commit(r.text, { author: 'you', source: 'chart', message: `Moved ${itemTitle(doc, it)} ${word}` }); }
+        }
+        return;
+      }
+      if (!doc || e.metaKey || e.ctrlKey || e.altKey || modal) return;
+      // Backspace / Delete removes what's selected (⌘Z brings it back).
+      if ((e.key === 'Backspace' || e.key === 'Delete') && selected && file && !isSpacePath(file.path)) {
+        e.preventDefault();
+        removeSelected(selected);
+        return;
+      }
       const z: Record<string, Zoom> = { w: 'week', m: 'month', q: 'quarter' };
       if (z[e.key]) setView((v) => ({ ...v, zoom: z[e.key]! }));
       if (e.key === 'd') setView((v) => ({ ...v, showDone: !v.showDone }));
-      if (e.key === 'p') setPanel('present');
+      if (e.key === 'p') setModal('present');
+      if (e.key === '/') { const el = document.getElementById('ask-input'); if (el) { e.preventDefault(); el.focus(); } }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [doc, panel]);
+  }, [doc, file, commit, modal, proposal, selected, side, undo, redo, toast, removeSelected, view.zoom]);
 
   /** Company view → a team's plan, optionally focused on one initiative. */
   const openTeam = useCallback((teamId: string, initiativeId?: string) => {
@@ -209,53 +450,62 @@ function Workspace({ platform }: { platform: Platform }) {
   if (!file || !doc || !layout) {
     return (
       <>
-        <Welcome platform={platform} onOpen={(f) => open(f)} onNew={() => setPanel('new')} onNewSpace={startSpace} />
-        {panel === 'new' && <NewPlanDialog platform={platform} brand={settings?.brand} onClose={() => setPanel(null)} onCreated={(f) => open(f)} />}
+        <Welcome platform={platform} connected={connected} onOpen={(f) => open(f)} onNew={startNew} onNewSpace={startSpace} />
+        {modal === 'new' && (
+          <NewPlanDialog platform={platform} brand={settings?.brand} description={newDescription} connected={connected} onClose={() => setModal(null)}
+            onCreated={(f, d) => { open(f); if (d) setDraft({ path: f.path, template: d.template }); }} />
+        )}
       </>
     );
   }
 
   // The company view only counts what needs attention; "still open" notes belong to each team.
   const counted = countable(issues).filter((i) => !company || i.severity === 'error' || i.severity === 'warning');
+  const attention = counted.filter((i) => i.severity === 'error' || i.severity === 'warning');
   const problems = company?.problems.length ?? 0;
   const errors = counted.filter((i) => i.severity === 'error').length + problems;
-  const teamName = (id: string) => company?.doc.visions.find((v) => company.teamOfVision.get(v.id) === id)?.title ?? id;
+  const teamName = (id: string) => company?.teamNames.get(id) ?? id;
+  const zoomNames: Record<Zoom, [string, string]> = company
+    ? { week: ['Weeks', 'Every initiative with its phases (W)'], month: ['Months', 'One bar per initiative (M)'], quarter: ['Quarters', 'Teams and launches (Q)'] }
+    : { week: ['Weeks', 'Every phase on its own row (W)'], month: ['Months', 'Initiatives, phases on one line (M)'], quarter: ['Quarters', 'Goals and launches (Q)'] };
 
-  /** Comment box and quick actions for one item of a plan (this one, or a team's plan in the company view). */
+  /** Comment box and quick actions for one item of a team's plan, in the company view's cards. */
   const itemActions = (target: { doc: Doc; path: string; text: string; localId: string; teamId?: string }) => {
     const it = target.doc.itemById.get(target.localId);
     if (!it) return null;
     const save = (next: string, meta: SaveMeta) => saveTo(target.path, next, target.text, meta);
+    const ini = target.doc.initiatives.find((i) => i.id === it.initiativeId);
     return (
-      <div className="popover-actions">
-        <CommentBox
-          key={`${target.path}:${target.localId}`}
-          placeholder={`Comment, e.g. "Apple needs 2 more weeks"`}
-          onSend={async (msg, onProgress) => {
-            const res = await platform.askClaude({ path: target.path, text: target.text, instruction: msg, focus: { itemId: target.localId }, mode: 'edit' }, onProgress);
-            if (res.ok && res.text) await save(res.text, { author: 'claude', source: 'comment', message: `${res.summary}` });
-            return res;
-          }}
-        />
-        <div className="quick">
-          <button onClick={() => {
-            // Finishing the last open item hides the whole initiative, so close its popover too (Undo brings it back).
-            const ini = target.doc.initiatives.find((i) => i.id === it.initiativeId);
-            const hides = !it.done && !view.showDone && !!ini && ini.items.every((x) => x.done || x.id === it.id);
-            if (hides) setSelected(null);
-            void save(setDone(target.doc, it.id, !it.done), { author: 'you', source: 'chart', message: `${itemTitle(target.doc, it)} marked ${it.done ? 'open' : 'done'}${hides ? `. ${ini!.title} is finished and hidden (D shows it)` : ''}` });
-          }}>
-            {it.done ? 'Mark open' : 'Mark done'}
+      <ItemToolbar
+        key={`${target.path}:${target.localId}`}
+        done={it.done} agreed={it.fixed} initiative={ini?.title ?? 'This initiative'} blockedReason={ini?.blocked?.reason}
+        openBefore={openBefore(target.doc, it.id).map((b) => itemTitle(target.doc, b))}
+        onDoneAll={() => {
+          const n = openBefore(target.doc, it.id).length;
+          void save(setDoneWithBefore(target.doc, it.id), { author: 'you', source: 'chart', message: `${itemTitle(target.doc, it)} marked done, with ${n} thing${n === 1 ? '' : 's'} before it` });
+        }}
+        onDone={() => void save(setDone(target.doc, it.id, !it.done), { author: 'you', source: 'chart', message: `${itemTitle(target.doc, it)} marked ${it.done ? 'open' : 'done'}` })}
+        onAgreed={() => save(setFixed(target.doc, it.id, !it.fixed), { author: 'you', source: 'chart', message: `${itemTitle(target.doc, it)} is now ${it.fixed ? 'a goal that may move' : 'agreed by all stakeholders'}` })}
+        onBlock={(reason) => ini && save(setBlocked(target.doc, ini.id, reason), {
+          author: 'you', source: 'chart',
+          message: reason === null ? `${ini.title} is no longer blocked` : `${ini.title} marked blocked${reason ? `: ${reason}` : ''}`,
+        })}
+        comment={(
+          <CommentBox
+            placeholder={`What changed? e.g. "Apple needs 2 more weeks"`}
+            onSend={async (msg, onProgress) => {
+              const res = await platform.askClaude({ path: target.path, text: target.text, instruction: msg, focus: { itemId: target.localId }, mode: 'edit' }, onProgress);
+              if (res.ok && res.text) await save(res.text, { author: 'claude', source: 'comment', message: `${res.summary}` });
+              return res;
+            }}
+          />
+        )}
+        extra={target.teamId && (
+          <button className="pc-icon" data-tip={`Open the ${teamName(target.teamId)} plan`} aria-label={`Open the ${teamName(target.teamId)} plan`} onClick={() => openTeam(target.teamId!, it.initiativeId)}>
+            <Icon name="right" size={16} strokeWidth={1.6} />
           </button>
-          <button title={it.fixed ? 'Make it a flexible goal Claude may move' : 'Lock it as an agreed date'}
-            onClick={() => save(setFixed(target.doc, it.id, !it.fixed), { author: 'you', source: 'chart', message: `${itemTitle(target.doc, it)} is now ${it.fixed ? 'a flexible goal' : 'a fixed date'}` })}>
-            {it.fixed ? 'Make flexible' : 'Make fixed'}
-          </button>
-          {target.teamId
-            ? <button onClick={() => openTeam(target.teamId!, it.initiativeId)}>Open {teamName(target.teamId)} plan</button>
-            : <button onClick={() => setPanel('source')}>Line {it.line + 1}</button>}
-        </div>
-      </div>
+        )}
+      />
     );
   };
 
@@ -304,103 +554,330 @@ function Workspace({ platform }: { platform: Platform }) {
   const removeTeam = (ref: TeamRef) =>
     commit(replaceLines(text, new Map([[ref.line, null]])), { author: 'you', source: 'company', message: `Removed ${teamName(ref.id)} from the company view` });
 
+  const onMoveVision = (id: string, beforeId: string | null) => {
+    const v = doc.visions.find((x) => x.id === id);
+    if (!v) return;
+    const next = moveVision(doc, id, beforeId);
+    if (next !== doc.text) change(next, `Moved ${v.title}`, () => `@${id}`);
+  };
+
+  const onMoveInitiative = (id: string, visionId: string, beforeId: string | null) => {
+    const ini = doc.initiatives.find((x) => x.id === id);
+    const v = doc.visions.find((x) => x.id === visionId);
+    if (!ini || !v) return;
+    const next = moveInitiative(doc, id, visionId, beforeId);
+    if (next === doc.text) return;
+    if (v.id !== ini.visionId) setView((s) => ({ ...s, collapsed: { ...s.collapsed, [v.id]: false } }));
+    change(next, v.id === ini.visionId ? `Moved ${ini.title}` : `Moved ${ini.title} to ${v.title}`,
+      (d) => { const x = d.initiatives.find((i) => i.title === ini.title && i.visionId === visionId); return x ? `#${x.id}` : null; });
+  };
+
+  /**
+   * Dragged on the chart: new dates for this phase only (what waits on it stays where it is, and the plan flags any clash),
+   * and/or another line or initiative.
+   */
+  const onMove = (id: string, ds: number, de: number, place?: { initiativeId: string; lane?: number; before?: string | null }) => {
+    const it = doc.itemById.get(id);
+    if (!it) return;
+    const name = itemTitle(doc, it);
+    let text = ds || de ? setItemDates(doc, id, it.start + ds, it.end + de) : doc.text;
+    let at = id;
+    const said: string[] = [];
+    if (ds || de) said.push(ds === 0 ? `now ends ${formatShort(it.end + de)}` : de === 0 ? `now starts ${formatShort(it.start + ds)}` : `moved to ${formatShort(it.start + ds)}`);
+    if (place?.lane) {
+      let d = parse(text);
+      const ini = d.initiatives.find((i) => i.id === place.initiativeId);
+      if (place.initiativeId !== it.initiativeId) {
+        const r = moveItem(d, id, place.initiativeId);
+        text = r.text; at = r.id; d = parse(text);
+        said.push(`moved to ${ini?.title ?? 'another initiative'}, line ${place.lane}`);
+      } else said.push(`on line ${place.lane}`);
+      text = setItemLane(d, at, place.lane);
+    } else if (place) {
+      // Weeks: a new place in the order of phases.
+      const d = parse(text);
+      const ini = d.initiatives.find((i) => i.id === place.initiativeId);
+      const r = moveItem(d, id, place.initiativeId, place.before ?? null);
+      if (r.text !== text) {
+        text = r.text; at = r.id;
+        said.push(place.initiativeId !== it.initiativeId ? `moved to ${ini?.title ?? 'another initiative'}` : 'moved in the order');
+      }
+    }
+    if (text === doc.text) return;
+    change(text, `${name} ${said.join(' · ')}`, () => at);
+  };
+  const onMovePhase = (id: string, initiativeId: string, beforeId: string | null) => {
+    const it = doc.itemById.get(id);
+    const ini = doc.initiatives.find((i) => i.id === initiativeId);
+    if (!it || !ini) return;
+    const r = moveItem(doc, id, initiativeId, beforeId);
+    if (r.text === doc.text) return;
+    if (ini.visionId) setView((v) => ({ ...v, collapsed: { ...v.collapsed, [ini.visionId]: false } }));
+    change(r.text, ini.id === it.initiativeId ? `Moved ${itemTitle(doc, it)}` : `Moved ${itemTitle(doc, it)} to ${ini.title}`, () => r.id);
+  };
+
+  const onRenamePhase = (id: string, label: string | null) => {
+    const it = doc.itemById.get(id);
+    if (!it) return;
+    const ini = doc.initiatives.find((i) => i.id === it.initiativeId);
+    const ph = doc.phaseById.get(it.phase);
+    change(setItemLabel(doc, id, label), label ? `Renamed to ${label}` : `${ini?.title ?? ''} ${ph?.name.toLowerCase() ?? ''} has no name of its own now`.trim(),
+      (d) => d.items.find((x) => x.line === it.line)?.id ?? null);
+  };
+  const onRename = (kind: 'vision' | 'initiative', id: string, title: string) => {
+    try {
+      if (kind === 'vision') {
+        const v = doc.visions.find((x) => x.id === id);
+        if (!v) return;
+        const sel = selected === `@${id}`;
+        change(renameVision(doc, id, title), `Renamed ${v.title} to ${title}`, sel ? (d) => { const x = d.visions.find((y) => y.line === v.line); return x ? `@${x.id}` : null; } : undefined);
+      } else {
+        const ini = doc.initiatives.find((x) => x.id === id);
+        if (!ini) return;
+        const sel = selected === `#${id}`;
+        change(renameInitiative(doc, id, title), `Renamed ${ini.title} to ${title}`, sel ? (d) => { const x = d.initiatives.find((y) => y.line === ini.line); return x ? `#${x.id}` : null; } : undefined);
+      }
+    } catch (err) { setToast({ message: (err as Error).message }); }
+  };
+
+  /** Drawn on the chart: `to` waits on `from`. Nothing moves; a clash shows in plan health. */
+  const onLink = (from: string, to: string) => {
+    const a = doc.itemById.get(from);
+    const b = doc.itemById.get(to);
+    if (!a || !b) return;
+    if (b.after.includes(from)) return;
+    if (waitsOn(doc, from, to)) { setToast({ message: `${itemTitle(doc, a)} already waits on ${itemTitle(doc, b)}, so it can't go the other way.` }); return; }
+    change(addDependency(doc, to, from, { push: false }), `${itemTitle(doc, b)} now waits on ${itemTitle(doc, a)}`);
+  };
+  const onUnlink = (from: string, to: string) => {
+    const a = doc.itemById.get(from);
+    const b = doc.itemById.get(to);
+    if (!a || !b) return;
+    change(removeDependency(doc, to, from), `${itemTitle(doc, b)} no longer waits on ${itemTitle(doc, a)}`);
+  };
+
+  /** Clicked an empty part of an initiative's row: its next phase goes there. */
+  const onAddAt = (initiativeId: string, day: Day, phaseId: string) => {
+    const ini = doc.initiatives.find((i) => i.id === initiativeId);
+    const ph = doc.phaseById.get(phaseId);
+    if (!ini || !ph) return;
+    const end = ph.style === 'milestone' ? day : day + 20;
+    const work = ini.items.filter((x) => !doc.phaseById.get(x.phase)?.anywhere);
+    // Added alongside existing work: it runs in parallel (its own lane), not after anything.
+    const parallel = work.some((x) => x.start <= end && x.end >= day);
+    const prev = work.filter((x) => x.end < day).sort((a, b) => b.end - a.end)[0];
+    const r = insertItem(doc, ini.id, { phase: ph.id, start: day, end, after: prev && !ph.anywhere && !parallel ? [prev.id] : [] });
+    change(r.text, `Added ${ph.name} to ${ini.title}`, () => r.id);
+  };
+  const onAddRow = (visionId: string | null) => {
+    if (visionId) {
+      const r = addInitiative(doc, visionId, 'New initiative');
+      setView((v) => ({ ...v, collapsed: { ...v.collapsed, [visionId]: false } }));
+      change(r.text, 'Added an initiative', (d) => { const x = d.initiatives.find((i) => i.line === r.line); return x ? `#${x.id}` : null; });
+    } else {
+      const r = addVision(doc, 'New goal');
+      change(r.text, 'Added a goal', (d) => {
+        const x = d.visions.find((v) => v.line === r.line);
+        if (x) setView((v) => ({ ...v, collapsed: { ...v.collapsed, [x.id]: false } }));
+        return x ? `@${x.id}` : null;
+      });
+    }
+    setSide(null);
+    setTimeout(() => (document.getElementById('f-ini-title') ?? document.getElementById('f-v-title'))?.focus(), 60);
+  };
+
+  const select = (id: string | null) => { setSelected(id); if (id && side !== 'company') setSide(null); };
+  // A phase shows a card on the chart; its full details open in the side panel on request. Initiatives and goals use the panel.
+  const showInspector = !company && !!selected && !side && (!doc?.itemById.has(selected) || details);
+  const doneCount = layout.doneLanes;
+  /** Logged date changes not yet shared: the count on the Date changes button. */
+  const toReview = company ? 0 : doc.dateChanges.filter((c) => !c.shared).length;
+  /** Answers the "log this?" question. */
+  const answerLog = async (log: boolean) => {
+    const ask = toLog;
+    setToLog(null);
+    if (!ask || !log) return;
+    const cur = currentText(ask.path);
+    if (cur === undefined) return;
+    const next = logDateChanges(cur, ask.moves);
+    const n = ask.moves.length;
+    if (next !== cur) await saveTo(ask.path, next, cur, { author: 'you', source: 'chart', message: `Logged ${n} date change${n === 1 ? '' : 's'} to share` });
+  };
+  const logAsk = (() => {
+    if (!toLog) return null;
+    const t = currentText(toLog.path);
+    if (t === undefined) return null;
+    const d = parse(t);
+    return toLog.moves.filter((m) => d.itemById.has(m.id)).map((m) => describeDateChange(d, m));
+  })();
+
   return (
     <div className="app">
       <header className="topbar">
         <div className="title">
+          <button className="icon-btn" aria-label="All plans" data-tip="All plans" onClick={goHome}><Icon name="home" size={17} /></button>
           {back && (
             <button className="back-btn" onClick={goBack} title={`Back to ${back.title}`}><Icon name="left" size={12} /> {back.title}</button>
           )}
           {logo && <img src={logo} alt="" className="logo" />}
-          <span className="plan-name">{doc.title ?? file.name}</span>
-          <button className="file-name" title="Show the file" onClick={() => setPanel(panel === 'source' ? null : 'source')}>
-            {company ? `${teams.length} team plan${teams.length === 1 ? '' : 's'}` : file.name}
-          </button>
+          <PlanTitle title={doc.title ?? file.name} editable={!company} onRename={(name) => {
+            const line = `plan "${name.replace(/"/g, "'")}"`;
+            // Older files start with "gantt"; either way the first title line is replaced.
+            const next = /^\s*(plan|gantt)\b.*$/m.test(text) ? text.replace(/^\s*(plan|gantt)\b.*$/m, line) : `${line}\n${text}`;
+            void commit(next, { author: 'you', source: 'chart', message: `Renamed the plan to ${name}` });
+          }} />
+          {company && <span className="file-name hide-s">{teams.length} team plan{teams.length === 1 ? '' : 's'}</span>}
         </div>
         <div className="actions">
-          {(counted.length > 0 || problems > 0) && (
-            <button className={`issues-pill ${errors ? 'risk' : 'watch'}`} onClick={() => setPanel(panel === (company ? 'company' : 'issues') ? null : company ? 'company' : 'issues')}
-              title={[...(company?.problems.map((p) => p.message) ?? []), ...counted.map((i) => i.title)].slice(0, 3).join('\n')}>
-              <span className="dot" />{counted.length + problems} issue{counted.length + problems === 1 ? '' : 's'}
-            </button>
-          )}
           {company && (
-            <div className="segmented" role="group" aria-label="Show">
+            <div className="segmented hide-s" role="group" aria-label="Show">
               <button aria-pressed={!view.attention} onClick={() => setView({ ...view, attention: false })}>Everything</button>
               <button aria-pressed={!!view.attention} onClick={() => setView({ ...view, attention: true })}>Needs attention</button>
             </div>
           )}
-          <DoneToggle view={view} hidden={layout.doneLanes} onView={setView} />
           <div className="segmented" role="group" aria-label="Zoom">
             {(['week', 'month', 'quarter'] as Zoom[]).map((z) => (
-              <button key={z} aria-pressed={view.zoom === z} onClick={() => setView({ ...view, zoom: z })}
-                title={company
-                  ? { week: 'Weeks: every initiative with its phases (W)', month: 'Months: one bar per initiative (M)', quarter: 'Quarters: teams and launches (Q)' }[z]
-                  : { week: 'Weeks: every phase on its own row (W)', month: 'Months: initiatives, phases on one line (M)', quarter: 'Quarters: visions and launches (Q)' }[z]}>
-                {z[0]!.toUpperCase()}
+              <button key={z} aria-pressed={view.zoom === z} onClick={() => setView({ ...view, zoom: z })} title={zoomNames[z][1]}>
+                <span className="hide-s">{zoomNames[z][0]}</span><span className="show-s">{z[0]!.toUpperCase()}</span>
               </button>
             ))}
           </div>
-          <button className={`icon-btn${showKey ? ' on' : ''}`} aria-label="Key and filters" title="Key and filters" onClick={() => setShowKey(!showKey)}><Icon name="key" /></button>
-          {company && (
-            <button className={`icon-btn${panel === 'company' ? ' on' : ''}`} aria-label="Teams" title="Teams" onClick={() => setPanel(panel === 'company' ? null : 'company')}><Icon name="company" /></button>
+          {attention.length + problems > 0 ? (
+            <button className={`issues-pill ${errors ? 'risk' : 'watch'}`} aria-pressed={side === (company ? 'company' : 'health')}
+              onClick={() => { setSide(side === (company ? 'company' : 'health') ? null : company ? 'company' : 'health'); setHealthFocus(null); }}
+              title={[...(company?.problems.map((p) => p.message) ?? []), ...attention.map((i) => i.title)].slice(0, 3).join('\n')}>
+              <span className="dot" /><span>{attention.length + problems}<span className="hide-s"> to look at</span></span>
+            </button>
+          ) : (
+            <button className="issues-pill ok" onClick={() => !company && setSide(side === 'health' ? null : 'health')}><span className="dot" /><span className="hide-s">On track</span></button>
           )}
-          <button className="icon-btn" aria-label="Present" title="Present (P)" onClick={() => setPanel('present')}><Icon name="present" /></button>
-          {!company && (
-            <button className={`icon-btn${panel === 'history' ? ' on' : ''}`} aria-label="History" title="History" onClick={() => setPanel(panel === 'history' ? null : 'history')}><Icon name="history" /></button>
+          <span className="bar-sep hide-s" />
+          <div className="menu-anchor">
+            <button className={`icon-btn${menu ? ' on' : ''}`} data-view-menu aria-label="What to show" data-tip="What to show" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="layers" size={17} /></button>
+            {menu && (
+              <ViewMenu doc={doc} view={view} onView={setView} allDeps={allDeps} onAllDeps={setAllDeps} doneCount={doneCount} onClose={() => setMenu(false)}
+                {...(company ? {} : { compare, onCompare: setCompare })} />
+            )}
+          </div>
+          {company ? (
+            <button className={`icon-btn${side === 'company' ? ' on' : ''}`} aria-label="Teams" data-tip="Teams" onClick={() => setSide(side === 'company' ? null : 'company')}><Icon name="company" size={17} /></button>
+          ) : (
+            <>
+              <button className={`icon-btn review-btn${side === 'review' ? ' on' : ''}`} aria-label={`Date changes${toReview ? ` (${toReview})` : ''}`}
+                data-tip={toReview ? `${toReview} logged date change${toReview === 1 ? '' : 's'} to share` : 'Date changes to share'}
+                onClick={() => setSide(side === 'review' ? null : 'review')}>
+                <Icon name="check" size={17} />{toReview > 0 && <span className="badge">{toReview}</span>}
+              </button>
+              <button className={`icon-btn${side === 'history' ? ' on' : ''}`} aria-label="History" data-tip="History" onClick={() => setSide(side === 'history' ? null : 'history')}><Icon name="history" size={17} /></button>
+              <button className="icon-btn" aria-label="Customise" data-tip="Customise" onClick={() => openCustomise()}><Icon name="sliders" size={17} /></button>
+            </>
           )}
-          <button className="icon-btn" aria-label="Export" title="Export" onClick={() => setPanel('export')}><Icon name="export" /></button>
-          <button className="icon-btn" aria-label="Settings and branding" title="Settings and branding" onClick={() => setPanel('settings')}><Icon name="settings" /></button>
+          <button className="primary small" onClick={() => setModal('share')}><Icon name="share" size={14} /><span className="hide-s">Share</span></button>
         </div>
       </header>
 
-      {showKey && (
-        <KeyBar doc={doc} view={view} onView={setView} allDeps={allDeps} onAllDeps={setAllDeps} />
+      {draft && draft.path === file.path && (
+        <div className="draftbar">
+          <Icon name="sparkle" size={14} />
+          <span className="grow"><b>Claude drafted this from your note.</b> Check the dates, drag anything that’s off, or tell Claude below.</span>
+          <button className="small" onClick={() => { void saveTo(file.path, draft.template, text, { author: 'you', source: 'draft', message: 'Undid Claude’s draft' }); setDraft(null); }}>Undo the draft</button>
+          <button className="small primary" onClick={() => setDraft(null)}>Keep it</button>
+        </div>
       )}
 
       <div className="body">
         <main className="main">
           <Chart
             doc={doc} layout={layout} theme={theme} issues={issues} allDeps={allDeps}
-            selected={selected} onSelect={setSelected}
-            onToggle={(id) => setView((v) => ({ ...v, collapsed: { ...v.collapsed, [id]: !(v.collapsed[id] ?? false) } }))}
+            selected={selected} onSelect={select}
+            onToggle={(id) => setView((v) => toggleGroup(v, id))}
+            onToggleAll={(collapse) => setView((v) => setAllGroups(v, collapse))}
             onOpenGroup={company ? (visionId) => { const t = company.teamOfVision.get(visionId); if (t) openTeam(t); } : undefined}
+            canOpenGroup={company ? (visionId) => company.teamOfVision.has(visionId) : undefined}
+            teamOf={company ? (iniId) => { const o = company.initiativeOrigin.get(iniId); return o ? { name: teamName(o.team), open: () => openTeam(o.team) } : null; } : undefined}
             openGroupLabel="Open the team's plan"
-            renderPopoverActions={(id) => (company ? companyActions(id) : id.startsWith('#') ? null : itemActions({ doc, path: file.path, text, localId: id }))}
+            renderPopoverActions={company ? companyActions : (id: string) => {
+              const it = doc.itemById.get(id);
+              return it ? <PhaseActions doc={doc} it={it} commit={(t, m) => change(t, m, () => it.id)} onDetails={() => setDetails(true)} onDelete={() => { removeSelected(it.id); setSelected(null); }} /> : null;
+            }}
+            {...(company ? {} : {
+              cards: false,
+              phaseCard: !details,
+              onSelectInitiative: (id: string) => select(`#${id}`),
+              onSelectVision: (id: string) => select(`@${id}`),
+              onAddRow, onMove, onAddAt, onMoveVision, onMoveInitiative, onMovePhase, onLink, onUnlink, onRename, onRenamePhase, ghost, baseline: compare ? baseline : null,
+            })}
           />
+          {!company && (
+            <AskBar doc={doc} platform={platform} path={file.path} text={text} selected={selected} proposal={proposal} connected={connected}
+              onProposal={propose} onApply={applyProposal} onDiscard={() => setProposal(null)} onConnect={() => openCustomise('claude')} />
+          )}
         </main>
-        {panel === 'issues' && !company && (
-          <IssuesPanel doc={doc} issues={issues} platform={platform} path={file.path} text={text}
-            onSelect={(id) => setSelected(id)} onApply={commit} onClose={() => setPanel(null)} />
+        {showInspector && (
+          <Inspector doc={doc} issues={issues} selected={selected!} commit={change} select={select}
+            onOptions={(i) => { setHealthFocus(i.id); setSide('health'); }} onClose={() => setSelected(null)} />
         )}
-        {panel === 'company' && company && (
+        {side === 'health' && !company && (
+          <IssuesPanel doc={doc} issues={issues} platform={platform} path={file.path} text={text} connected={connected} focus={healthFocus}
+            onSelect={(id) => setSelected(id)} onApply={commit} onPropose={setProposal} onCustomise={() => openCustomise(connected ? 'rules' : 'claude')} onClose={() => setSide(null)} />
+        )}
+        {side === 'company' && company && (
           <CompanyPanel company={company} issues={issues} teams={teams.map((t) => ({ ref: t.ref, name: teamName(t.ref.id), loaded: !!t.file, error: t.error }))}
-            onSelect={setSelected} onOpenTeam={openTeam} onAddTeams={addTeams} onRemoveTeam={removeTeam} onClose={() => setPanel(null)} />
+            onSelect={setSelected} onOpenTeam={openTeam} onAddTeams={addTeams} onRemoveTeam={removeTeam} onClose={() => setSide(null)} />
         )}
-        {panel === 'history' && !company && (
-          <HistoryPanel platform={platform} path={file.path} current={text} onRevert={commit} onClose={() => setPanel(null)} />
+        {side === 'review' && !company && (
+          <ReviewPanel doc={doc} theme={theme} platform={platform} commit={(t, m) => void commit(t, { author: 'you', source: 'chart', message: m })}
+            onSelect={(id) => {
+              // Keep the list open, show the phase (opening its goal if it's folded away).
+              setSelected(id);
+              const v = doc.itemById.get(id)?.visionId;
+              if (v) setView((x) => (x.collapsed[v] === false ? x : { ...x, collapsed: { ...x.collapsed, [v]: false } }));
+            }} onClose={() => setSide(null)} />
         )}
-        {panel === 'source' && (
-          <SourcePanel text={text} title={company ? 'Company view file' : 'Plan file'} check={company ? (t) => parseSpace(t).diagnostics : undefined} selectedLine={selected && !company ? doc.itemById.get(selected)?.line : undefined}
-            onSave={(t) => commit(t, { author: 'you', source: 'editor', message: 'Edited the file' })} onClose={() => setPanel(null)} />
+        {side === 'history' && !company && (
+          <HistoryPanel platform={platform} path={file.path} current={text} onRevert={commit} onClose={() => setSide(null)} compare={compare} onCompare={setCompare} />
         )}
       </div>
 
-      {panel === 'export' && <ExportDialog doc={doc} file={file} view={view} theme={theme} logo={logo} platform={platform} onClose={() => setPanel(null)} />}
-      {panel === 'settings' && settings && (
-        <SettingsDialog platform={platform} settings={settings} onSettings={setSettings} doc={doc} text={text} path={file.path}
-          onPlanChange={(t, msg) => commit(t, { author: 'you', source: 'branding', message: msg })} onClose={() => setPanel(null)} />
+      {modal === 'share' && (
+        <ExportDialog doc={doc} file={file} view={view} theme={theme} logo={logo} platform={platform} onClose={() => setModal(null)} onPresent={() => setModal('present')} />
       )}
-      {panel === 'new' && <NewPlanDialog platform={platform} brand={settings?.brand} onClose={() => setPanel(null)} onCreated={(f) => open(f)} />}
-      {panel === 'present' && (
-        <Presentation doc={doc} issues={issues} theme={theme} logo={logo} platform={platform} path={file.path} company={!!company} onExit={() => setPanel(null)} />
+      {modal === 'customise' && settings && (
+        <CustomiseDialog platform={platform} settings={settings} onSettings={setSettings} doc={doc} text={text} path={file.path} fileName={file.name} tab={customiseTab}
+          onPlanChange={(t, msg) => void commit(t, { author: 'you', source: 'customise', message: msg })} onClose={() => setModal(null)} />
+      )}
+      {modal === 'new' && (
+        <NewPlanDialog platform={platform} brand={settings?.brand} description={newDescription} connected={connected} onClose={() => setModal(null)}
+          onCreated={(f, d) => { open(f); if (d) setDraft({ path: f.path, template: d.template }); }} />
+      )}
+      {modal === 'present' && (
+        <Presentation doc={doc} issues={issues} theme={theme} logo={logo} platform={platform} path={file.path} company={!!company} view={view} onExit={() => setModal(null)} />
       )}
 
+      {logAsk && logAsk.length > 0 && (
+        <div className="log-ask" role="dialog" aria-label="Log date change">
+          <div className="log-ask-text">
+            <b>{logAsk.length === 1 ? `${logAsk[0]!.title} moved` : `${logAsk.length} dates moved`}</b>
+            <ul>
+              {logAsk.slice(0, 4).map((v) => (
+                <li key={v.change.id}>{logAsk.length > 1 && <>{v.title}: </>}<s>{v.from}</s> → {v.to} <span className={`rv-shift${v.days > 0 ? ' later' : v.days < 0 ? ' earlier' : ''}`}>{v.shift}</span></li>
+              ))}
+              {logAsk.length > 4 && <li className="faint">and {logAsk.length - 4} more</li>}
+            </ul>
+            <span className="muted">Log {logAsk.length === 1 ? 'it' : 'them'} to share with stakeholders?</span>
+          </div>
+          <div className="log-ask-actions">
+            <button className="small" onClick={() => void answerLog(false)}>Don’t log</button>
+            <button className="small primary" onClick={() => void answerLog(true)}>Log {logAsk.length === 1 ? 'it' : 'them'}</button>
+          </div>
+        </div>
+      )}
       {toast && (
-        <div className="toast" role="status">
+        <div className="toast" role="status" onMouseEnter={() => setToastHeld(true)} onMouseLeave={() => setToastHeld(false)}>
           <span>{toast.message}</span>
-          {toast.undo && <button onClick={undo}>Undo</button>}
-          {toast.undo && !company && toast.undo.path === file.path && <button onClick={() => { setToast(null); setPanel('history'); }}>History</button>}
+          {toast.undo && <button onClick={() => { setToastHeld(false); void undo(); }} title={`Undo (${/Mac/.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z'})`}>Undo <kbd className="kbd on-dark">{/Mac/.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z'}</kbd></button>}
+          {toast.undo && !company && toast.undo.path === file.path && <button onClick={() => { setToast(null); setToastHeld(false); setSide('history'); }}>History</button>}
+          <button className="toast-close" aria-label="Dismiss" onClick={() => { setToast(null); setToastHeld(false); }}><Icon name="close" size={12} strokeWidth={2} /></button>
         </div>
       )}
     </div>

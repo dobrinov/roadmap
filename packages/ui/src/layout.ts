@@ -1,7 +1,7 @@
 import {
-  type Day, type Doc, type Initiative, type Issue, type Item, type Status, type Vision,
-  MONTHS, MONTHS_LONG, addMonths, docRange, docToday, formatShort, initiativeStatus, itemTitle,
-  phaseColors, statusOf, ymd,
+  type Day, type Doc, type Initiative, type Issue, type Item, type LaneMode, type Status, type Vision,
+  MONTHS, MONTHS_LONG, addMonths, dayFromYMD, docRange, docToday, formatShort, initiativeStatus, itemTitle, ownLabel,
+  blockedItems, isEvent, phaseColors, statusOf, ymd,
 } from '@gantt/core';
 
 export type Zoom = 'week' | 'month' | 'quarter';
@@ -10,6 +10,16 @@ export interface ViewState {
   zoom: Zoom;
   /** Vision ids that are expanded (default: everything except undecided). */
   collapsed: Record<string, boolean>;
+  /** Groups not listed in `collapsed` start collapsed (the default in the app). */
+  collapseByDefault?: boolean;
+  /** Leave out ideas that are not committed yet (presentations list them on their own slide). */
+  hideUndecided?: boolean;
+  /** Only show this stretch of time (presentations): work outside it is left out, bars that cross it are cut at its edges. */
+  window?: { start: Day; end: Day };
+  /** Spread the days out so the timeline is at least this wide (a short window on a slide). */
+  minWidth?: number;
+  /** Size of everything on the chart (1 = normal); larger on big screens so timelines don't look tiny. */
+  scale?: number;
   hiddenPhases: Record<string, boolean>;
   /** Only show this vision (presentation slides). */
   onlyVision?: string;
@@ -19,6 +29,8 @@ export interface ViewState {
   attention?: boolean;
   /** Show initiatives whose work is all done. Hidden by default; done items in active initiatives always show, greyed out. */
   showDone?: boolean;
+  /** The plan view: adds "Add initiative" and "Add a goal" rows, and hints in empty initiatives. */
+  editable?: boolean;
 }
 
 export const PX_PER_DAY: Record<Zoom, number> = { week: 14, month: 5, quarter: 2.4 };
@@ -26,16 +38,20 @@ export const PX_PER_DAY: Record<Zoom, number> = { week: 14, month: 5, quarter: 2
 export interface Colors { fill: string; border: string; text: string; soft: string }
 
 export type Seg =
-  | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean }
-  | { kind: 'ms'; cx: number; cy: number; size: number; itemId: string; label: string; tip: string; colors: Colors; tentative: boolean; fixed: boolean; done: boolean; showLabel: boolean }
+  /** `neutral`: drawn in the theme's quiet grey instead of a phase colour (collapsed groups). */
+  | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean }
+  | { kind: 'ms'; cx: number; cy: number; size: number; itemId: string; label: string; tip: string; colors: Colors; tentative: boolean; fixed: boolean; done: boolean; showLabel: boolean; neutral?: boolean; /** Joined to the bar it ends and waits on it. */ linked?: boolean }
   | { kind: 'tail'; x: number; w: number; top: number; h: number; itemId: string; label: string; tip: string }
   | { kind: 'pill'; x: number; w: number; top: number; h: number; tone: Status['tone']; tip: string; pickId?: string }
-  | { kind: 'band'; x: number; w: number; top: number; h: number; label: string; tip: string }
-  | { kind: 'note'; x: number; y: number; text: string };
+  /** maybe: an undecided idea's rough window; window: a committed timeframe with no phases yet; track: the timeframe behind its phases. */
+  | { kind: 'band'; x: number; w: number; top: number; h: number; label: string; tip: string; variant?: 'maybe' | 'window' | 'track' }
+  | { kind: 'note'; x: number; y: number; text: string; tone?: 'risk'; tip?: string };
 
 export interface Row {
   key: string;
-  kind: 'vision' | 'initiative' | 'task';
+  kind: 'vision' | 'initiative' | 'task' | 'add';
+  /** "Add" rows: the vision a new initiative goes into, or null for a new goal. */
+  addTo?: string | null;
   depth: 0 | 1 | 2;
   y: number;
   h: number;
@@ -49,15 +65,40 @@ export interface Row {
   itemId?: string;
   phaseColor?: Colors;
   segs: Seg[];
+  /** Initiative rows: how its phases are laid out, and whether it was chosen for this initiative. */
+  lanes?: { mode: LaneMode; own: boolean; count: number; overlaps: boolean };
+  /** Initiative rows: why it is blocked ('' when no reason was given). */
+  blocked?: string;
+  /** Vision rows: every item in the group (a collapsed row stands for all of them). */
+  itemIds?: string[];
+  /** Summary rows (collapsed): what sits under each spot, for the hover tooltip. */
+  spots?: Spot[];
   line: number;
+}
+
+export interface Spot {
+  /** Bars span x..x+w; launches have w = 0 at their centre. */
+  x: number;
+  w: number;
+  title: string;
+  when: string;
+  flags: string;
+  color: string;
+  launch: boolean;
+  late: boolean;
 }
 
 export interface Dep {
   /** Item ids, or "#<initiative id>" when the chart summarises initiatives. */
   from: string;
   to: string;
+  /** Halfway along the line, where its remove button goes. */
+  mid?: { x: number; y: number };
   d: string;
-  arrow: string;
+  /** Part of a blocked chain: both ends are held up by a blocked initiative. */
+  blocked: boolean;
+  /** Neighbours that touch on one line: no line is drawn, but the link still counts for highlighting. */
+  touching?: boolean;
 }
 
 export interface Layout {
@@ -74,20 +115,54 @@ export interface Layout {
   itemY: Map<string, number>;
   /** Initiatives whose work is all done (hidden unless `showDone`). */
   doneLanes: number;
+  /** The month the plan's year starts in (for quarter labels). */
+  yearStart: number;
+  /** Week zoom: where a new year begins (Jan 1), marked with a dashed line and the year, since week labels carry no year. */
+  yearMarks: Array<{ x: number; year: number }>;
+  /** How much the chart is scaled up (see ViewState.scale). */
+  scale: number;
+  rowH: { vision: number; initiative: number; task: number };
+  laneH: number;
 }
 
-const ROW_H = { vision: 44, initiative: 36, task: 30 };
+export const ROW_H = { vision: 44, initiative: 36, task: 30 };
+/** Distance between lines inside an initiative's row. */
+export const LANE_H = 28;
+/**
+ * How much to scale the chart for a window this size: 1 on a laptop, growing on big monitors (up to 1.4 at 2560×1440)
+ * so timelines don't look tiny there. Smaller windows keep the normal size, which is already compact.
+ */
+export function screenScale(width: number, height: number): number {
+  const k = Math.min(width / 1440, height / 860);
+  return k <= 1 ? 1 : Math.round(Math.min(1.4, 1 + (k - 1) * 0.6) * 20) / 20;
+}
+
+/** Collapsed groups: a gap longer than this between pieces of work shows as a pause (a break in the bar). */
+export const PAUSE_DAYS = 7;
 
 const DONE_COLORS: Colors = phaseColors('slate');
+/** Late work, in the collapsed timeline. */
+const LATE_COLORS: Colors = { fill: '#FEF3C7', border: '#F59E0B', text: '#78350F', soft: '#FFFBEB' };
 
 export function isUndecidedVision(v: Vision): boolean {
   return v.initiatives.length > 0 && v.initiatives.every((i) => !!i.maybe);
 }
 
-export function defaultView(doc: Doc, zoom: Zoom = 'month'): ViewState {
-  const collapsed: Record<string, boolean> = {};
-  for (const v of doc.visions) if (isUndecidedVision(v)) collapsed[v.id] = true;
-  return { zoom, collapsed, hiddenPhases: {} };
+export function defaultView(_doc: Doc, zoom: Zoom = 'month'): ViewState {
+  return { zoom, collapsed: {}, collapseByDefault: true, hiddenPhases: {} };
+}
+
+export function isCollapsed(view: ViewState, visionId: string): boolean {
+  return view.collapsed[visionId] ?? !!view.collapseByDefault;
+}
+
+export function toggleGroup(view: ViewState, visionId: string): ViewState {
+  return { ...view, collapsed: { ...view.collapsed, [visionId]: !isCollapsed(view, visionId) } };
+}
+
+/** Expand or collapse every group, including ones that appear later (company view). */
+export function setAllGroups(view: ViewState, collapse: boolean): ViewState {
+  return { ...view, collapsed: {}, collapseByDefault: collapse };
 }
 
 function charsFit(width: number, fontPx = 11): number {
@@ -96,12 +171,77 @@ function charsFit(width: number, fontPx = 11): number {
 
 export function fitLabel(text: string, width: number, fontPx = 11): string {
   const n = charsFit(width, fontPx);
-  if (n < 3) return '';
+  // Too narrow for any of the name: an ellipsis says there is one (the tooltip shows it), if even that fits.
+  if (n < 3) return text && width >= fontPx * 1.6 ? '…' : '';
   return text.length <= n ? text : `${text.slice(0, Math.max(1, n - 1))}…`;
 }
 
+/** Everything linked to `id` by drawn dependencies: what it waits on (all the way back) and what waits on it (all the way forward). */
+export function relatedTo(layout: Layout, id: string): Set<string> {
+  const out = new Set([id]);
+  const walk = (from: 'from' | 'to', to: 'from' | 'to') => {
+    const queue = [id];
+    const seen = new Set([id]);
+    while (queue.length) {
+      const cur = queue.pop()!;
+      for (const d of layout.deps) {
+        if (d[to] !== cur || seen.has(d[from])) continue;
+        seen.add(d[from]); out.add(d[from]); queue.push(d[from]);
+      }
+    }
+  };
+  walk('from', 'to'); // upstream
+  walk('to', 'from'); // downstream
+  return out;
+}
+
+/** These items and everything they wait on, all the way back: what has to happen first. */
+export function upstreamOf(layout: Layout, ids: Iterable<string>): Set<string> {
+  const out = new Set(ids);
+  const queue = [...out];
+  while (queue.length) {
+    const cur = queue.pop()!;
+    for (const d of layout.deps) {
+      if (d.to !== cur || out.has(d.from)) continue;
+      out.add(d.from); queue.push(d.from);
+    }
+  }
+  return out;
+}
+
+/**
+ * Things on the same line that touch read as one: bars that meet (one ends the day before the next starts) get square,
+ * shared edges, and a launch at the end of a bar caps it, centred on the bar's square end.
+ */
+export function joinTouching(segs: Seg[], waits: (from: string, to: string) => boolean = () => false): Seg[] {
+  const bars = segs.filter((g): g is Extract<Seg, { kind: 'bar' }> => g.kind === 'bar' && !g.compact);
+  const ends = new Map<Seg, { l: boolean; r: boolean }>();
+  const snap = new Map<Seg, number>();
+  /** Joined to the one before it, and waits on it: the seam gets a small marker so the dependency still shows. */
+  const linked = new Set<Seg>();
+  const waitsAny = (froms: string[], tos: string[]) => froms.some((f) => tos.some((t) => waits(f, t)));
+  for (const a of bars) for (const b of bars) {
+    if (a === b || a.top !== b.top || Math.abs(a.x + a.w - b.x) > 1) continue;
+    if (waitsAny(a.itemIds, b.itemIds)) linked.add(b);
+    ends.set(a, { ...(ends.get(a) ?? { l: true, r: true }), r: false });
+    ends.set(b, { ...(ends.get(b) ?? { l: true, r: true }), l: false });
+  }
+  for (const m of segs) {
+    if (m.kind !== 'ms') continue;
+    const bar = bars.find((b) => Math.abs(b.top + b.h / 2 - m.cy) < 1 && Math.abs(m.cx - (b.x + b.w)) <= m.size && m.cx > b.x + b.w / 2);
+    if (!bar) continue;
+    ends.set(bar, { ...(ends.get(bar) ?? { l: true, r: true }), r: false });
+    snap.set(m, bar.x + bar.w);
+    if (waitsAny(bar.itemIds, [m.itemId])) linked.add(m);
+  }
+  if (!ends.size) return segs;
+  return segs.map((g) => {
+    const extra = linked.has(g) ? { linked: true } : {};
+    return ends.has(g) ? { ...g, ends: ends.get(g), ...extra } as Seg : snap.has(g) ? { ...g, cx: snap.get(g)!, ...extra } as Seg : g;
+  });
+}
+
 export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], comments: Record<string, number> = {}): Layout {
-  const ppd = PX_PER_DAY[view.zoom];
   const hideDone = !view.showDone;
   /** An initiative whose every item is done: its whole swimlane is hidden unless done work is shown. */
   const isFinished = (ini: Initiative) => !ini.maybe && ini.items.length > 0 && ini.items.every((it) => it.done);
@@ -110,50 +250,68 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const openItems = hideDone ? doc.initiatives.filter((i) => !finished(i)).flatMap((i) => i.items) : doc.items;
   // Trim the timeline to what's left, so finished months don't take up the left of the chart.
   const range = docRange(hideDone && openItems.length ? { ...doc, items: openItems } : doc);
-  const start = range.start;
-  const end = range.end;
-  const X = (d: Day) => Math.round((d - start) * ppd);
+  const start = view.window ? Math.max(range.start, view.window.start) : range.start;
+  const end = view.window ? Math.min(range.end, view.window.end) : range.end;
+  const k = view.scale ?? 1;
+  const sz = (n: number) => Math.round(n * k);
+  const RH = { vision: sz(ROW_H.vision), initiative: sz(ROW_H.initiative), task: sz(ROW_H.task) };
+  /** Bars are a little taller in the taller rows. */
+  const barH = (rowH: number) => sz(rowH >= RH.initiative ? 22 : 18);
+  const fit = (text: string, width: number) => fitLabel(text, width, 11 * k);
+  const ppd = Math.max(PX_PER_DAY[view.zoom] * k, (view.minWidth ?? 0) / (end + 1 - start));
+  const X = (d: Day) => Math.round((Math.max(start, Math.min(end + 1, d)) - start) * ppd);
   const today = docToday(doc);
-  const visible = (it: Item) => !view.hiddenPhases[it.phase];
+  const inWindow = (it: Item) => !view.window || (it.end >= start && it.start <= end);
+  const visible = (it: Item) => !view.hiddenPhases[it.phase] && inWindow(it);
   /** Done work in an active initiative stays on its line, greyed out. */
-  const colorsOf = (it: Item) => (it.done ? DONE_COLORS : phaseColors(phaseOf(it).color));
+  const held = blockedItems(doc);
+  // Done is grey, blocked red, late amber; everything else its phase colour.
+  // No red on the timeline: blocked work keeps its phase colour and says why in a note; problems are listed in plan health.
+  const colorsOf = (it: Item) => (it.done ? DONE_COLORS : overdue.has(it.id) ? LATE_COLORS : phaseColors(phaseOf(it).color));
   const phaseOf = (it: Item) => doc.phaseById.get(it.phase)!;
-  const isMs = (it: Item) => phaseOf(it).style === 'milestone';
+  const isMs = (it: Item) => isEvent(doc, it);
   const overdue = new Set(issues.filter((i) => i.kind === 'overdue').map((i) => i.itemId));
 
   const rows: Row[] = [];
   const itemY = new Map<string, number>();
+  /** Items drawn inside a collapsed group's single row (their links are not drawn), by the group's id. */
+  const collapsedIn = new Map<string, string>();
   let y = 0;
 
   const whenText = (it: Item) => (isMs(it) || it.start === it.end
     ? `${formatShort(it.start)}${it.tentative ? ' (tentative)' : ''}`
     : `${formatShort(it.start)} – ${it.softEnd ? '~' : ''}${formatShort(it.end)}`);
-  const flagText = (it: Item) => [it.fixed ? 'fixed date' : '', it.done ? 'done' : ''].filter(Boolean).join(', ');
+  const flagText = (it: Item) => [it.fixed ? 'agreed by all stakeholders' : '', it.done ? 'done' : ''].filter(Boolean).join(', ');
 
   const barFor = (group: Item[], rowH: number, compact: boolean, detail: boolean): Seg => {
     const it = group[0]!;
     const ph = phaseOf(it);
     const x = X(it.start);
     const w = Math.max(6, X(it.end + 1) - x);
-    const h = compact ? 6 : rowH >= 36 ? 22 : 18;
+    const h = compact ? sz(6) : barH(rowH);
     const titles = group.map((g) => itemTitle(doc, g));
-    const short = group.map((g) => g.label ?? ph.name).join(' + ');
+    const short = group.map((g) => ownLabel(doc, g) ?? ph.name).join(' + ');
     const label = detail ? `${short} · ${whenText(it)}` : short;
     const flags = flagText(it);
     const allDone = group.every((g) => g.done);
+    // Late work carries a "+25d" badge at the end of its own bar, so what starts next never hides it.
+    const lateBy = !compact && !allDone && group.some((g) => overdue.has(g.id)) ? today - it.end : 0;
+    const late = lateBy > 0 ? `+${lateBy}d` : undefined;
+    const badgeW = late ? (late.length * 6 + 16) * k : 0;
+    const shown = compact ? '' : fit(label, w - badgeW);
     return {
-      kind: 'bar', x, w, top: Math.round((rowH - h) / 2), h, itemIds: group.map((g) => g.id),
-      label: compact ? '' : fitLabel(label, w), tip: `${titles.join(' + ')} · ${whenText(it)}${flags ? ` · ${flags}` : ''}`,
-      colors: allDone ? DONE_COLORS : phaseColors(ph.color), style: ph.style === 'milestone' || allDone ? 'solid' : ph.style, soft: it.softEnd && !allDone,
+      kind: 'bar', x, w, top: Math.round((rowH - h) / 2), h, itemIds: group.map((g) => g.id), late,
+      label: shown, full: compact ? undefined : titles.join(' + '), when: compact ? undefined : `${whenText(it)}${flags ? ` · ${flags}` : ''}`, tip: `${titles.join(' + ')} · ${whenText(it)}${flags ? ` · ${flags}` : ''}`,
+      colors: allDone ? DONE_COLORS : group.some((g) => !g.done && overdue.has(g.id)) ? LATE_COLORS : phaseColors(ph.color), style: ph.style === 'milestone' || allDone ? 'solid' : ph.style, soft: it.softEnd && !allDone,
       fixed: group.some((g) => g.fixed), done: allDone,
       comments: group.reduce((n, g) => n + (comments[g.id] ?? 0), 0), compact,
     };
   };
   const msFor = (it: Item, rowH: number, compact: boolean, named: boolean): Seg => {
     const ph = phaseOf(it);
-    const size = compact ? 8 : 12;
+    const size = sz(compact ? 8 : 12);
     const ini = doc.initiatives.find((i) => i.id === it.initiativeId);
-    const name = named ? `${it.label ?? `${ini?.title ?? ''} ${ph.name}`.trim()} · ` : '';
+    const name = named ? `${ownLabel(doc, it) ?? `${ini?.title ?? ''} ${ph.name}`.trim()} · ` : '';
     return {
       kind: 'ms', cx: X(it.start) + Math.round(ppd / 2), cy: Math.round(rowH / 2), size, itemId: it.id,
       label: `${name}${formatShort(it.start)}${it.tentative ? '?' : ''}`,
@@ -161,21 +319,22 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
       colors: colorsOf(it), tentative: it.tentative, fixed: it.fixed, done: it.done, showLabel: !compact,
     };
   };
-  const segsFor = (items: Item[], rowH: number, compact: boolean, detail = false): Seg[] => {
+  /** With `merge`, phases of the same kind on the same dates share one bar ("A + B"); otherwise each gets its own. */
+  const segsFor = (items: Item[], rowH: number, compact: boolean, detail = false, merge = true): Seg[] => {
     const out: Seg[] = [];
     const groups = new Map<string, Item[]>();
     for (const it of items.filter(visible)) {
       if (isMs(it)) { out.push(msFor(it, rowH, compact, false)); continue; }
-      const k = `${it.phase}:${it.start}:${it.end}`;
-      groups.set(k, [...(groups.get(k) ?? []), it]);
+      const key = merge ? `${it.phase}:${it.start}:${it.end}` : it.id;
+      groups.set(key, [...(groups.get(key) ?? []), it]);
     }
     const bars = [...groups.values()].map((g) => barFor(g, rowH, compact, detail));
     if (!compact) {
       for (const it of items.filter((i) => visible(i) && overdue.has(i.id) && !isMs(i))) {
         const x = X(it.end + 1);
         const w = Math.max(6, X(today + 1) - x);
-        const h = rowH >= 36 ? 22 : 18;
-        out.push({ kind: 'tail', x, w, top: Math.round((rowH - h) / 2), h, itemId: it.id, label: fitLabel(`${today - it.end}d late`, w), tip: `${itemTitle(doc, it)} was due ${formatShort(it.end)} and is still open` });
+        const h = barH(rowH);
+        out.push({ kind: 'tail', x, w, top: Math.round((rowH - h) / 2), h, itemId: it.id, label: `+${today - it.end}d`, tip: `${itemTitle(doc, it)} is ${today - it.end} days late: it was due ${formatShort(it.end)} and is still open` });
       }
     }
     // Late tails go underneath so they never cover the next phase.
@@ -186,7 +345,30 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     const x = X(ini.maybe.start);
     const w = Math.max(10, X(ini.maybe.end! + 1) - x);
     const label = `Maybe · ${ini.maybe.text}`;
-    return { kind: 'band', x, w, top, h, label: withLabel ? fitLabel(label, w) : '', tip: `${ini.title} · not committed · ${ini.maybe.text}` };
+    return { kind: 'band', x, w, top, h, label: withLabel ? fit(label, w) : '', tip: `${ini.title} · not committed · ${ini.maybe.text}` };
+  };
+
+  /** A collapsed group of undecided ideas: one dotted band from the earliest rough window to the latest. */
+  const undecidedBand = (inis: Initiative[], rowH: number): Seg[] => {
+    const dated = inis.filter((i) => i.maybe?.start !== undefined);
+    if (!dated.length) return [];
+    const s0 = Math.min(...dated.map((i) => i.maybe!.start!));
+    const e0 = Math.max(...dated.map((i) => i.maybe!.end!));
+    const x = X(s0);
+    const w = Math.max(10, X(e0 + 1) - x);
+    const n = inis.length;
+    return [{ kind: 'band', x, w, top: Math.round((rowH - sz(22)) / 2), h: sz(22), label: '', tip: `${n} undecided idea${n === 1 ? '' : 's'} · maybe ${formatShort(s0)} – ${formatShort(e0)}${dated.length < n ? ` · ${n - dated.length} with no date` : ''}` }];
+  };
+
+  /** An initiative's planned timeframe from its heading: a plain bar, or a faint track behind its phases. */
+  const windowBand = (ini: Initiative, rowH: number, variant: 'window' | 'track'): Seg | null => {
+    if (!ini.window || ini.window.end < start || ini.window.start > end) return null;
+    const x = X(ini.window.start);
+    const w = Math.max(10, X(ini.window.end + 1) - x);
+    const when = `${formatShort(ini.window.start)} – ${formatShort(ini.window.end)}`;
+    if (variant === 'track') return { kind: 'band', variant, x, w, top: 3, h: rowH - 6, label: '', tip: `${ini.title} · planned ${when}` };
+    const h = barH(rowH);
+    return { kind: 'band', variant, x, w, top: Math.round((rowH - h) / 2), h, label: fit(`Planned · ${when}`, w), tip: `${ini.title} · planned ${when} · no phases yet` };
   };
 
   /** One bar for the whole extent of some items (coloured by health), plus their launch markers. */
@@ -198,18 +380,118 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
       const s0 = Math.min(...all.map((b) => b.start));
       const e0 = Math.max(...(bars.length ? bars : all).map((b) => b.end));
       const st = statusOf(doc, items, issues, today);
-      const ph = pickId ? 14 : Math.min(12, rowH - 20);
+      // The same height as a phase bar, so a timeline looks the same in every view.
+      const ph = barH(rowH);
       out.push({ kind: 'pill', x: X(s0), w: Math.max(10, X(e0 + 1) - X(s0)), top: Math.round(rowH / 2 - ph / 2), h: ph, tone: st.tone, tip: `${title} · ${formatShort(s0)} – ${formatShort(e0)} · ${st.text}`, pickId });
     }
     const ms = items.filter((i) => visible(i) && isMs(i)).sort((a, b) => a.start - b.start).map((it) => msFor(it, rowH, !namedMilestones, namedMilestones));
-    // Named launches: drop a label that would run into the next launch (the name stays in the tooltip).
+    // Named launches: a label that would run into the next launch is cut to just its date, or left out if even
+    // that doesn't fit (the full name stays in the tooltip).
     if (namedMilestones) {
-      ms.forEach((m, k) => {
-        const next = ms[k + 1];
-        if (m.kind === 'ms' && next?.kind === 'ms' && m.cx + m.size + m.label.length * 6.2 + 14 > next.cx - next.size) m.showLabel = false;
+      const fits = (m: Seg & { kind: 'ms' }, next: Seg & { kind: 'ms' }, text: string) => m.cx + m.size + text.length * 6.2 * k + 14 <= next.cx - next.size;
+      ms.forEach((m, i) => {
+        const next = ms[i + 1];
+        if (m.kind !== 'ms' || next?.kind !== 'ms' || fits(m, next, m.label)) return;
+        const date = m.label.split(' · ').pop()!;
+        if (fits(m, next, date)) m.label = date;
+        else m.showLabel = false;
       });
     }
     out.push(...ms);
+    return out;
+  };
+
+  const spotsFor = (items: Item[]): Spot[] => items.filter(visible).map((it) => ({
+    x: isMs(it) ? X(it.start) + Math.round(ppd / 2) : X(it.start),
+    // A late phase is still open, so it covers the days up to today.
+    w: isMs(it) ? 0 : X((overdue.has(it.id) ? Math.max(it.end, today) : it.end) + 1) - X(it.start),
+    title: itemTitle(doc, it), when: whenText(it), flags: flagText(it), color: colorsOf(it).border,
+    launch: isMs(it), late: overdue.has(it.id),
+  })).sort((a, b) => a.x - b.x);
+
+  /**
+   * Phases that run at the same time get their own lanes inside the row, instead of
+   * being drawn over each other. Returns the row's new height and each item's lane.
+   */
+  const LANE = sz(LANE_H);
+  const stack = (segs: Seg[], baseH: number, fixedLane?: (ids: string[]) => number | undefined): { segs: Seg[]; h: number; laneOf: Map<string, number> } => {
+    type El = { start: number; end: number; ids: string[]; segs: Seg[] };
+    const els: El[] = [];
+    const tails = segs.filter((g): g is Extract<Seg, { kind: 'tail' }> => g.kind === 'tail');
+    for (const g of segs) {
+      if (g.kind === 'bar') {
+        // A late tail moves with its bar but takes no room: it is drawn underneath what follows.
+        const tail = tails.find((t) => g.itemIds.includes(t.itemId));
+        els.push({ start: g.x, end: g.x + g.w, ids: g.itemIds, segs: tail ? [g, tail] : [g] });
+      } else if (g.kind === 'ms') {
+        // A launch may touch the end of the bar before it.
+        const label = g.showLabel ? 7 + g.label.length * 6.2 * k : 0;
+        els.push({ start: g.cx, end: g.cx + g.size / 2 + label, ids: [g.itemId], segs: [g] });
+      }
+    }
+    const placed = new Set(els.flatMap((e) => e.segs));
+    const taken: Array<Array<[number, number]>> = [];
+    const free = (l: number, a: number, b: number) => !(taken[l] ?? []).some(([x, y]) => a < y && x < b);
+    const laneOf = new Map<string, number>();
+    const out: Seg[] = segs.filter((g) => !placed.has(g));
+    // Work with a set line goes first; the rest takes the first line where it fits.
+    const queue = els.map((e) => ({ e, want: fixedLane?.(e.ids) }))
+      .sort((p, q) => Number(p.want === undefined) - Number(q.want === undefined) || p.e.start - q.e.start);
+    for (const { e, want } of queue) {
+      let lane = want ?? 0;
+      if (want === undefined) while (!free(lane, e.start, e.end)) lane++;
+      (taken[lane] ??= []).push([e.start, e.end]);
+      for (const id of e.ids) laneOf.set(id, lane);
+      const dy = lane * LANE;
+      for (const g of e.segs) out.push(g.kind === 'ms' ? { ...g, cy: g.cy + dy } : g.kind === 'bar' || g.kind === 'tail' ? { ...g, top: g.top + dy } : g);
+    }
+    // Keep the drawing order: tails under bars, launches on top.
+    const order = { tail: 0, band: 0, note: 0, pill: 0, bar: 1, ms: 2 } as const;
+    out.sort((a, b) => order[a.kind] - order[b.kind]);
+    return { segs: out, h: baseH + Math.max(0, taken.length - 1) * LANE, laneOf };
+  };
+
+  /**
+   * A collapsed group as one quiet timeline: neutral bars for its stretches of work, with a break wherever the
+   * work pauses for more than a week, and its launches as neutral diamonds. Colours are left out on purpose: collapsed, what matters is the span
+   * and the key dates. Problems show as the dot next to the group's name, and in plan health.
+   * The hover tooltip still lists everything running at each point.
+   */
+  const stacked = (inis: Initiative[], rowH: number): Seg[] => {
+    type Run = { start: Day; end: Day; colors: Colors; ids: string[]; launch: boolean };
+    const all: Run[] = [];
+    for (const ini of inis) {
+      if (ini.maybe) continue;
+      for (const it of ini.items.filter(visible)) {
+        all.push({ start: it.start, end: isMs(it) ? it.start : Math.max(it.end, !it.done && overdue.has(it.id) ? today : it.end), colors: colorsOf(it), ids: [it.id], launch: isMs(it) });
+      }
+      if (!ini.items.some(visible) && ini.window) all.push({ start: ini.window.start, end: ini.window.end, colors: DONE_COLORS, ids: [], launch: false });
+    }
+    const out: Seg[] = [];
+    if (all.length) {
+      const bandH = barH(rowH);
+      const top = Math.round((rowH - bandH) / 2);
+      const bar = (a: Day, b: Day, ids: string[]): Extract<Seg, { kind: 'bar' }> => ({
+        kind: 'bar', x: X(a), w: Math.max(1, X(b + 1) - X(a)), top, h: bandH, itemIds: ids, label: '', tip: '',
+        colors: DONE_COLORS, style: 'solid', soft: false, fixed: false, done: false, comments: 0, compact: true, ends: { l: true, r: true }, problem: false, neutral: true,
+      });
+      // One bar per stretch of work; a pause (more than a week with nothing running) splits it.
+      const work = all.filter((r) => !r.launch).sort((p, q) => p.start - q.start);
+      const stretches: Array<{ start: Day; end: Day; ids: string[] }> = [];
+      for (const r of work) {
+        const last = stretches[stretches.length - 1];
+        if (last && r.start <= last.end + PAUSE_DAYS + 1) { last.end = Math.max(last.end, r.end); last.ids.push(...r.ids); }
+        else stretches.push({ start: r.start, end: r.end, ids: [...r.ids] });
+      }
+      for (const st of stretches) out.push(bar(st.start, st.end, st.ids));
+    }
+    for (const ini of inis) {
+      if (ini.maybe) continue;
+      for (const it of ini.items.filter((x) => visible(x) && isMs(x))) {
+        const m = msFor(it, rowH, true, false);
+        if (m.kind === 'ms') out.push({ ...m, size: sz(10), neutral: true });
+      }
+    }
     return out;
   };
 
@@ -218,57 +500,113 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     const t = initiativeStatus(doc, ini, issues, today).tone;
     return t === 'risk' || t === 'watch';
   };
-  const visions = view.onlyVision ? doc.visions.filter((v) => v.id === view.onlyVision) : doc.visions;
+  // Undecided ideas always come last, wherever they are in the file.
+  const ordered = [...doc.visions.filter((v) => !isUndecidedVision(v)), ...doc.visions.filter(isUndecidedVision)];
+  const visions = view.onlyVision ? ordered.filter((v) => v.id === view.onlyVision) : ordered;
   for (const v0 of visions) {
-    const kept = v0.initiatives.filter((ini) => !finished(ini) && (!view.attention || needsAttention(ini)));
+    const kept = v0.initiatives.filter((ini) => !finished(ini) && !(view.hideUndecided && ini.maybe) && (!view.attention || needsAttention(ini))
+      && (!view.window || !!ini.maybe || ini.items.some(inWindow)));
     const v = { ...v0, initiatives: kept };
     if (kept.length === 0 && (view.attention || v0.initiatives.length > 0)) continue;
     const undecided = isUndecidedVision(v);
     const items = v.initiatives.flatMap((i) => i.items);
     const canToggle = view.zoom !== 'quarter';
-    const expanded = canToggle && !view.collapsed[v.id];
-    const h = ROW_H.vision;
+    const expanded = canToggle && !isCollapsed(view, v.id);
+    const h = RH.vision;
     let segs: Seg[];
+    let spots: Spot[] | undefined;
     if (view.zoom === 'quarter') {
+      spots = spotsFor(items);
       segs = span(items, h, `${v.title}`, true);
-      if (undecided) for (const ini of v.initiatives) { const b = band(ini, h, 18, 8, false); if (b) segs.push(b); }
+      if (undecided) segs.push(...undecidedBand(v.initiatives, h));
     } else if (undecided && !expanded) {
-      segs = v.initiatives.map((ini) => band(ini, h, 18, 8, false)).filter((s): s is Seg => !!s);
-    } else if (expanded || company) {
-      // Expanded: the vision shows its own overall timeline; the details are on its children's rows.
-      segs = span(items, h, v.title, false);
+      segs = undecidedBand(v.initiatives, h);
+    } else if (expanded) {
+      // Expanded: the children's rows carry the timeline, so the vision row stays empty.
+      segs = [];
     } else {
-      segs = segsFor(items, h, false);
+      // Collapsed: a thin bar per initiative, stacked in the row, each in its phases' colours.
+      segs = stacked(v.initiatives, h);
+      spots = spotsFor(items);
     }
     rows.push({
       key: `v:${v.id}`, kind: 'vision', depth: 0, y, h, title: v.title, canToggle, expanded, undecided, visionId: v.id,
-      status: undecided ? { tone: 'maybe', text: 'Ideas we have not committed to yet' } : statusOf(doc, items, issues, today), segs, line: v.line,
+      status: undecided ? { tone: 'maybe', text: 'Ideas we have not committed to yet' } : statusOf(doc, items, issues, today), segs, spots, itemIds: items.map((it) => it.id), line: v.line,
     });
-    if (!expanded) for (const it of items) itemY.set(it.id, y + h / 2);
+    if (!expanded) for (const it of items) { itemY.set(it.id, y + h / 2); collapsedIn.set(it.id, v.id); }
     y += h;
     if (!expanded) continue;
     for (const ini of v.initiatives) {
       const week = view.zoom === 'week';
-      const ih = ini.maybe ? ROW_H.initiative : week ? ROW_H.task : ROW_H.initiative;
+      const baseH = ini.maybe ? RH.initiative : week ? RH.task : RH.initiative;
+      let ih = baseH;
+      let laneOf = new Map<string, number>();
+      let lanesInfo: Row['lanes'];
       let isegs: Seg[];
       if (ini.maybe) {
-        const b = band(ini, ih, 7, 22, true);
-        isegs = b ? [b] : [{ kind: 'note', x: (X(today) + 12), y: ih / 2 + 4, text: 'No date yet' }];
+        const b = band(ini, ih, sz(7), sz(22), true);
+        isegs = b ? [b] : [{ kind: 'note', x: (X(today) + 12), y: ih / 2 + 4 * k, text: 'No date yet' }];
+      } else if (view.editable && !company && !ini.items.length && !ini.window) {
+        isegs = [{ kind: 'note', x: (X(today) + 12), y: ih / 2 + 4 * k, text: 'Double-click in this row to add a phase' }];
+      } else if (!ini.items.some(visible) && ini.window) {
+        // A timeframe and no phases yet: one plain bar.
+        const b = windowBand(ini, baseH, 'window');
+        isegs = b ? [b] : [];
       } else if (company) {
         // Company view: months summarise each initiative; weeks show its phases.
         isegs = week ? segsFor(ini.items, ih, false) : span(ini.items, ih, ini.title, false, `#${ini.id}`);
-      } else isegs = week ? span(ini.items, ih, ini.title, false) : segsFor(ini.items, ih, false);
+      } else if (week) isegs = []; // Week: its phase rows below carry the timeline.
+      else {
+        const mode = ini.lanes ?? doc.lanes;
+        // Each phase is its own bar (so it can be dragged), unless everything is kept on one line.
+        const flat = segsFor(ini.items, baseH, false, false, mode === 'one' && !ini.items.some((it) => it.lane));
+        // What "auto" would need: more than one lane means phases overlap.
+        const overlaps = stack(flat, baseH).h > baseH;
+        // Lines someone chose by dragging (`lane 2`), counted from 0 here.
+        const pinned = (ids: string[]) => {
+          const ls = ids.map((id) => doc.itemById.get(id)?.lane).filter((n): n is number => !!n);
+          return ls.length ? Math.min(...ls) - 1 : undefined;
+        };
+        if (mode === 'one') {
+          if (ini.items.some((it) => it.lane)) ({ segs: isegs, h: ih, laneOf } = stack(flat, baseH, (ids) => pinned(ids) ?? 0));
+          else isegs = flat;
+        } else if (mode === 'auto') ({ segs: isegs, h: ih, laneOf } = stack(flat, baseH, pinned));
+        else {
+          // A lane for each phase, in the order they start; a launch joins the lane of what it follows.
+          const bars = ini.items.filter((it) => visible(it) && !isMs(it)).sort((a, b) => a.start - b.start);
+          const laneOfItem = new Map(bars.map((it, n) => [it.id, n]));
+          for (const it of ini.items.filter((x) => visible(x) && isMs(x))) {
+            const prev = it.after.map((a) => laneOfItem.get(a)).find((n) => n !== undefined);
+            laneOfItem.set(it.id, prev ?? Math.max(0, bars.length - 1));
+          }
+          ({ segs: isegs, h: ih, laneOf } = stack(flat, baseH, (ids) => pinned(ids) ?? Math.min(...ids.map((id) => laneOfItem.get(id) ?? 0))));
+        }
+        isegs = joinTouching(isegs, (a, b) => !!doc.itemById.get(b)?.after.includes(a));
+        lanesInfo = { mode, own: !!ini.lanes, count: Math.round((ih - baseH) / LANE) + 1, overlaps };
+        // The timeframe from the heading, as a faint track behind the phases.
+        const track = windowBand(ini, ih, 'track');
+        if (track) isegs = [track, ...isegs];
+      }
+      // A blocked initiative says why, in red, just after its last phase (in week view, on its own row).
+      if (ini.blocked && !ini.maybe) {
+        const ends = isegs.map((g) => (g.kind === 'bar' ? g.x + g.w : g.kind === 'ms' ? g.cx + g.size + (g.showLabel ? 7 + g.label.length * 6.2 * k : 0) : g.kind === 'tail' ? g.x + g.w : 0));
+        const open = ini.items.filter((it) => visible(it) && !it.done);
+        const x = isegs.length && !week ? Math.max(...ends) + 12 : open.length ? X(Math.min(...open.map((it) => it.start))) : X(today) + 12;
+        const reason = ini.blocked.reason || 'no reason given';
+        const text = `Blocked: ${reason.length > 70 ? `${reason.slice(0, 69)}…` : reason}`;
+        isegs = [...isegs, { kind: 'note', x, y: Math.min(ih, baseH) / 2 + 4 * k, text, tone: 'risk', tip: `${ini.title} is blocked: ${reason}` }];
+      }
       rows.push({
-        key: `i:${ini.id}`, kind: 'initiative', depth: 1, y, h: ih, title: ini.title, canToggle: false, expanded: false, undecided: !!ini.maybe,
+        key: `i:${ini.id}`, kind: 'initiative', depth: 1, y, h: ih, title: ini.title, canToggle: false, expanded: false, undecided: !!ini.maybe, blocked: ini.blocked?.reason, lanes: lanesInfo,
         visionId: v.id, initiativeId: ini.id, status: initiativeStatus(doc, ini, issues, today), segs: isegs, line: ini.line,
       });
-      if (!week || company) for (const it of ini.items) itemY.set(it.id, y + ih / 2);
+      if (!week || company) for (const it of ini.items) itemY.set(it.id, y + baseH / 2 + (laneOf.get(it.id) ?? 0) * LANE);
       y += ih;
       if (week && !ini.maybe && !company) {
         for (const it of ini.items.filter(visible)) {
-          const th = ROW_H.task;
+          const th = RH.task;
           rows.push({
-            key: `t:${it.id}`, kind: 'task', depth: 2, y, h: th, title: it.label ?? phaseOf(it).name, canToggle: false, expanded: false, undecided: false,
+            key: `t:${it.id}`, kind: 'task', depth: 2, y, h: th, title: ownLabel(doc, it) ?? phaseOf(it).name, canToggle: false, expanded: false, undecided: false,
             visionId: v.id, initiativeId: ini.id, itemId: it.id, phaseColor: colorsOf(it),
             segs: isMs(it) ? [msFor(it, th, false, false)] : segsFor([it], th, false, true), line: it.line,
           });
@@ -277,6 +615,14 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         }
       }
     }
+    if (view.editable && !company && !undecided && !view.onlyVision && view.zoom !== 'quarter') {
+      rows.push({ key: `a:${v.id}`, kind: 'add', addTo: v.id, depth: 1, y, h: sz(34), title: 'Add initiative', canToggle: false, expanded: false, undecided: false, visionId: v.id, segs: [], line: -1 });
+      y += sz(34);
+    }
+  }
+  if (view.editable && !company && !view.onlyVision && view.zoom !== 'quarter') {
+    rows.push({ key: 'a:+', kind: 'add', addTo: null, depth: 0, y, h: sz(40), title: 'Add a goal', canToggle: false, expanded: false, undecided: false, visionId: '', segs: [], line: -1 });
+    y += sz(40);
   }
 
   const width = X(end + 1);
@@ -284,6 +630,10 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const deps: Dep[] = [];
   const summarised = company && view.zoom === 'month';
   const seen = new Set<string>();
+  const curve = (x1: number, y1: number, x2: number, y2: number) => {
+    const dx = Math.max(24, Math.abs(x2 - x1) / 2);
+    return `M${x1} ${y1} C${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+  };
   if (view.zoom !== 'quarter') {
     for (const t of doc.items) {
       for (const sid of t.after) {
@@ -291,40 +641,83 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         if (!s || !visible(s) || !visible(t)) continue;
         // Summarised initiatives only show links between initiatives.
         if (summarised && s.initiativeId === t.initiativeId) continue;
-        const from = summarised ? `#${s.initiativeId}` : s.id;
-        const to = summarised ? `#${t.initiativeId}` : t.id;
-        if (seen.has(`${from}>${to}`)) continue;
-        seen.add(`${from}>${to}`);
+        // A collapsed group shows no links, to or from it: it's a summary, not the place to trace work.
+        if (collapsedIn.has(s.id) || collapsedIn.has(t.id)) continue;
         const y1 = itemY.get(s.id);
         const y2 = itemY.get(t.id);
         if (y1 === undefined || y2 === undefined) continue;
         const x1 = isMs(s) ? X(s.start) + ppd / 2 + 8 : X(s.end + 1);
         const x2 = isMs(t) ? X(t.start) + ppd / 2 - 8 : X(t.start);
-        const dx = Math.max(24, Math.abs(x2 - x1) / 2);
-        deps.push({
-          from, to,
-          d: `M${x1} ${y1} C${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
-          arrow: `M${x2 - 5} ${y2 - 4} L${x2} ${y2} L${x2 - 5} ${y2 + 4}`,
-        });
+        const from = summarised ? `#${s.initiativeId}` : s.id;
+        const to = summarised ? `#${t.initiativeId}` : t.id;
+        if (seen.has(`${from}>${to}`)) continue;
+        seen.add(`${from}>${to}`);
+        // Neighbours on the same line that touch already read as one after the other; a line would only cross the bar.
+        // The link is kept (undrawn) so selecting one still highlights the other.
+        if (!summarised && y1 === y2 && x2 - x1 < 4) { deps.push({ from, to, blocked: held.has(s.id) && held.has(t.id), d: '', touching: true }); continue; }
+        // A launch on another line that starts about where this ends: come in at its top (or bottom) corner,
+        // instead of looping round to its left corner.
+        const cx = X(t.start) + Math.round(ppd / 2);
+        if (isMs(t) && y1 !== y2 && cx - x1 < 32) {
+          const ye = y2 + (y2 > y1 ? -9 : 9);
+          deps.push({ from, to, blocked: held.has(s.id) && held.has(t.id), d: `M${x1} ${y1} C${cx} ${y1}, ${cx} ${y1}, ${cx} ${ye}`, mid: { x: (x1 + cx) / 2 + (cx - x1) / 4, y: (y1 + ye) / 2 } });
+          continue;
+        }
+        deps.push({ from, to, blocked: held.has(s.id) && held.has(t.id), d: curve(x1, y1, x2, y2), mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 } });
       }
     }
   }
 
-  const months = monthsBetween(start, end, ppd, view.zoom, today);
+  const months = unitsBetween(start, end, ppd, view.zoom, today, doc.yearStart);
   const todayX = today >= start && today <= end ? X(today) + Math.round(ppd / 2) : null;
-  return { zoom: view.zoom, rows, width, height, ppd, start, end, months, todayX, deps, itemY, doneLanes };
+  return { zoom: view.zoom, rows, width, height, ppd, start, end, months, todayX, deps, itemY, doneLanes, yearStart: doc.yearStart, yearMarks: yearMarksBetween(start, end, ppd, view.zoom), scale: k, rowH: RH, laneH: LANE };
 }
 
-function monthsBetween(start: Day, end: Day, ppd: number, zoom: Zoom, today: Day): Layout['months'] {
-  const X = (d: Day) => Math.round((d - start) * ppd);
-  const months: Layout['months'] = [];
-  for (let m = addMonths(start, 0); m <= end; m = addMonths(m, 1)) {
-    const next = addMonths(m, 1);
-    const { month0, year } = ymd(m);
-    const label = zoom === 'quarter' ? MONTHS[month0]! : MONTHS_LONG[month0]!;
-    months.push({ x: X(m), w: X(next) - X(m), label: month0 === 0 ? `${label} '${String(year).slice(2)}` : label, current: today >= m && today < next });
+function yearMarksBetween(start: Day, end: Day, ppd: number, zoom: Zoom): Layout['yearMarks'] {
+  if (zoom !== 'week') return [];
+  const out: Layout['yearMarks'] = [];
+  for (let y = ymd(start).year + 1; dayFromYMD(y, 0, 1) <= end; y++) out.push({ x: Math.round((dayFromYMD(y, 0, 1) - start) * ppd), year: y });
+  return out;
+}
+
+/** The columns along the top: weeks in week zoom, months in month zoom, quarters (of the plan's year) in quarter zoom. */
+function unitsBetween(start: Day, end: Day, ppd: number, zoom: Zoom, today: Day, yearStart = 0): Layout['months'] {
+  const X = (d: Day) => Math.round((Math.max(start, d) - start) * ppd);
+  const out: Layout['months'] = [];
+  const push = (from: Day, next: Day, label: string) => {
+    out.push({ x: X(from), w: X(next) - X(from), label, current: today >= from && today < next });
+  };
+  if (zoom === 'week') {
+    // Weeks start on Monday.
+    let w = start - ((ymd(start).weekday + 6) % 7);
+    for (; w <= end; w += 7) {
+      // ISO week number: the week that holds the year's first Thursday is week 1.
+      const thursday = w + 3;
+      const thYear = ymd(thursday).year;
+      const week = Math.floor((thursday - dayFromYMD(thYear, 0, 1)) / 7) + 1;
+      push(w, w + 7, `W${week}`);
+    }
+    return out;
   }
-  return months;
+  if (zoom === 'quarter') {
+    // Back to the start of the quarter that holds `start`.
+    const { month0 } = ymd(start);
+    let q = addMonths(start, -((month0 - yearStart + 12) % 3));
+    for (; q <= end; q = addMonths(q, 3)) {
+      const { month0: m, year } = ymd(q);
+      const n = Math.floor(((m - yearStart + 12) % 12) / 3) + 1;
+      // A financial year is named after the calendar year it ends in.
+      const label = yearStart === 0 ? `Q${n} ${year}` : `Q${n} FY${String(m >= yearStart ? year + 1 : year).slice(2)}`;
+      push(q, addMonths(q, 3), label);
+    }
+    return out;
+  }
+  for (let m = addMonths(start, 0); m <= end; m = addMonths(m, 1)) {
+    const { month0, year } = ymd(m);
+    const label = MONTHS_LONG[month0]!;
+    push(m, addMonths(m, 1), month0 === 0 ? `${label} '${String(year).slice(2)}` : label);
+  }
+  return out;
 }
 
 /**
@@ -337,9 +730,9 @@ export function fillLayout(layout: Layout, width: number, height: number): Layou
   if (width <= layout.width) return out;
   let end = layout.end;
   while (Math.round((end + 1 - layout.start) * layout.ppd) < width) end = addMonths(end + 1, 1) - 1;
-  // The current month keeps its highlight; there's no "today" to work out again.
+  // The current column keeps its highlight; there's no "today" to work out again.
   const current = layout.months.find((m) => m.current);
-  const months = monthsBetween(layout.start, end, layout.ppd, layout.zoom, Number.NaN)
+  const months = unitsBetween(layout.start, end, layout.ppd, layout.zoom, Number.NaN, layout.yearStart)
     .map((m) => (current && m.x === current.x ? { ...m, current: true } : m));
-  return { ...out, end, months, width: Math.round((end + 1 - layout.start) * layout.ppd) };
+  return { ...out, end, months, yearMarks: yearMarksBetween(layout.start, end, layout.ppd, layout.zoom), width: Math.round((end + 1 - layout.start) * layout.ppd) };
 }

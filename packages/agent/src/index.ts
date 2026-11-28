@@ -3,7 +3,7 @@ import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import {
   computeIssues, countable, docToday, editLines, formatIso, formatLong, itemTitle, numbered, parse,
-  setDone, setFixed, shiftItem,
+  openBefore, setDone, setFixed, shiftItem,
 } from '@gantt/core';
 
 export const MODEL = 'claude-opus-5-5';
@@ -31,17 +31,19 @@ export interface AgentOutput {
 const SYSTEM = `You maintain a project plan stored as a plain-text .plan file. People comment on the chart (or ask for a replan) and you change the file for them.
 
 The .plan format, one line per piece of work:
-- \`plan "Title"\`, \`range Aug 2026 .. Mar 2027\`, \`today 2026-11-27\`, \`brand …\`, \`rule buffer 2w before ga\`, \`process "…"\`, \`phase <id> "<Name>" <colour> <solid|dashed|hatched|milestone> <required|optional> [anywhere]\` are header lines.
-- \`# Title\` starts a vision (a long-term goal). \`## Title\` starts an initiative under it. \`## Title maybe Jan .. Mar\` is an undecided initiative with an optional rough window.
+- \`plan "Title"\`, \`range Aug 2026 .. Mar 2027\`, \`today 2026-11-27\`, \`year starts Apr\` (financial year; sets the quarters), \`brand …\`, \`rule buffer 2w before ga\`, \`process "…"\`, \`phase <id> "<Name>" <colour> <solid|dashed|hatched|milestone> <required|optional> [anywhere]\` are header lines.
+- \`# Title\` starts a vision (a long-term goal). \`## Title\` starts an initiative under it. \`## Title maybe Jan .. Mar\` is an undecided initiative with an optional rough window. \`## Title  Jan .. Mar 2027\` gives an initiative a planned timeframe, with or without phases. \`## Title  lanes one|auto|split\` sets how that initiative's phases are laid out (a \`lanes …\` header line sets the plan's default). \`## Title  blocked "reason"\` flags an initiative as blocked; everything that waits on it is held up too. Remove the flag when the person says it is unblocked.
 - Item lines: \`<phase> <dates> [id] ["label"] [by <who>] [after <id> <id>…] [done] [fixed]\`.
+- \`moved <id> <from> to <to> on <day> [shared]\` lines are the log of date changes to share. Don't write or edit them: when you change dates, the app asks the person whether to log them.
   Dates: \`Nov 9\` (single day / milestone), \`Nov 9 .. Dec 7\` (inclusive range), \`Nov 9 +4w\` (duration in d/w/m), \`~\` before the end date = soft end, \`?\` after a date = tentative. Years are inferred from the range; write \`Jan 12 2028\` only when needed.
-  \`after\` lists the ids this item waits on. \`by\` names who an external wait depends on. \`done\` = finished. \`fixed\` = an agreed, committed date.
+  \`after\` lists the ids this item waits on. \`by\` names who an external wait depends on. \`done\` = finished. \`fixed\` = a date agreed by all stakeholders.
 - \`//\` starts a comment.
 
 How to work:
 - Make the smallest change that does what was asked. Keep ids, labels, comments and column alignment as they are.
 - Prefer the tools: shift_item moves an item and everything that waits on it; set_flag marks items done or fixed; edit_lines is for anything else (adding/removing/rewording lines, new initiatives). Line numbers are 1-based and refer to the file as it is now; call check_plan if you are unsure of the current text.
-- Fixed dates are commitments. Never move a fixed item, or remove its \`fixed\` flag, unless the person explicitly asks for that date to change. If a slip would push into a fixed date, leave the fixed date where it is and say clearly that it is now at risk.
+- Something can only be marked done once everything before it (what it waits on, and the earlier phases of its initiative) is done. If the person says it is done, mark the earlier work done too only when they said that work is finished as well; otherwise say what is still open.
+- Fixed dates are agreed by all stakeholders. Never move a fixed item, or remove its \`fixed\` flag, unless the person explicitly asks for that date to change. If a slip would push into a fixed date, leave the fixed date where it is and say clearly that it is now at risk.
 - Flexible dates (no \`fixed\`) are goals and can move.
 - If the request is ambiguous, pick the most reasonable reading, do it, and say what you assumed. Ask nothing back.
 - When you are done, reply in one or two short, plain sentences for the person who commented: what changed (with dates), and anything now at risk. No markdown, no lists, no line numbers or ids.`;
@@ -114,7 +116,7 @@ export async function runAgent(input: AgentInput): Promise<AgentOutput> {
         const doc = docNow();
         const it = doc.itemById.get(id);
         if (!it) return `No item has the id "${id}". Items without an id can be changed with edit_lines.`;
-        if (it.fixed) return `"${itemTitle(doc, it)}" is a fixed date. Only move it if the person explicitly asked; if so, remove "fixed" with set_flag first.`;
+        if (it.fixed) return `"${itemTitle(doc, it)}" is a date agreed by all stakeholders. Only move it if the person explicitly asked; if so, remove "fixed" with set_flag first.`;
         progress(`Moving ${itemTitle(doc, it)}…`);
         const r = shiftItem(doc, id, start_days, end_days);
         working = r.text;
@@ -124,12 +126,17 @@ export async function runAgent(input: AgentInput): Promise<AgentOutput> {
     }),
     betaZodTool({
       name: 'set_flag',
-      description: 'Marks an item done/not done, or fixed (an agreed date)/flexible.',
+      description: 'Marks an item done/not done, or fixed (agreed by all stakeholders)/a goal that may move.',
       inputSchema: z.object({ id: z.string(), flag: z.enum(['done', 'fixed']), value: z.boolean() }),
       run: ({ id, flag, value }) => {
         const doc = docNow();
         if (!doc.itemById.get(id)) return `No item has the id "${id}".`;
         progress(`Updating ${nameOf(id)}…`);
+        if (flag === 'done' && value) {
+          // Nothing is done while work before it is still open.
+          const before = openBefore(doc, id);
+          if (before.length) return `Not marked done: ${before.map((b) => itemTitle(doc, b)).join(', ')} ${before.length === 1 ? 'comes' : 'come'} before it and ${before.length === 1 ? 'is' : 'are'} not done. Mark ${before.length === 1 ? 'it' : 'them'} done first, but only if the person said so.`;
+        }
         working = flag === 'done' ? setDone(doc, id, value) : setFixed(doc, id, value);
         return `OK. ${describeIssues(working)}`;
       },

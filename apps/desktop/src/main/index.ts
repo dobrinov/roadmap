@@ -108,6 +108,7 @@ let agentAbort: AbortController | null = null;
 function registerIpc() {
   ipcMain.handle('file:open', () => showOpenDialog());
   ipcMain.handle('file:read', (_e, path: string) => { const f = readPlan(path); lastWritten.set(f.path, f.text); return f; });
+  ipcMain.handle('file:peek', (_e, path: string) => readFileSync(path, 'utf8'));
   ipcMain.handle('file:readLinked', (_e, from: string, ref: string) => readLinked(from, ref));
   ipcMain.handle('file:pickPlans', async (_e, spacePath: string) =>
     (await pickPlanFiles(dirname(spacePath))).map((p) => ({ path: relPath(spacePath, p), name: basename(p), title: planTitle(p) })));
@@ -183,7 +184,7 @@ function registerIpc() {
 
   ipcMain.handle('agent:run', async (e, req: { path: string; text: string; instruction: string; focus?: object; mode: 'edit' | 'options' }) => {
     const apiKey = getApiKey();
-    if (!apiKey) return { ok: false, summary: '', error: 'Connect Claude first: open Settings (the gear icon) → App, and paste your Claude API key.' };
+    if (!apiKey) return { ok: false, summary: '', error: 'Connect Claude first: open Customise (the sliders icon) → Claude, and paste your Claude API key.' };
     agentAbort?.abort();
     agentAbort = new AbortController();
     const res = await runAgent({
@@ -233,7 +234,7 @@ function registerIpc() {
 
 function publicSettings() {
   const s = getSettings();
-  return { theme: s.theme, brand: s.brand, logo: s.logo ?? null, hasApiKey: !!getApiKey() };
+  return { theme: s.theme, brand: s.brand, logo: s.logo ?? null, claudeApply: s.claudeApply ?? 'preview', hasApiKey: !!getApiKey() };
 }
 
 // ── Window & menu ──────────────────────────────────────────────────────────
@@ -279,7 +280,7 @@ function buildMenu() {
         { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: async () => { const f = await showOpenDialog(); if (f) send({ kind: 'open', file: f }); } },
         {
           label: 'Open Example Plan', click: async () => {
-            const r = await dialog.showSaveDialog(win!, { defaultPath: join(app.getPath('documents'), 'payments-example.plan'), message: 'Save the example plan where you like' });
+            const r = await dialog.showSaveDialog(win!, { defaultPath: join(app.getPath('documents'), 'harbor-example.plan'), message: 'Save the example plan where you like' });
             if (r.canceled || !r.filePath) return;
             writeAtomic(r.filePath, SAMPLE_PLAN);
             sendOpen(r.filePath);
@@ -307,7 +308,16 @@ function buildMenu() {
         isMac ? { role: 'close' } : { role: 'quit' },
       ],
     },
-    { role: 'editMenu' },
+    {
+      // Undo and redo go to the app: it undoes the last change to the plan, or the text in a field being typed in.
+      label: 'Edit',
+      submenu: [
+        { label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: () => send({ kind: 'undo' }) },
+        { label: 'Redo', accelerator: isMac ? 'Shift+Cmd+Z' : 'Ctrl+Y', click: () => send({ kind: 'redo' }) },
+        { type: 'separator' },
+        { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
+      ],
+    },
     { role: 'viewMenu' },
     { role: 'windowMenu' },
     {

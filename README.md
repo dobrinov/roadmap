@@ -4,9 +4,10 @@ Timelines that live in plain-text files. Comment on the chart, and Claude update
 
 - **Visions → initiatives → phases.** Each initiative's spike, build, external waits, beta and GA sit on one line.
 - **Your process.** Pick Spike → Build → Beta → GA, Discovery → Spike → Ship, and so on, or define your own, with required and optional phases.
-- **Agreed vs flexible dates.** Mark committed dates `fixed`; everything else is a goal that can move.
-- **Plan health.** Late blockers, dependency clashes and broken rules are flagged. "Find options" asks Claude for two or three ways to fix one.
-- **Comments → edits.** Click a bar and write "Apple needs two more weeks"; Claude moves it and everything waiting on it.
+- **Agreed dates vs goals.** Mark dates agreed by all stakeholders `fixed` (a solid diamond); everything else is a goal that can move (a dashed one).
+- **Start from a sentence.** Describe what you're planning and Claude drafts the plan, with recommended settings already picked. Every one can be changed later in **Customise**.
+- **Touch it or say it.** Drag a bar sideways to change its dates (only its own; anything that now clashes is flagged), up or down to put it on another line or into another initiative, or drag its end to make it longer, right-click anywhere in an initiative's row (or double-click an empty part of it) and pick what to add there (a timeline such as Build or Beta, or a milestone; anything that overlaps runs in parallel on its own lane), drag names to reorder goals and initiatives, double-click a name or a bar to rename it, click a bar for its details and quick actions, and edit anything in the side panel. Light and dark follow your system, or choose one for the whole app in Customise › App. Or tell Claude "Apple needs two more weeks" in the bar at the bottom: it shows what would move, and nothing changes until you apply it.
+- **Plan health.** Late blockers, dependency clashes and broken rules are flagged. "Find options" asks Claude for two or three ways to fix one, each shown on the chart before you apply it.
 - **History.** Every change is a revision, with who made it and why. Revert to any point, or mark baselines.
 - **Done work out of the way.** Finished initiatives drop off the chart (**✓ N done** or D brings them back); done phases in active ones are greyed out.
 - **Zoom levels.** W shows every phase on its own row, M shows initiatives with their phases on one line, Q shows visions and launches.
@@ -16,13 +17,13 @@ Timelines that live in plain-text files. Comment on the chart, and Claude update
 - **Company view.** A `.planspace` file rolls several team plans into one high-level roadmap. Links between teams (`after platform:au-region`) are drawn and checked, and any initiative opens its team's plan.
 - **Updates.** New versions download in the background, a banner offers "Restart to update", and "What's new" shows the changelog.
 
-The file format is documented in [docs/format.md](docs/format.md). See [examples/payments-h2.plan](examples/payments-h2.plan) and the company example, [examples/company.planspace](examples/company.planspace).
+The file format is documented in [docs/format.md](docs/format.md). The examples are an online grocer, Harbor: see [examples/shop.plan](examples/shop.plan) and the company view of all four teams, [examples/company.planspace](examples/company.planspace).
 
 ## For people using it
 
 1. Download the installer for your computer (`.dmg` for Mac, `.exe` for Windows) and open it.
 2. Open Roadmap and choose **New plan**, or double-click any `.plan` file. To see several teams together, choose **Company view…** and pick their plans.
-3. To let Claude edit plans from comments, open **Settings** (the gear icon) → **App** and paste a Claude API key. It's stored in your system keychain.
+3. To let Claude draft and edit plans, open **Customise** (the sliders icon) → **Claude** and paste a Claude API key. It's stored in your system keychain.
 
 Plans are ordinary files. Put them in a shared drive or a git repository and everyone sees the same thing. If someone edits a file elsewhere (a text editor, a git pull, Claude Code), the app updates straight away and records the change in history.
 
@@ -72,5 +73,4 @@ apps/viewer       A standalone read-only viewer, bundled into HTML exports and t
 
 - [ ] Hosted web version: accounts, shared workspaces, comments stored per plan, live collaboration.
 - [ ] `gantt` CLI: `gantt check` and `gantt export --format svg|png|html` for CI and scripts.
-- [ ] Drag to move bars, with Claude explaining the knock-on effects.
 - [ ] Code signing and notarisation, and pointing `build.publish` in `apps/desktop/package.json` at the real GitHub repository. Automatic updates on macOS only work for a signed app.

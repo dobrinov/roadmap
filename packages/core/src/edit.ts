@@ -1,7 +1,7 @@
 import { type Day, MONTHS, inferYear, ymd } from './dates';
-import { tokenize } from './parse';
-import { dependentsOf } from './checks';
-import type { Doc, Item } from './types';
+import { headingFlags, parse as parseDoc, tokenize } from './parse';
+import { dependentsOf, isEvent } from './checks';
+import type { Doc, Item, LaneMode } from './types';
 
 /** Formats a day the way a person would write it in this file ("Nov 18", or "Nov 18 2027" when ambiguous). */
 export function formatDateFor(doc: Doc, day: Day): string {
@@ -71,7 +71,7 @@ export function shiftItem(doc: Doc, id: string, startDelta: number, endDelta: nu
   const root = doc.itemById.get(id);
   if (!root) throw new Error(`No item with id "${id}"`);
   const moves = new Map<string, Move>();
-  const milestone = (it: Item) => doc.phaseById.get(it.phase)?.style === 'milestone';
+  const milestone = (it: Item) => isEvent(doc, it);
   const rootEnd = milestone(root) ? root.start + startDelta : root.end + endDelta;
   moves.set(root.id, { id: root.id, from: { start: root.start, end: root.end }, to: { start: root.start + startDelta, end: rootEnd } });
   const blocked = new Set<string>();
@@ -98,6 +98,68 @@ export function shiftItem(doc: Doc, id: string, startDelta: number, endDelta: nu
 
 export function setDone(doc: Doc, id: string, done: boolean): string {
   return setFlag(doc, id, 'done', done);
+}
+
+/**
+ * Open work that comes before an item, in the order it happens: everything it waits on (its `after`
+ * links, all the way back) and the earlier phases of its own initiative, with what those wait on.
+ * Something can only be marked done once all of this is done.
+ */
+export function openBefore(doc: Doc, id: string): Item[] {
+  const it = doc.itemById.get(id);
+  if (!it) return [];
+  const seen = new Set<string>([id]);
+  const out: Item[] = [];
+  const visit = (x: Item) => {
+    const ini = doc.initiatives.find((i) => i.id === x.initiativeId);
+    const earlier = (ini?.items ?? []).filter((o) => o.id !== x.id && o.end < x.start);
+    const waits = x.after.map((a) => doc.itemById.get(a)).filter((o): o is Item => !!o);
+    for (const o of [...waits, ...earlier]) {
+      if (seen.has(o.id)) continue;
+      seen.add(o.id);
+      if (!o.done) out.push(o);
+      visit(o);
+    }
+  };
+  visit(it);
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/** Marks an item done together with all the open work before it (see `openBefore`). */
+export function setDoneWithBefore(doc: Doc, id: string): string {
+  let text = doc.text;
+  for (const o of [...openBefore(doc, id), doc.itemById.get(id)!]) {
+    const d = parseDoc(text);
+    if (d.itemById.get(o.id) && !d.itemById.get(o.id)!.done) text = setDone(d, o.id, true);
+  }
+  return text;
+}
+
+/** Flags an initiative as blocked (with a reason), or clears the flag when `reason` is null. */
+export function setBlocked(doc: Doc, initiativeId: string, reason: string | null): string {
+  const ini = doc.initiatives.find((i) => i.id === initiativeId);
+  if (!ini) throw new Error(`No initiative with id "${initiativeId}"`);
+  return rewriteHeading(doc, ini.line, { blocked: reason === null ? undefined : { reason: reason.replace(/"/g, "'").trim() } });
+}
+
+/** Sets how an initiative's phases are laid out; null goes back to the plan's default. */
+export function setLanes(doc: Doc, initiativeId: string, lanes: LaneMode | null): string {
+  const ini = doc.initiatives.find((i) => i.id === initiativeId);
+  if (!ini) throw new Error(`No initiative with id "${initiativeId}"`);
+  return rewriteHeading(doc, ini.line, { lanes: lanes ?? undefined });
+}
+
+/**
+ * Rewrites an initiative heading with its flags in one order: title, maybe or timeframe, lanes, blocked.
+ * `base` replaces the title part (title plus its maybe window or timeframe).
+ */
+export function rewriteHeading(doc: Doc, ln: number, patch: { blocked?: { reason: string }; lanes?: LaneMode; base?: string }): string {
+  const line = doc.lines[ln]!;
+  const m = /^(\s*##\s+)(.*?)(\s*\/\/.*)?$/.exec(line)!;
+  const cur = headingFlags(m[2]!);
+  const next = { ...cur, ...patch };
+  const out = `${m[1]}${next.base}${next.lanes ? `  lanes ${next.lanes}` : ''}${next.blocked ? `  blocked "${next.blocked.reason}"` : ''}${m[3] ?? ''}`;
+  return replaceLines(doc.text, new Map([[ln, out]]));
 }
 
 export function setFixed(doc: Doc, id: string, fixed: boolean): string {
@@ -157,7 +219,7 @@ export function upsertDirective(text: string, key: [string, string?], value: str
   let at = 0;
   lines.forEach((l, i) => {
     const h = tokenize(l)[0]?.text;
-    if (h && ['plan', 'gantt', 'range', 'today', 'brand'].includes(h) && !l.trim().startsWith('#')) at = i + 1;
+    if (h && ['plan', 'gantt', 'range', 'today', 'year', 'lanes', 'brand'].includes(h) && !l.trim().startsWith('#')) at = i + 1;
   });
   lines.splice(at, 0, line);
   return lines.join('\n');

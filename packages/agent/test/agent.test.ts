@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_PLAN, parse } from '@gantt/core';
+import { parse } from '@gantt/core';
+import { SAMPLE_PLAN } from '../../core/test/fixtures';
 import { runAgent } from '../src';
 
 /** A fake Messages API that replays scripted assistant turns and records requests. */
@@ -50,7 +51,7 @@ describe('runAgent', () => {
     ]);
     const res = await runAgent({ apiKey: 'test', text: SAMPLE_PLAN, instruction: 'push GA', mode: 'edit', fetch: api.fetch });
     expect(res.text).toBeUndefined();
-    expect(JSON.stringify(api.requests[1].messages.at(-1).content[0].content)).toContain('fixed date');
+    expect(JSON.stringify(api.requests[1].messages.at(-1).content[0].content)).toContain('agreed by all stakeholders');
   });
 
   it('collects replan options', async () => {

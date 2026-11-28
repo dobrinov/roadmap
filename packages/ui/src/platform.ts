@@ -67,6 +67,8 @@ export interface Settings {
   brand: Brand;
   /** Logo shown when a plan doesn't set one (data URL). */
   logo?: string | null;
+  /** What happens to a change Claude suggests: shown on the chart to apply or discard (default), or applied straight away. */
+  claudeApply?: 'preview' | 'auto';
 }
 
 export interface AppInfo {
@@ -93,6 +95,8 @@ export interface Platform {
   kind: 'desktop' | 'web';
   openFile(): Promise<PlanFile | null>;
   readFile(path: string): Promise<PlanFile>;
+  /** Reads a file for a preview (the welcome screen's cards) without opening it: recent files and history stay as they are. */
+  peekFile(path: string): Promise<string>;
   /** Asks where to save a new plan and writes it. */
   createFile(suggestedName: string, text: string): Promise<PlanFile | null>;
   saveFile(path: string, text: string, meta: SaveMeta): Promise<void>;
@@ -102,7 +106,7 @@ export interface Platform {
   /** Called when the open file changes on disk (another editor, git pull, Claude Code…). */
   onExternalChange(cb: (file: PlanFile) => void): () => void;
   /** Called when the OS or menu asks to open a file / start a new one. */
-  onCommand(cb: (cmd: { kind: 'open'; file: PlanFile } | { kind: 'new' } | { kind: 'new-space' } | { kind: 'present' } | { kind: 'export' } | { kind: 'whats-new' }) => void): () => void;
+  onCommand(cb: (cmd: { kind: 'open'; file: PlanFile } | { kind: 'new' } | { kind: 'new-space' } | { kind: 'present' } | { kind: 'export' } | { kind: 'whats-new' } | { kind: 'undo' } | { kind: 'redo' }) => void): () => void;
   /** Watches these files for outside changes (a company view watches every team plan). */
   watch(paths: string | string[] | null): void;
 

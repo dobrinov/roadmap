@@ -21,7 +21,7 @@ export function CompanyPanel({ company, issues, teams, onSelect, onOpenTeam, onA
     <aside className="drawer" aria-label="Teams">
       <div className="drawer-head">
         <h2>{total ? `${total} thing${total === 1 ? '' : 's'} need${total === 1 ? 's' : ''} attention` : 'Every team is on track'}</h2>
-        <button className="icon-btn small" aria-label="Close" onClick={onClose}><Icon name="close" size={12} /></button>
+        <button className="icon-btn close-btn" aria-label="Close" onClick={onClose}><Icon name="close" size={16} strokeWidth={1.75} /></button>
       </div>
 
       <div className="issue-list">

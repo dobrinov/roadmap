@@ -1,4 +1,4 @@
-import type { Brand } from '@gantt/core';
+import { type Brand, phaseColors } from '@gantt/core';
 
 export interface Theme {
   dark: boolean;
@@ -48,9 +48,12 @@ function readableOn(hex: string): string {
   return lum > 0.6 ? '#18181B' : '#FFFFFF';
 }
 
-/** Combines the app theme (light/dark) with a plan's branding. */
+/**
+ * Combines the app's light or dark setting with a plan's branding (accent, font).
+ * Light or dark is the app's choice alone: a plan's old `brand theme` line is ignored.
+ */
 export function themeFor(brand: Brand | undefined, mode: 'light' | 'dark' | 'system' = 'system', prefersDark = false): Theme {
-  const wantDark = brand?.theme ? brand.theme === 'dark' : mode === 'system' ? prefersDark : mode === 'dark';
+  const wantDark = mode === 'system' ? prefersDark : mode === 'dark';
   const base = wantDark ? darkTheme : lightTheme;
   const t: Theme = { ...base };
   if (brand?.accent && /^#[0-9a-f]{6}$/i.test(brand.accent)) {
@@ -75,4 +78,35 @@ export function applyTheme(t: Theme, el: HTMLElement = document.documentElement)
 
 export function toneColor(t: Theme, tone: 'risk' | 'watch' | 'ok' | 'done' | 'maybe'): string {
   return tone === 'risk' ? t.risk : tone === 'watch' ? t.watch : tone === 'ok' ? t.ok : t.faint;
+}
+
+export type PhaseColors = { fill: string; border: string; text: string; soft: string };
+
+const hex = (c: string) => /^#[0-9a-f]{6}$/i.test(c) ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : null;
+function mix(a: string, b: string, k: number): string {
+  const x = hex(a), y = hex(b);
+  if (!x || !y) return a;
+  return `#${x.map((v, i) => Math.round(v + (y[i]! - v) * k).toString(16).padStart(2, '0')).join('')}`;
+}
+
+const darkCache = new Map<string, PhaseColors>();
+/**
+ * Phase colours are written for a light page: a pale fill, a strong border and dark text.
+ * On a dark page the same hue becomes a deep tinted fill with light text, so bars glow less and stay readable.
+ */
+export function themedColors(c: PhaseColors, t: Theme): PhaseColors {
+  if (!t.dark) return c;
+  const key = `${c.fill}|${c.border}|${c.text}|${c.soft}|${t.bg}`;
+  let out = darkCache.get(key);
+  if (!out) {
+    out = { fill: mix(t.bg, c.border, 0.34), border: mix(c.border, '#ffffff', 0.12), text: mix(c.fill, '#ffffff', 0.35), soft: mix(t.bg, c.border, 0.16) };
+    darkCache.set(key, out);
+  }
+  return out;
+}
+
+/** A phase's colours for the app as it is shown right now (light or dark), for swatches outside the chart. */
+export function uiPhaseColors(color: string): PhaseColors {
+  const c = phaseColors(color);
+  return typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark' ? themedColors(c, darkTheme) : c;
 }

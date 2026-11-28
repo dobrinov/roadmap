@@ -79,3 +79,26 @@ export function exportHtml(opts: { text: string; title: string; viewer: string; 
 export function embedSnippet(fileName: string): string {
   return `<script src="plan-embed.js"></script>\n<plan-chart src="${fileName}" style="height:600px"></plan-chart>`;
 }
+
+/** Recorded date changes as a picture to paste into a message or slide: a title and one row per change. */
+export function dateChangesSvg(opts: { title: string; subtitle?: string; rows: Array<{ title: string; from: string; to: string; shift: string; days: number }>; theme: { bg: string; text: string; muted: string; faint: string; line: string; risk: string; ok: string; font: string } }): string {
+  const { rows, theme: t } = opts;
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+  const W = 760, PAD = 28, ROW = 38, TOP = opts.subtitle ? 84 : 64;
+  const H = TOP + rows.length * ROW + PAD;
+  const body = rows.map((r, i) => {
+    const y = TOP + i * ROW;
+    const tone = r.days > 0 ? t.risk : r.days < 0 ? t.ok : t.muted;
+    return `<line x1="${PAD}" x2="${W - PAD}" y1="${y}" y2="${y}" stroke="${t.line}"/>`
+      + `<text x="${PAD}" y="${y + 24}" font-size="14" font-weight="600" fill="${t.text}">${esc(r.title.length > 42 ? `${r.title.slice(0, 41)}…` : r.title)}</text>`
+      + `<text x="${W - PAD - 330}" y="${y + 24}" font-size="13" fill="${t.faint}" text-decoration="line-through">${esc(r.from)}</text>`
+      + `<text x="${W - PAD - 220}" y="${y + 24}" font-size="13" fill="${t.muted}">→</text>`
+      + `<text x="${W - PAD - 200}" y="${y + 24}" font-size="13" font-weight="600" fill="${t.text}">${esc(r.to)}</text>`
+      + `<text x="${W - PAD}" y="${y + 24}" font-size="12" font-weight="600" fill="${tone}" text-anchor="end">${esc(r.shift)}</text>`;
+  }).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="${esc(t.font)}">`
+    + `<rect width="${W}" height="${H}" fill="${t.bg}"/>`
+    + `<text x="${PAD}" y="${PAD + 12}" font-size="18" font-weight="600" fill="${t.text}">${esc(opts.title)}</text>`
+    + (opts.subtitle ? `<text x="${PAD}" y="${PAD + 34}" font-size="12" fill="${t.muted}">${esc(opts.subtitle)}</text>` : '')
+    + body + '</svg>';
+}

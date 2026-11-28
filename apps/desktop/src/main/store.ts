@@ -19,6 +19,7 @@ export interface StoredSettings {
   theme: 'system' | 'light' | 'dark';
   brand: { name?: string; accent?: string; font?: string };
   logo?: string | null;
+  claudeApply?: 'preview' | 'auto';
   recent: string[];
   lastOpen?: string;
   /** The app version whose "What's new" the person has seen. */

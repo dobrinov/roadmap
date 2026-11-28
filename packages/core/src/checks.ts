@@ -7,7 +7,7 @@ export type Severity = 'error' | 'warning' | 'info' | 'note';
 export interface Issue {
   id: string;
   severity: Severity;
-  kind: 'diagnostic' | 'overdue' | 'stale' | 'dependency' | 'buffer' | 'missing-phase';
+  kind: 'diagnostic' | 'overdue' | 'stale' | 'dependency' | 'buffer' | 'missing-phase' | 'blocked' | 'window';
   title: string;
   detail: string;
   itemId?: string;
@@ -15,8 +15,20 @@ export interface Issue {
   line?: number;
 }
 
+/**
+ * A phase's own name, if it says something: a name that only repeats its initiative's ("Company cards" inside
+ * Company cards) counts as none, so the phase shows its type (Build, Beta, …) instead.
+ */
+export function ownLabel(doc: Doc, it: Item): string | undefined {
+  if (!it.label) return undefined;
+  const ini = doc.initiatives.find((i) => i.id === it.initiativeId);
+  const norm = (x: string) => x.toLowerCase().replace(/\s+/g, ' ').trim();
+  return ini && norm(ini.title) === norm(it.label) ? undefined : it.label;
+}
+
 export function itemTitle(doc: Doc, it: Item): string {
-  if (it.label) return it.label;
+  const own = ownLabel(doc, it);
+  if (own) return own;
   const ini = doc.initiatives.find((i) => i.id === it.initiativeId);
   const phase = doc.phaseById.get(it.phase)?.name ?? it.phase;
   return ini ? `${ini.title} ${phase}` : phase;
@@ -27,12 +39,75 @@ export function dependentsOf(doc: Doc, id: string): Item[] {
   return doc.items.filter((it) => it.after.includes(id));
 }
 
-function isMilestone(doc: Doc, it: Item) {
-  return doc.phaseById.get(it.phase)?.style === 'milestone';
+/**
+ * An event: something that happens on one day, drawn as a diamond. Either a phase whose
+ * style is `milestone` (a launch, a review, a decision), or any item written with one date.
+ */
+export function isEvent(doc: Doc, it: Item): boolean {
+  return doc.phaseById.get(it.phase)?.style === 'milestone' || it.form === 'single';
+}
+const isMilestone = isEvent;
+
+export interface BlockedBy {
+  /** The blocked initiative this waits on. */
+  initiative: Initiative;
+  /** True for the blocked initiative's own items; false for work further down the chain. */
+  direct: boolean;
+}
+
+const blockedCache = new WeakMap<Doc, Map<string, BlockedBy>>();
+/** Open items held up by a blocked initiative: its own, and everything that waits on them, all the way down. */
+export function blockedItems(doc: Doc): Map<string, BlockedBy> {
+  const cached = blockedCache.get(doc);
+  if (cached) return cached;
+  const out = new Map<string, BlockedBy>();
+  const waiters = new Map<string, Item[]>();
+  for (const it of doc.items) for (const a of it.after) waiters.set(a, [...(waiters.get(a) ?? []), it]);
+  for (const ini of doc.initiatives) {
+    if (!ini.blocked) continue;
+    const queue = ini.items.filter((it) => !it.done);
+    for (const it of queue) out.set(it.id, { initiative: ini, direct: true });
+    while (queue.length) {
+      const cur = queue.pop()!;
+      for (const w of waiters.get(cur.id) ?? []) {
+        if (w.done || out.has(w.id)) continue;
+        out.set(w.id, { initiative: ini, direct: false });
+        queue.push(w);
+      }
+    }
+  }
+  blockedCache.set(doc, out);
+  return out;
 }
 
 export function computeIssues(doc: Doc, today: Day = docToday(doc)): Issue[] {
   const issues: Issue[] = [];
+  const held = blockedItems(doc);
+  // Phases that run outside the timeframe written on their initiative's heading.
+  for (const ini of doc.initiatives) {
+    if (!ini.window) continue;
+    const out = ini.items.filter((it) => !it.done && (it.start < ini.window!.start || it.end > ini.window!.end));
+    if (!out.length) continue;
+    const last = out.reduce((a, b) => (b.end > a.end ? b : a));
+    issues.push({
+      id: `window-${ini.id}`, severity: 'warning', kind: 'window', itemId: last.id, initiativeId: ini.id, line: ini.line,
+      title: `${ini.title} runs outside its timeframe`,
+      detail: `Planned for ${formatShort(ini.window.start)} – ${formatShort(ini.window.end)}; ${out.map((it) => `${itemTitle(doc, it)} (${isEvent(doc, it) ? formatShort(it.start) : `${formatShort(it.start)} – ${formatShort(it.end)}`})`).join(', ')} ${out.length === 1 ? 'falls' : 'fall'} outside it.`,
+    });
+  }
+
+  for (const ini of doc.initiatives) {
+    if (!ini.blocked) continue;
+    const downstream = [...held.entries()].filter(([, b]) => b.initiative === ini && !b.direct).map(([id]) => doc.itemById.get(id)!);
+    const first = ini.items.find((it) => !it.done) ?? ini.items[0];
+    issues.push({
+      id: `blocked-${ini.id}`, severity: 'error', kind: 'blocked', itemId: first?.id, initiativeId: ini.id, line: ini.line,
+      title: `${ini.title} is blocked${ini.blocked.reason ? `: ${ini.blocked.reason}` : ''}`,
+      detail: downstream.length
+        ? `Held up with it: ${downstream.map((d) => itemTitle(doc, d)).join(', ')}.`
+        : 'Nothing else waits on it.',
+    });
+  }
   for (const d of doc.diagnostics) {
     issues.push({
       id: `diag-${d.line}-${issues.length}`, severity: d.severity === 'error' ? 'error' : 'warning', kind: 'diagnostic',
@@ -52,7 +127,8 @@ export function computeIssues(doc: Doc, today: Day = docToday(doc)): Issue[] {
     const blocking = deps.filter((d) => d.start >= today);
     if (blocking.length > 0 || phase?.anywhere) {
       issues.push({
-        id: `overdue-${it.id}`, severity: 'error', kind: 'overdue', itemId: it.id, initiativeId: it.initiativeId, line: it.line,
+        // Late is a warning (amber); red is kept for blocked work and broken commitments.
+        id: `overdue-${it.id}`, severity: 'warning', kind: 'overdue', itemId: it.id, initiativeId: it.initiativeId, line: it.line,
         title: `${title} is ${days} day${days === 1 ? '' : 's'} late`,
         detail: deps.length
           ? `Due ${formatShort(it.end)} and still open. ${deps.map((d) => itemTitle(doc, d)).join(', ')} depend${deps.length === 1 ? 's' : ''} on it.`
@@ -77,7 +153,7 @@ export function computeIssues(doc: Doc, today: Day = docToday(doc)): Issue[] {
         issues.push({
           id: `dep-${s.id}-${t.id}`, severity: 'error', kind: 'dependency', itemId: t.id, initiativeId: t.initiativeId, line: t.line,
           title: t.fixed
-            ? `Committed date at risk: ${itemTitle(doc, t)}`
+            ? `Agreed date at risk: ${itemTitle(doc, t)}`
             : `${itemTitle(doc, t)} starts before ${itemTitle(doc, s)} finishes`,
           detail: `Starts ${formatShort(t.start)}, but ${itemTitle(doc, s)} ends ${formatShort(s.end)}.`,
         });
@@ -139,6 +215,11 @@ export interface Status {
 /** A one-line status for a set of items (an initiative or a vision). */
 export function statusOf(doc: Doc, items: Item[], issues: Issue[], today: Day = docToday(doc)): Status {
   const ids = new Set(items.map((i) => i.id));
+  const held = blockedItems(doc);
+  const own = items.map((i) => held.get(i.id)).find((b) => b?.direct);
+  if (own) return { tone: 'risk', text: `Blocked${own.initiative.blocked!.reason ? `: ${own.initiative.blocked!.reason}` : ''}` };
+  const upstream = items.map((i) => held.get(i.id)).find(Boolean);
+  if (upstream) return { tone: 'risk', text: `Waiting on ${upstream.initiative.title}, which is blocked` };
   const mine = issues.filter((x) => x.itemId && ids.has(x.itemId));
   if (mine.some((x) => x.severity === 'error')) return { tone: 'risk', text: mine.find((x) => x.severity === 'error')!.title };
   if (mine.some((x) => x.severity === 'warning')) return { tone: 'watch', text: mine.find((x) => x.severity === 'warning')!.title };
@@ -154,6 +235,7 @@ export function statusOf(doc: Doc, items: Item[], issues: Issue[], today: Day = 
 
 export function initiativeStatus(doc: Doc, ini: Initiative, issues: Issue[], today?: Day): Status {
   if (ini.maybe) return { tone: 'maybe', text: ini.maybe.text ? `Undecided · maybe ${ini.maybe.text}` : 'Undecided' };
+  if (ini.window && ini.items.length === 0) return { tone: 'ok', text: `Planned for ${formatShort(ini.window.start)} – ${formatShort(ini.window.end)}, no phases yet` };
   return statusOf(doc, ini.items, issues, today);
 }
 

@@ -52,7 +52,7 @@ export function WhatsNew({ releases, version, onClose }: { releases: Release[]; 
       <div className="modal whats-new" role="dialog" aria-label="What's new">
         <div className="modal-head">
           <h2>What's new in Roadmap {version}</h2>
-          <button className="icon-btn small" aria-label="Close" onClick={onClose}><Icon name="close" size={12} /></button>
+          <button className="icon-btn close-btn" aria-label="Close" onClick={onClose}><Icon name="close" size={16} strokeWidth={1.75} /></button>
         </div>
         <div className="whats-new-body">
           {releases.length === 0 && <p className="muted">Nothing new to show.</p>}

@@ -1,21 +1,26 @@
 plan "Platform roadmap"
-range Aug 2026 .. Jun 2027
+range Aug 2026 .. Jul 2027
 today 2026-11-27
-brand name "Platform"
+year starts Feb
+brand name "Harbor"
 
 process "Build → Wait → Live"
-phase discovery "Discovery"      teal    dashed optional
-phase build     "Build"          blue    solid required
-phase wait      "External wait"  red     hatched optional anywhere
-phase live      "Live"           green   milestone required
+phase build  "Build"          blue    solid    required
+phase wait   "External wait"  indigo  hatched  optional anywhere
+phase live   "Live"           green   milestone required
 
-# Run where our customers are
-## AU data residency
-build  Aug 1 .. Oct 15     residency-build  done
-wait   Oct 16 .. Nov 20    entity-account   "AU entity account"  by AWS
-live   Dec 12              au-region        "AU region live"     after entity-account
+# Foundations
+## Shared identity
+build    Sep 14 .. Dec 4      identity-build
+wait     Nov 16 .. Dec 11     security-review  "Security review"  by InfoSec
+live     Dec 15               shared-identity  "Shared identity live"  after identity-build security-review
 
-# Faster, cheaper infrastructure
-## Event bus migration
-build  Oct 1 .. ~Apr 30    events-migrate   "Migrate services"
-live   May 4?              old-bus-off      "Old bus off"        after events-migrate
+## Event streaming
+build    Oct 5 .. Jan 29      streams-build
+live     Feb 8                streams-live     "Event streams live"  after streams-build
+
+# Spend less on infrastructure
+## Leave the old data centre
+build    Aug 3 .. Oct 30      dc-move-1        "Move stores and orders"  done
+build    Nov 2 .. Mar 26      dc-move-2        "Move everything else"    after dc-move-1
+live     Apr 6                dc-closed        "Old data centre closed"  after dc-move-2  fixed

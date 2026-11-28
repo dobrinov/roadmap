@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { computeIssues, countable, parse } from '@gantt/core';
 import { Chart } from './Chart';
-import { computeLayout, defaultView, type ViewState, type Zoom } from './layout';
+import { computeLayout, defaultView, setAllGroups, toggleGroup, type ViewState, type Zoom } from './layout';
 import { DoneToggle, KeyBar } from './KeyBar';
 import { Presentation } from './Presentation';
 import type { Platform } from './platform';
@@ -47,15 +47,15 @@ export function Viewer({ text, logo, mode = 'light', company = false }: { text: 
               <button key={z} aria-pressed={view.zoom === z} onClick={() => setView({ ...view, zoom: z })}>{z[0]!.toUpperCase()}</button>
             ))}
           </div>
-          <button className={`icon-btn${showKey ? ' on' : ''}`} aria-label="Key" title="Key and filters" onClick={() => setShowKey(!showKey)}><Icon name="key" /></button>
-          <button className="icon-btn" aria-label="Present" title="Present" onClick={() => setPresent(true)}><Icon name="present" /></button>
+          <button className={`icon-btn${showKey ? ' on' : ''}`} aria-label="Key" data-tip="Key and filters" onClick={() => setShowKey(!showKey)}><Icon name="key" /></button>
+          <button className="icon-btn" aria-label="Present" data-tip="Present" onClick={() => setPresent(true)}><Icon name="present" /></button>
         </div>
       </header>
       {showKey && <KeyBar doc={doc} view={view} onView={setView} allDeps={allDeps} onAllDeps={setAllDeps} />}
       <div className="body">
         <main className="main">
           <Chart doc={doc} layout={layout} theme={theme} issues={issues} allDeps={allDeps} selected={selected} onSelect={setSelected} readOnly
-            onToggle={(id) => setView((v) => ({ ...v, collapsed: { ...v.collapsed, [id]: !(v.collapsed[id] ?? false) } }))} />
+            onToggle={(id) => setView((v) => toggleGroup(v, id))} onToggleAll={(collapse) => setView((v) => setAllGroups(v, collapse))} />
         </main>
       </div>
       {present && <Presentation doc={doc} issues={issues} theme={theme} logo={logo ?? null} platform={noopPlatform} path="" company={company} onExit={() => setPresent(false)} />}

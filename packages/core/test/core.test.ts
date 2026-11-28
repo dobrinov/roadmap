@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  SAMPLE_PLAN, computeIssues, countable, describeChanges, diffLines, formatShort, newPlanText, parse,
-  PROCESS_TEMPLATES, setDone, setFixed, shiftItem, editLines, initiativeStatus, parseIso,
-} from '../src';
+import { computeIssues, countable, describeChanges, diffLines, formatShort, newPlanText, parse, PROCESS_TEMPLATES, setDone, setFixed, shiftItem, editLines, initiativeStatus, parseIso, blockedItems, setBlocked, setLanes, openBefore, setDoneWithBefore, calmColor, COLOR_NAMES } from '../src';
+import { SAMPLE_PLAN } from './fixtures';
 
 const doc = parse(SAMPLE_PLAN);
 
@@ -13,11 +11,84 @@ describe('parse', () => {
     expect(parse('gantt "Café"').diagnostics).toEqual([]);
   });
 
+  it('reads the month the financial year starts in', () => {
+    expect(parse('plan "A"').yearStart).toBe(0);
+    expect(parse('plan "A"\nyear starts Apr').yearStart).toBe(3);
+    expect(parse('plan "A"\nyear starts July').yearStart).toBe(6);
+    expect(parse('plan "A"\nyear starts soon').diagnostics).toHaveLength(1);
+  });
+
+  it('reads blocked initiatives and holds up everything after them', () => {
+    const vp = doc.initiatives.find((i) => i.title === 'Vendor portal')!;
+    expect(vp.blocked).toEqual({ reason: "Legal hasn't signed off the vendor terms" });
+    const held = blockedItems(doc);
+    expect(held.get('portal-build')?.direct).toBe(true);
+    // Payment runs GA waits on the portal build, so it is held up too; its other work is not.
+    expect(held.get('runs-ga')?.direct).toBe(false);
+    expect(held.has('runs-build')).toBe(false);
+    const runs = doc.initiatives.find((i) => i.title === 'Payment runs')!;
+    expect(initiativeStatus(doc, runs, computeIssues(doc)).text).toBe('Waiting on Vendor portal, which is blocked');
+    expect(computeIssues(doc).map((i) => i.kind)).toContain('blocked');
+    // Flag and unflag round-trip through the text.
+    const cleared = parse(setBlocked(doc, vp.id, null));
+    expect(cleared.initiatives.find((i) => i.title === 'Vendor portal')!.blocked).toBeUndefined();
+    expect(blockedItems(cleared).size).toBe(0);
+    const again = parse(setBlocked(cleared, vp.id, 'Waiting on "legal"'));
+    expect(again.initiatives.find((i) => i.title === 'Vendor portal')!.blocked).toEqual({ reason: "Waiting on 'legal'" });
+  });
+
+  it('only lets something be done once everything before it is', () => {
+    // AU/NZ region GA waits on its beta (which waits on the AU entity account) and on the NPP approval (which waits on NPP build).
+    const before = openBefore(doc, 'region-ga').map((i) => i.id).sort();
+    expect(before).toEqual(['au-entity', 'npp', 'npp-approval', 'region-beta']);
+    // Finished work doesn't count: the region build is already done.
+    expect(before).not.toContain('region-build');
+    expect(openBefore(doc, 'region-build')).toEqual([]);
+    const after = parse(setDoneWithBefore(doc, 'region-ga'));
+    expect(['region-ga', ...before].every((id) => after.itemById.get(id)!.done)).toBe(true);
+    expect(after.itemById.get('becs')!.done).toBe(false);
+  });
+
+  it('keeps red, amber and orange for problems', () => {
+    expect(calmColor('amber')).toBe('teal');
+    expect(calmColor('red')).toBe('indigo');
+    expect(calmColor('orange')).toBe('pink');
+    expect(calmColor('#E11D48')).toBe('indigo');
+    expect(calmColor('#2563EB')).toBe('#2563EB');
+    expect(COLOR_NAMES).not.toContain('amber');
+  });
+
+  it('reads a planned timeframe on an initiative heading', () => {
+    const d = parse('plan "A"\ntoday 2026-11-27\n# V\n## Gift cards  Apr .. Jun 2027\n## Plans for May\n## NZ launch  Jan .. Feb 2027  blocked "why"\nbuild Jan 4 .. Mar 5 nz');
+    expect(d.diagnostics).toEqual([]);
+    const [gift, may, nz] = d.initiatives;
+    expect(gift!.title).toBe('Gift cards');
+    expect(gift!.window).toEqual({ start: parseIso('2027-04-01'), end: parseIso('2027-06-30'), text: 'Apr .. Jun 2027' });
+    expect(may!.title).toBe('Plans for May');
+    expect(may!.window).toBeUndefined();
+    expect(nz!.title).toBe('NZ launch');
+    expect(nz!.blocked?.reason).toBe('why');
+    expect(initiativeStatus(d, gift!, []).text).toMatch(/^Planned for Apr 1 – Jun 30/);
+    expect(computeIssues(d).find((i) => i.kind === 'window')?.title).toBe('NZ launch runs outside its timeframe');
+  });
+
+  it('reads lane choices and writes them back with the other heading flags', () => {
+    const d = parse('plan "A"\nlanes one\n# V\n## X  lanes split  blocked "why"\nbuild Jan 1 .. Jan 9 a\n## Y  maybe Jan .. Mar  lanes auto');
+    expect(d.diagnostics).toEqual([]);
+    expect(d.lanes).toBe('one');
+    expect(d.initiatives.map((i) => [i.title, i.lanes, i.blocked?.reason])).toEqual([['X', 'split', 'why'], ['Y', 'auto', undefined]]);
+    expect(d.initiatives[1]!.maybe?.text).toBe('Jan .. Mar');
+    const t = setLanes(d, d.initiatives[0]!.id, 'one');
+    expect(t).toContain('## X  lanes one  blocked "why"');
+    expect(setLanes(parse(t), d.initiatives[0]!.id, null)).toContain('## X  blocked "why"');
+    expect(setBlocked(parse(t), d.initiatives[0]!.id, null)).toContain('## X  lanes one\n');
+  });
+
   it('reads the sample without diagnostics', () => {
     expect(doc.diagnostics).toEqual([]);
-    expect(doc.title).toBe('Payments roadmap — H2');
+    expect(doc.title).toBe('Payments');
     expect(doc.visions.map((v) => v.title)).toEqual([
-      'Payments platform for AU/NZ', 'Cards that work everywhere', 'Self-serve supplier payments', 'Undecided',
+      'Payments platform for AU/NZ', 'Ledger and payouts', 'Cards that work everywhere', 'Self-serve supplier payments', 'Undecided',
     ]);
     expect(doc.phases.map((p) => p.id)).toEqual(['spike', 'build', 'wait', 'beta', 'ga']);
   });
@@ -65,7 +136,8 @@ describe('checks', () => {
   });
   it('rolls status up to initiatives', () => {
     const ini = doc.initiatives.find((i) => i.title === 'AU/NZ region')!;
-    expect(initiativeStatus(doc, ini, issues).tone).toBe('risk');
+    // Late is amber (a warning); red is for blocked work.
+    expect(initiativeStatus(doc, ini, issues).tone).toBe('watch');
     const und = doc.initiatives.find((i) => i.title === 'Multi-currency wallets')!;
     expect(initiativeStatus(doc, und, issues).tone).toBe('maybe');
   });
@@ -87,7 +159,7 @@ describe('edits', () => {
     expect(blocked).toEqual(['region-ga']);
     const after = parse(text);
     expect(after.itemById.get('region-ga')!.start).toBe(doc.itemById.get('region-ga')!.start);
-    expect(computeIssues(after).some((i) => i.title.startsWith('Committed date at risk'))).toBe(true);
+    expect(computeIssues(after).some((i) => i.title.startsWith('Agreed date at risk'))).toBe(true);
   });
 
   it('keeps durations as durations', () => {

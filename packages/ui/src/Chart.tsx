@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Doc, Issue } from '@gantt/core';
-import { dependentsOf, formatShort, initiativeStatus, itemTitle, phaseColors } from '@gantt/core';
-import { fillLayout, type Layout, type Row } from './layout';
-import { DepLines, Grid, MarkDefs, RowMarks } from './Marks';
-import { type Theme, toneColor } from './theme';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import type { Day, Doc, Issue, Item } from '@gantt/core';
+import { type LaneMode, blockedItems, isEvent, dependentsOf, formatShort, initiativeStatus, itemTitle, phaseColors, ymd } from '@gantt/core';
+import { fillLayout, relatedTo, upstreamOf, type Layout, type Row, type Spot } from './layout';
+import { type DragState, DepLines, Grid, MarkDefs, RowMarks } from './Marks';
+import { type Theme, themedColors, toneColor } from './theme';
 import { Icon } from './icons';
 
 export interface ChartProps {
@@ -15,25 +15,129 @@ export interface ChartProps {
   selected: string | null;
   onSelect: (id: string | null) => void;
   onToggle: (visionId: string) => void;
+  /** Expand (false) or collapse (true) every group. */
+  onToggleAll?: (collapse: boolean) => void;
   /** Rendered inside the popover for the selected item, or "#<initiative id>" (comment box, actions). */
   renderPopoverActions?: (id: string) => ReactNode;
   /** Shows an "open" button on vision rows (company view: open the team's plan). */
   onOpenGroup?: (visionId: string) => void;
   openGroupLabel?: string;
+  /** Company view: which plan an initiative comes from (shown as a tag on its name), and opening that plan. */
+  teamOf?: (initiativeId: string) => { name: string; open: () => void } | null;
+  /** Whether a group's "open" button applies (a goal shared by several plans has no single plan to open). */
+  canOpenGroup?: (visionId: string) => boolean;
   readOnly?: boolean;
+  /** Lets the person choose how an initiative's phases are laid out (null = the plan's default). */
+  onLanes?: (initiativeId: string, mode: LaneMode | null) => void;
+  /** Start scrolled so today is in view (default). Slides start at the beginning. */
+  scrollToToday?: boolean;
+  /** Show a card on the chart for the selected item (default). The plan view shows details in a side panel instead. */
+  cards?: boolean;
+  /** With cards off: still show the selected phase's card (details and actions) next to it. */
+  phaseCard?: boolean;
+  /** Clicking an initiative's or a vision's name. */
+  onSelectInitiative?: (id: string) => void;
+  onSelectVision?: (id: string) => void;
+  /** "Add initiative" (with the vision's id) and "Add a goal" (null) rows. */
+  onAddRow?: (visionId: string | null) => void;
+  /** Dragging a goal's name: put it before another goal, or last (null). Undecided stays at the bottom. */
+  onMoveVision?: (visionId: string, beforeId: string | null) => void;
+  /** Dragging an initiative's name: into a goal, before one of its initiatives or last (null). */
+  onMoveInitiative?: (initiativeId: string, visionId: string, beforeId: string | null) => void;
+  /** Dragging a bar or launch: how many days its start and end moved. */
+  /** `place`: onto a line of an initiative (Months), or before one of its phases / last (Weeks). */
+  onMove?: (id: string, startDelta: number, endDelta: number, place?: { initiativeId: string; lane?: number; before?: string | null }) => void;
+  /** Double-clicking a goal's or an initiative's name renames it in place. */
+  onRename?: (kind: 'vision' | 'initiative', id: string, title: string) => void;
+  /** Double-clicking a bar or a launch: a name of its own, or null to go back to the phase's name. */
+  onRenamePhase?: (id: string, label: string | null) => void;
+  /** Dragging a phase's name (Weeks view): into an initiative, before one of its phases or last (null). */
+  onMovePhase?: (id: string, initiativeId: string, beforeId: string | null) => void;
+  /** Dragging from a phase's link handle onto another: `to` waits on `from`. */
+  onLink?: (from: string, to: string) => void;
+  /** The × on a hovered link: `to` stops waiting on `from`. */
+  onUnlink?: (from: string, to: string) => void;
+  /** Double-clicking an empty part of an initiative's row: add its next phase there. */
+  onAddAt?: (initiativeId: string, day: Day, phaseId: string) => void;
+  /** A proposed version of the plan: what would move is outlined. */
+  ghost?: Doc | null;
+  /** An earlier version to compare with: where things were is drawn as a line under each bar. */
+  baseline?: Doc | null;
+}
+
+/**
+ * The phase a double-click adds: always a bar, never a launch. It's the bar phase after the latest one that ends
+ * before the clicked day (the same one again at the end of the process), or the first bar phase.
+ */
+export function nextPhase(doc: Doc, initiativeId: string, day?: Day): { id: string; name: string; milestone: boolean } | null {
+  const bars = doc.phases.filter((p) => !p.anywhere && p.style !== 'milestone');
+  if (!bars.length) return null;
+  const ini = doc.initiatives.find((i) => i.id === initiativeId);
+  const before = (ini?.items ?? []).filter((it) => day === undefined || it.start < day);
+  const used = before.map((it) => bars.findIndex((p) => p.id === it.phase)).filter((n) => n >= 0);
+  const ph = bars[used.length ? Math.min(bars.length - 1, Math.max(...used) + 1) : 0]!;
+  return { id: ph.id, name: ph.name, milestone: false };
 }
 
 const HEADER_H = 36;
 
 export function Chart(props: ChartProps) {
   const { doc, theme, selected } = props;
-  const [hover, setHover] = useState<string | null>(null);
-  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [anchor, setAnchor] = useState<{ x: number; y: number; top: number } | null>(null);
+  const [peek, setPeek] = useState<{ x: number; y: number; date: string; launches: Spot[]; bars: Spot[]; status?: Row['status'] } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
+  const cards = props.cards !== false;
+  const [drag, setDrag] = useState<(DragState & { x: number; y: number; label: string }) | null>(null);
+  const dragRef = useRef<{ id: string; mode: 'move' | 'resize' | 'resize-start'; x0: number; moved: boolean; days: number } | null>(null);
+  const suppressClick = useRef(false);
 
   // Fill the visible area: more months to the right, grid lines to the bottom.
   const [room, setRoom] = useState({ w: 0, h: 0 });
+  const labels = useRef<HTMLDivElement>(null);
+  /** The phase under the pointer: its links show (nothing fades). Kept a moment after leaving, to reach its handle or a line. */
+  const [hover, setHover] = useState<string | null>(null);
+  const [hoverDep, setHoverDep] = useState<string | null>(null);
+  /** The bar under the pointer: its whole name and dates. */
+  const [barTip, setBarTip] = useState<{ text: string; when?: string; x: number; y: number; w: number } | null>(null);
+  /** The name under the pointer in the left column: its swimlane is shaded across the chart. */
+  const [laneHover, setLaneHover] = useState<string | null>(null);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keep = () => { if (leaveTimer.current) { clearTimeout(leaveTimer.current); leaveTimer.current = null; } };
+  /** Only work shown in detail (an open initiative's row, or its own row in Weeks) shows links and its link handle on hover. */
+  const detailed = (id: string) => {
+    const it = doc.itemById.get(id);
+    return !!it && layout.rows.some((r) => (r.kind === 'initiative' || r.kind === 'task') && r.initiativeId === it.initiativeId && !r.undecided);
+  };
+  // While something is selected (clicked), only it reacts to the pointer: other timelines and launches stay still.
+  const enter = (id: string) => { if (busyRef.current || !detailed(id) || (selected && selected !== id)) return; keep(); setHover(id); };
+  const leave = () => { keep(); leaveTimer.current = setTimeout(() => { setHover(null); setHoverDep(null); }, 300); };
+  useEffect(() => { setHover(null); setHoverDep(null); setBarTip(null); }, [doc]);
+  // Selecting something clears hover left on anything else.
+  useEffect(() => { if (selected) { setHover((h) => (h === selected ? h : null)); setBarTip(null); } }, [selected]);
+  /** A link being drawn from a phase's handle. `out` (from its end): what you drop on waits on it. `in` (from its start): it waits on what you drop on. */
+  const [link, setLink] = useState<{ from: string; dir: 'out' | 'in'; x1: number; y1: number; x2: number; y2: number; to: string | null } | null>(null);
+  const [reorder, setReorder] = useState<{ key: string; at: number; left: number; onto?: { y: number; h: number } } | null>(null);
+  /** While anything is being dragged, nothing else reacts to the pointer: no hover, tooltips, handles or lines. */
+  const busy = !!(reorder || link || drag);
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+  useEffect(() => { if (busy) { setPeek(null); setBarTip(null); setLaneHover(null); if (!link && !drag) setHover(null); setHoverDep(null); } }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [adder, setAdder] = useState<{ iniId: string; day: Day; x: number; y: number } | null>(null);
+  /** A phase being renamed in place: the box sits over its bar (or just after its diamond). */
+  const [renaming, setRenaming] = useState<{ id: string; x: number; y: number; w: number; value: string; placeholder: string } | null>(null);
+  const startRename = (id: string) => {
+    const it = doc.itemById.get(id);
+    const y = layout.itemY.get(id);
+    if (!it || y === undefined) return;
+    const X = (d: Day) => Math.round((d - layout.start) * layout.ppd);
+    const ms = isEvent(doc, it);
+    const x = ms ? X(it.start) + Math.round(layout.ppd / 2) + 10 : X(it.start);
+    const w = ms ? 220 : Math.max(180, X(it.end + 1) - X(it.start));
+    const ph = doc.phaseById.get(it.phase);
+    setRenaming({ id, x, y, w, value: it.label ?? '', placeholder: ph?.name ?? '' });
+  };
+  const nameClick = useRef(false);
   useEffect(() => {
     const el = area.current;
     if (!el) return;
@@ -43,43 +147,189 @@ export function Chart(props: ChartProps) {
   }, []);
   const layout = useMemo(() => fillLayout(props.layout, room.w, room.h), [props.layout, room.w, room.h]);
 
-  // Scroll so that "today" is in view when the zoom changes.
+  // Open on the present: a little of the recent past, then what's ahead. The rest of the past is a scroll away.
   useEffect(() => {
     const el = scroller.current;
-    if (!el || layout.todayX === null) return;
-    el.scrollLeft = Math.max(0, layout.todayX - el.clientWidth * 0.35);
+    if (!el || layout.todayX === null || props.scrollToToday === false) return;
+    const pastDays = { week: 21, month: 45, quarter: 120 }[layout.zoom];
+    el.scrollLeft = Math.max(0, layout.todayX - Math.min(el.clientWidth * 0.25, pastDays * layout.ppd));
   }, [layout.ppd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (!selected) setAnchor(null); }, [selected]);
 
+  // Selected from elsewhere (a side panel, plan health): bring it into view.
+  useEffect(() => {
+    const el = scroller.current;
+    if (cards || !el || !selected || selected.startsWith('#')) return;
+    const it = doc.itemById.get(selected);
+    const y = layout.itemY.get(selected);
+    if (!it || y === undefined) return;
+    const x = (it.start - layout.start) * layout.ppd;
+    const labels = el.querySelector('.chart-labels')?.clientWidth ?? 0;
+    const view = el.clientWidth - labels;
+    if (x < el.scrollLeft || x > el.scrollLeft + view - 120) el.scrollTo({ left: Math.max(0, x - view * 0.3), behavior: 'smooth' });
+    if (y + HEADER_H < el.scrollTop + 40 || y + HEADER_H > el.scrollTop + el.clientHeight - 140) el.scrollTo({ top: Math.max(0, y - 160), behavior: 'smooth' });
+  }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * Drag a bar sideways to change its dates (only its own: nothing else moves), or its right end to make it longer.
+   * Drag it up or down to put it on another line, or into another initiative. Agreed dates keep their dates.
+   */
+  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!props.onMove || e.button !== 0 || layout.zoom === 'quarter') return;
+    const el = (e.target as Element).closest('[data-drag]');
+    if (!el) return;
+    const id = el.getAttribute('data-drag')!;
+    const it = doc.itemById.get(id);
+    if (!it) return;
+    const svg = e.currentTarget;
+    const edge = (e.target as Element).getAttribute('data-resize');
+    const mode = edge === 'start' ? 'resize-start' : edge !== null ? 'resize' : 'move';
+    const scroll0 = scroller.current?.scrollLeft ?? 0;
+    const vertical = mode === 'move' && layout.zoom === 'month';
+    const y0 = layout.itemY.get(id);
+    const home = layout.rows.find((r) => r.kind === 'initiative' && r.initiativeId === it.initiativeId);
+    const homeLane = home && y0 !== undefined ? Math.round((y0 - home.y - layout.rowH.initiative / 2) / layout.laneH) : 0;
+    dragRef.current = { id, mode, x0: e.clientX, moved: false, days: 0 };
+    /** Which initiative and line the pointer is over: a row's height is split evenly between its lines and one new line. */
+    const placeAt = (clientY: number) => {
+      if (!vertical || y0 === undefined) return null;
+      const y = clientY - svg.getBoundingClientRect().top;
+      const row = layout.rows.find((r) => r.kind === 'initiative' && !r.undecided && r.initiativeId && y >= r.y && y < r.y + r.h);
+      if (!row) return null;
+      const count = row.lanes?.count ?? 1;
+      const lane = Math.max(0, Math.min(count, Math.floor((y - row.y) / (row.h / (count + 1)))));
+      if (row.initiativeId === it.initiativeId && lane === homeLane) return null;
+      return { initiativeId: row.initiativeId!, lane, dy: row.y + layout.rowH.initiative / 2 + lane * layout.laneH - y0, title: row.title };
+    };
+    // Weeks: every phase has its own row, so dragging up or down changes the order (or the initiative).
+    const order = mode === 'move' && layout.zoom === 'week' && props.onMovePhase ? phaseSlots(id) : [];
+    const ownRow = layout.rows.find((r) => r.kind === 'task' && r.itemId === id);
+    let slot: (typeof order)[number] | null = null;
+    const slotAt = (clientY: number) => {
+      if (!order.length || !ownRow) return null;
+      const y = clientY - svg.getBoundingClientRect().top;
+      const best = order.reduce((b, p) => (Math.abs(p.at - y) < Math.abs(b.at - y) ? p : b));
+      return best.before === '\u0000' ? null : best;
+    };
+    let place: ReturnType<typeof placeAt> = null;
+    const move = (ev: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      // Near the chart's left or right edge, it scrolls, so a long bar's far end can be reached.
+      const sc = scroller.current;
+      const box = sc?.getBoundingClientRect();
+      const labelsW = labels.current?.getBoundingClientRect().width ?? 0;
+      if (sc && box && d.moved) {
+        if (ev.clientX > box.right - 40) sc.scrollLeft += 16;
+        else if (ev.clientX < box.left + labelsW + 40) sc.scrollLeft -= 16;
+      }
+      const dx = ev.clientX - d.x0 + ((sc?.scrollLeft ?? 0) - scroll0);
+      if (!d.moved && Math.abs(dx) < 4 && Math.abs(ev.clientY - e.clientY) < 6) return;
+      d.moved = true;
+      place = placeAt(ev.clientY);
+      slot = slotAt(ev.clientY);
+      const nameOf = (x: string) => { const y = doc.itemById.get(x); return y ? (y.label ?? doc.phaseById.get(y.phase)?.name ?? x) : x; };
+      const where = place ? `${place.initiativeId === it.initiativeId ? '' : `${place.title} · `}line ${place.lane + 1}`
+        : slot ? `${slot.initiativeId === it.initiativeId ? '' : `${slot.title} · `}${slot.before ? `before ${nameOf(slot.before)}` : 'last'}` : '';
+      if (it.fixed && mode === 'move') {
+        d.days = 0;
+        setDrag({ id, mode, dx: 0, dy: place?.dy ?? (slot && ownRow ? slot.at - ownRow.y - (slot.at > ownRow.y ? ownRow.h / 2 : 0) : 0), x: ev.clientX, y: ev.clientY, label: where || 'Agreed date: it keeps its dates. Turn off “Agreed” to change them.' });
+        return;
+      }
+      const days = mode === 'resize' ? Math.max(it.start - it.end, Math.round(dx / layout.ppd))
+        : mode === 'resize-start' ? Math.min(it.end - it.start, Math.round(dx / layout.ppd)) : Math.round(dx / layout.ppd);
+      d.days = days;
+      const s0 = mode === 'resize' ? it.start : it.start + days;
+      const e0 = mode === 'resize-start' ? it.end : it.end + days;
+      const when = isEvent(doc, it) ? formatShort(s0) : `${formatShort(s0)} – ${formatShort(e0)} · ${Math.round((e0 - s0 + 1) / 7 * 10) / 10} weeks`;
+      setDrag({ id, mode, dx: days * layout.ppd, dy: place?.dy ?? (slot && ownRow ? slot.at - ownRow.y - (slot.at > ownRow.y ? ownRow.h / 2 : 0) : 0), x: ev.clientX, y: ev.clientY, label: where ? `${when} · ${where}` : when });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      const d = dragRef.current;
+      dragRef.current = null;
+      setDrag(null);
+      if (!d?.moved) return;
+      // The click that ends a drag doesn't also select.
+      suppressClick.current = true;
+      setTimeout(() => { suppressClick.current = false; }, 0);
+      const days = it.fixed && d.mode === 'move' ? 0 : d.days;
+      const to = place ? { initiativeId: place.initiativeId, lane: place.lane + 1 } : slot ? { initiativeId: slot.initiativeId, before: slot.before } : undefined;
+      if (days || to) props.onMove!(id, d.mode === 'resize' ? 0 : days, d.mode === 'resize-start' ? 0 : days, to);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  // Only a click highlights: the selected phase's chain, or a selected initiative and what it waits on. Hovering changes nothing.
+  const focusId = selected;
+  const related = useMemo(() => {
+    if (!focusId) return null;
+    // A goal picked by name fades nothing. An initiative keeps its own work bright, and everything that work waits on.
+    if (!cards && focusId.startsWith('@')) return null;
+    if (!cards && focusId.startsWith('#')) {
+      const ini = doc.initiatives.find((i) => i.id === focusId.slice(1));
+      return ini?.items.length ? upstreamOf(layout, ini.items.map((i) => i.id)) : null;
+    }
+    return relatedTo(layout, focusId);
+  }, [focusId, layout, cards, doc]);
+  const linkTo = link?.to ?? null;
+  /** While drawing a link, the phase under the pointer stays bright even if the selection faded it. */
+  const shownRelated = useMemo(() => (related && linkTo ? new Set([...related, linkTo]) : related), [related, linkTo]);
   const handlers = {
     selected,
-    onPick: (id: string, a: { x: number; y: number }) => {
+    related: shownRelated,
+    draggable: !!props.onMove && layout.zoom !== 'quarter',
+    onEnter: enter,
+    onLeave: leave,
+    onTip: (t: { text: string; when?: string; x: number; y: number; w: number } | null) => setBarTip(t && !busyRef.current && !selected ? t : null),
+    onPick: (id: string, a: { x: number; y: number; top: number }) => {
+      if (suppressClick.current) return;
       if (selected === id) { props.onSelect(null); return; }
       setAnchor(a);
       props.onSelect(id);
     },
-    onEnter: (id: string) => setHover(id),
-    onLeave: () => setHover(null),
   };
 
   const item = selected ? doc.itemById.get(selected) : undefined;
+  /** Where the selected phase's card goes: under the bar (worked out from the chart, so it follows edits and keyboard picks). */
+  const cardAt = useMemo(() => {
+    if (cards) return anchor;
+    if (!props.phaseCard || !item || drag || renaming) return null;
+    const y = layout.itemY.get(item.id);
+    if (y === undefined) return null;
+    const x = Math.round((Math.max(item.start, layout.start) - layout.start) * layout.ppd);
+    return { x, y: y + 11, top: y - 11 };
+  }, [cards, anchor, props.phaseCard, item, layout, drag, renaming]);
   const popover = useMemo(() => {
-    if (!item || !anchor) return null;
+    if (!item || !cardAt) return null;
     const ph = doc.phaseById.get(item.phase)!;
-    const c = phaseColors(ph.color);
+    const c = themedColors(phaseColors(ph.color), theme);
     const facts: Array<{ k: string; v: string; tone?: 'risk' }> = [];
     const issue = props.issues.find((i) => i.itemId === item.id && (i.severity === 'error' || i.severity === 'warning'));
-    if (issue) facts.push({ k: 'Problem', v: issue.title, tone: 'risk' });
-    if (item.by) facts.push({ k: 'Waiting on', v: item.by });
+    const held = blockedItems(doc).get(item.id);
+    if (held?.direct) facts.push({ k: 'Blocked', v: held.initiative.blocked!.reason || 'No reason given', tone: 'risk' });
+    else if (held) facts.push({ k: 'Held up by', v: `${held.initiative.title}, blocked${held.initiative.blocked!.reason ? `: ${held.initiative.blocked!.reason}` : ''}`, tone: 'risk' });
+    if (issue && !(held && issue.kind === 'blocked')) facts.push({ k: 'Problem', v: issue.title, tone: 'risk' });
+    if (item.by) facts.push({ k: doc.phaseById.get(item.phase)?.anywhere ? 'Waiting on' : 'Done by', v: item.by });
     if (item.after.length) facts.push({ k: 'After', v: item.after.map((a) => (doc.itemById.get(a) ? itemTitle(doc, doc.itemById.get(a)!) : a)).join(', ') });
     const deps = dependentsOf(doc, item.id);
     if (deps.length) facts.push({ k: 'Unblocks', v: deps.map((d) => itemTitle(doc, d)).join(', ') });
-    const ms = ph.style === 'milestone';
+    const ms = isEvent(doc, item);
     const when = ms ? formatShort(item.start) : `${formatShort(item.start)} – ${item.softEnd ? '~' : ''}${formatShort(item.end)}`;
     const weeks = Math.round((item.end - item.start + 1) / 7);
-    return { item, ph, c, facts, when: ms ? `${when}${item.tentative ? ' (tentative)' : ''}` : `${when} · ${weeks || 1} week${weeks === 1 ? '' : 's'}` };
-  }, [item, anchor, doc, props.issues]);
+    const link = (x: Item) => {
+      const xc = themedColors(phaseColors(doc.phaseById.get(x.phase)?.color ?? 'gray'), theme);
+      const ev = isEvent(doc, x);
+      return { id: x.id, title: itemTitle(doc, x), done: x.done, ev, color: ev ? xc.border : xc.fill, border: xc.border,
+        when: ev ? formatShort(x.start) : `${formatShort(x.start)} – ${formatShort(x.end)}` };
+    };
+    const after = item.after.map((a) => doc.itemById.get(a)).filter((x): x is Item => !!x).map(link);
+    const before = deps.map(link);
+    return { item, ph, c, facts, weeks, after, before, when: ms ? `${when}${item.tentative ? '?' : ''}` : when };
+  }, [item, cardAt, doc, props.issues]);
 
   const ini = selected?.startsWith('#') ? doc.initiatives.find((i) => i.id === selected.slice(1)) : undefined;
   const iniPop = useMemo(() => {
@@ -94,8 +344,8 @@ export function Chart(props: ChartProps) {
     };
     const facts: Array<{ k: string; v: string; tone?: 'risk' }> = [];
     if (st.tone === 'risk' || st.tone === 'watch') facts.push({ k: 'Problem', v: st.text, tone: st.tone === 'risk' ? 'risk' : undefined });
-    const launches = ini.items.filter((it) => doc.phaseById.get(it.phase)?.style === 'milestone');
-    if (launches.length) facts.push({ k: 'Launches', v: launches.map((l) => `${itemTitle(doc, l)} ${formatShort(l.start)}${l.tentative ? '?' : ''}`).join(', ') });
+    const launches = ini.items.filter((it) => isEvent(doc, it));
+    if (launches.length) facts.push({ k: 'Key dates', v: launches.map((l) => `${itemTitle(doc, l)} ${formatShort(l.start)}${l.tentative ? '?' : ''}`).join(', ') });
     const waits = [...new Set(ini.items.flatMap((it) => it.after).filter((a) => doc.itemById.get(a)?.initiativeId !== ini.id).map(where))];
     if (waits.length) facts.push({ k: 'Waits on', v: waits.join(', ') });
     const ids = new Set(ini.items.map((i) => i.id));
@@ -106,70 +356,480 @@ export function Chart(props: ChartProps) {
     return { st, facts, when: vision ? `${vision.title} · ${when}` : when };
   }, [ini, anchor, doc, props.issues]);
 
+  // Collapsed rows show one summary bar; hovering anywhere on it says what is happening there.
+  /** Double-clicking an empty part of an initiative's row adds its next phase, starting that week. */
+  /** Right-click or double-click anywhere in an initiative's row (also on a bar) to choose what to add there. */
+  const onSvgDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    // Double-click on a bar or a launch renames it in place; right-click still offers to add something there.
+    const onMark = e.type === 'dblclick' ? (e.target as Element).closest('[data-drag]')?.getAttribute('data-drag') : null;
+    if (onMark && props.onRenamePhase) { startRename(onMark); return; }
+    if (!props.onAddAt || layout.zoom === 'quarter') return;
+    const box = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - box.left;
+    const y = e.clientY - box.top;
+    const row = layout.rows.find((r) => (r.kind === 'initiative' || r.kind === 'task') && !r.undecided && r.initiativeId && y >= r.y && y < r.y + r.h);
+    if (!row) return;
+    e.preventDefault(); // a right-click shows this menu instead of the browser's
+    const raw = layout.start + Math.floor(x / layout.ppd);
+    const day = layout.zoom === 'month' ? raw - ((ymd(raw).weekday + 6) % 7) : raw;
+    setAdder({ iniId: row.initiativeId!, day, x: e.clientX, y: e.clientY });
+  };
+
+  const onSvgMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (busy) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - box.left;
+    const y = e.clientY - box.top;
+    const row = layout.rows.find((r) => r.spots && y >= r.y && y < r.y + r.h);
+    if (!row?.spots) { if (peek) setPeek(null); return; }
+    const launches = row.spots.filter((s) => s.launch && Math.abs(s.x - x) <= 9);
+    const bars = launches.length ? [] : row.spots.filter((s) => !s.launch && x >= s.x && x < s.x + s.w);
+    // Within the group's span (a summary pill, or the stacked bars), gaps say "nothing scheduled".
+    const pill = row.segs.find((g) => g.kind === 'pill');
+    const from = Math.min(...row.spots.map((s) => s.x));
+    const to = Math.max(...row.spots.map((s) => s.x + s.w));
+    const onPill = pill && pill.kind === 'pill' ? x >= pill.x && x < pill.x + pill.w : x >= from && x <= to;
+    if (!launches.length && !bars.length && !onPill) { if (peek) setPeek(null); return; }
+    const day = layout.start + Math.floor(x / layout.ppd);
+    setPeek({ x, y: row.y + row.h, date: formatShort(day), launches, bars, status: row.status });
+  };
+
+  /** Selects a phase by id (from a link on a card): its card opens and the chart scrolls to it. */
+  const selectItem = (id: string) => {
+    for (const r of layout.rows) {
+      for (const g of r.segs) {
+        const hit = (g.kind === 'bar' && g.itemIds.includes(id)) || ((g.kind === 'ms' || g.kind === 'tail') && g.itemId === id);
+        if (!hit) continue;
+        const a = g.kind === 'ms' ? { x: g.cx - g.size / 2, y: r.y + g.cy + g.size / 2, top: r.y + g.cy - g.size / 2 } : { x: g.x, y: r.y + g.top + g.h, top: r.y + g.top };
+        setAnchor(a);
+        props.onSelect(id);
+        const el = scroller.current;
+        const labels = el?.querySelector('.chart-labels')?.clientWidth ?? 0;
+        if (el && (a.x < el.scrollLeft || a.x > el.scrollLeft + el.clientWidth - labels - 320)) el.scrollTo({ left: Math.max(0, a.x - 120), behavior: 'smooth' });
+        if (el && (a.top < el.scrollTop || a.y > el.scrollTop + el.clientHeight - 260)) el.scrollTo({ top: Math.max(0, a.top - 120), behavior: 'smooth' });
+        return;
+      }
+    }
+    props.onSelect(id);
+  };
+
+  type Slot = { at: number; left: number; onto?: { y: number; h: number }; drop: () => void };
+  /** Press on a name and drag it to one of the slots; a press without moving stays a click. */
+  const startReorder = (key: string, e: React.PointerEvent, slots: Slot[]) => {
+    if (e.button !== 0 || !labels.current || !slots.length) return;
+    const y0 = e.clientY;
+    const pick = (clientY: number) => {
+      const y = clientY - labels.current!.getBoundingClientRect().top - HEADER_H;
+      return slots.reduce((best, s) => (Math.abs((s.onto ? s.onto.y + s.onto.h / 2 : s.at) - y) < Math.abs((best.onto ? best.onto.y + best.onto.h / 2 : best.at) - y) ? s : best));
+    };
+    let live = false;
+    const move = (ev: PointerEvent) => {
+      if (!live && Math.abs(ev.clientY - y0) < 5) return;
+      live = true;
+      const s = pick(ev.clientY);
+      setReorder({ key, at: s.at, left: s.left, onto: s.onto });
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setReorder(null);
+      if (!live) return;
+      nameClick.current = true;
+      setTimeout(() => { nameClick.current = false; }, 0);
+      pick(ev.clientY).drop();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  /** Goals go before another goal or last; Undecided stays at the bottom. */
+  const grabGoal = (row: Row, e: React.PointerEvent) => {
+    const goals = layout.rows.filter((r) => r.kind === 'vision');
+    const fixedLast = goals.find((r) => r.undecided);
+    const end = fixedLast ? fixedLast.y : Math.max(...layout.rows.filter((r) => r.kind !== 'add').map((r) => r.y + r.h));
+    const slots: Slot[] = goals.filter((r) => !r.undecided).map((r) => ({ at: r.y, left: 6, drop: () => props.onMoveVision!(row.visionId, r.visionId) }));
+    slots.push({ at: end, left: 6, drop: () => props.onMoveVision!(row.visionId, null) });
+    startReorder(row.key, e, slots);
+  };
+
+  /** Initiatives go before another initiative, at the end of an open goal, or onto a closed goal. */
+  const grabInitiative = (row: Row, e: React.PointerEvent) => {
+    const slots: Slot[] = [];
+    const rows = layout.rows;
+    rows.forEach((g, gi) => {
+      if (g.kind !== 'vision' || g.undecided) return;
+      const go = (before: string | null) => () => props.onMoveInitiative!(row.initiativeId!, g.visionId, before);
+      if (!g.expanded) { slots.push({ at: g.y + g.h, left: 6, onto: { y: g.y, h: g.h }, drop: go(null) }); return; }
+      let end = g.y + g.h;
+      for (let k = gi + 1; k < rows.length && rows[k]!.kind !== 'vision' && rows[k]!.visionId === g.visionId; k++) {
+        const r = rows[k]!;
+        if (r.kind === 'initiative') slots.push({ at: r.y, left: indent(1) - 4, drop: go(r.initiativeId!) });
+        if (r.kind === 'add') break;
+        end = r.y + r.h;
+      }
+      slots.push({ at: end, left: indent(1) - 4, drop: go(null) });
+    });
+    startReorder(row.key, e, slots);
+  };
+
+  /** Phases (their own rows in Weeks) go before another phase, or last in an initiative. */
+  /** Where a phase can go in Weeks: before any phase row, or last in any initiative. No-op places are left out. */
+  const phaseSlots = (id: string) => {
+    const out: Array<{ at: number; initiativeId: string; before: string | null; title: string }> = [];
+    const rows = layout.rows;
+    const it = doc.itemById.get(id);
+    rows.forEach((g, gi) => {
+      if (g.kind !== 'initiative' || g.undecided || !g.initiativeId) return;
+      let end = g.y + g.h;
+      const ids: string[] = [];
+      for (let k = gi + 1; k < rows.length && rows[k]!.kind === 'task' && rows[k]!.initiativeId === g.initiativeId; k++) {
+        const r = rows[k]!;
+        out.push({ at: r.y, initiativeId: g.initiativeId, before: r.itemId!, title: g.title });
+        ids.push(r.itemId!);
+        end = r.y + r.h;
+      }
+      out.push({ at: end, initiativeId: g.initiativeId, before: null, title: g.title });
+      // Right where it already is: before itself, before the next one, or last when it is last.
+      if (it && it.initiativeId === g.initiativeId) {
+        const k = ids.indexOf(id);
+        const next = ids[k + 1] ?? null;
+        for (let j = out.length - 1; j >= 0 && out[j]!.initiativeId === g.initiativeId; j--) {
+          if (out[j]!.before === id || out[j]!.before === next) out[j] = { ...out[j]!, before: '\u0000' };
+        }
+      }
+    });
+    return out;
+  };
+  const grabPhase = (row: Row, e: React.PointerEvent) => {
+    const slots: Slot[] = phaseSlots(row.itemId!).map((p) => ({
+      at: p.at, left: indent(2) - 4, drop: () => { if (p.before !== '\u0000') props.onMovePhase!(row.itemId!, p.initiativeId, p.before); },
+    }));
+    startReorder(row.key, e, slots);
+  };
+
+  const grabFor = (r: Row) => {
+    if (props.readOnly) return undefined;
+    if (r.kind === 'task' && props.onMovePhase && r.itemId) return grabPhase;
+    if (r.kind === 'vision' && props.onMoveVision && !r.undecided && r.line >= 0) return grabGoal;
+    if (r.kind === 'initiative' && props.onMoveInitiative) return grabInitiative;
+    return undefined;
+  };
+
+  const linkEditing = !!(props.onLink || props.onUnlink) && layout.zoom !== 'quarter' && !props.readOnly;
+  /** Where a phase ends on the chart: its link handle sits just after it. */
+  const endOf = (id: string) => {
+    const it = doc.itemById.get(id);
+    const y = layout.itemY.get(id);
+    if (!it || y === undefined) return null;
+    const X = (d: Day) => (d - layout.start) * layout.ppd;
+    return { x: isEvent(doc, it) ? X(it.start) + layout.ppd / 2 + 8 : X(it.end + 1), y };
+  };
+  /** Where a phase starts on the chart: its "depends on" handle sits just before it. */
+  const startOf = (id: string) => {
+    const it = doc.itemById.get(id);
+    const y = layout.itemY.get(id);
+    if (!it || y === undefined) return null;
+    const X = (d: Day) => (d - layout.start) * layout.ppd;
+    return { x: isEvent(doc, it) ? X(it.start) + layout.ppd / 2 - 8 : X(it.start), y };
+  };
+  /** Press on a handle and drop on another phase. From the end handle that phase now waits on this one; from the start handle this one waits on it. */
+  const startLink = (from: string, e: React.PointerEvent, dir: 'out' | 'in' = 'out') => {
+    e.stopPropagation();
+    e.preventDefault();
+    const svg = (e.currentTarget as SVGElement).ownerSVGElement!;
+    const p0 = dir === 'out' ? endOf(from) : startOf(from);
+    if (!p0) return;
+    const x1 = dir === 'out' ? p0.x + 16 : p0.x - 16;
+    const target = (ev: PointerEvent) => {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-drag]');
+      const id = el?.getAttribute('data-drag') ?? null;
+      return id && id !== from ? id : null;
+    };
+    const move = (ev: PointerEvent) => {
+      const b = svg.getBoundingClientRect();
+      setLink({ from, dir, x1, y1: p0.y, x2: ev.clientX - b.left, y2: ev.clientY - b.top, to: target(ev) });
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setLink(null);
+      const to = target(ev);
+      if (to) { if (dir === 'out') props.onLink?.(from, to); else props.onLink?.(to, from); }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  /** The hovered phase's link handle, a line being drawn, and × buttons on the lines of the hovered or selected phase. */
+  const LinkEditor = () => {
+    const owner = hover ?? selected;
+    const lines = owner ? layout.deps.filter((d) => d.mid && (d.from === owner || d.to === owner) && !d.from.startsWith('#')) : [];
+    const handleAt = hover && props.onLink && !link ? endOf(hover) : null;
+    const inAt = hover && props.onLink && !link ? startOf(hover) : null;
+    const toName = (id: string) => { const it = doc.itemById.get(id); return it ? itemTitle(doc, it) : id; };
+    return (
+      <g>
+        {props.onUnlink && lines.map((d) => {
+          const key = `${d.from}>${d.to}`;
+          const on = hoverDep === key;
+          return (
+            <g key={key} onMouseEnter={() => { keep(); setHoverDep(key); }} onMouseLeave={() => { setHoverDep(null); leave(); }}>
+              <path d={d.d} fill="none" stroke="transparent" strokeWidth="12" style={{ cursor: 'pointer' }} />
+              {on && (
+                <g role="button" tabIndex={0} aria-label={`Remove: ${toName(d.to)} waits on ${toName(d.from)}`} style={{ cursor: 'pointer' }}
+                  onClick={(e) => { e.stopPropagation(); setHoverDep(null); props.onUnlink!(d.from, d.to); }}>
+                  <title>{`${toName(d.to)} waits on ${toName(d.from)}. Click to remove.`}</title>
+                  <circle cx={d.mid!.x} cy={d.mid!.y} r="8" fill={theme.surface} stroke={theme.text} strokeWidth="1.5" />
+                  <path d={`M${d.mid!.x - 3} ${d.mid!.y - 3}L${d.mid!.x + 3} ${d.mid!.y + 3}M${d.mid!.x + 3} ${d.mid!.y - 3}L${d.mid!.x - 3} ${d.mid!.y + 3}`} stroke={theme.text} strokeWidth="1.5" strokeLinecap="round" />
+                </g>
+              )}
+            </g>
+          );
+        })}
+        {handleAt && (
+          <g className="link-handle" onMouseEnter={keep} onMouseLeave={leave} onPointerDown={(e) => startLink(hover!, e)} style={{ cursor: 'crosshair' }}>
+            <title>Drag onto the phase that waits on this one</title>
+            <circle cx={handleAt.x + 16} cy={handleAt.y} r="8" fill="transparent" />
+            <circle cx={handleAt.x + 16} cy={handleAt.y} r="4.5" fill={theme.surface} stroke={theme.text} strokeWidth="1.5" />
+          </g>
+        )}
+        {inAt && (
+          <g className="link-handle" onMouseEnter={keep} onMouseLeave={leave} onPointerDown={(e) => startLink(hover!, e, 'in')} style={{ cursor: 'crosshair' }}>
+            <title>Drag onto the phase this one waits on</title>
+            <circle cx={inAt.x - 16} cy={inAt.y} r="8" fill="transparent" />
+            <circle cx={inAt.x - 16} cy={inAt.y} r="4.5" fill={theme.surface} stroke={theme.text} strokeWidth="1.5" />
+          </g>
+        )}
+        {link?.to && (() => {
+          // The phase it will link to if you let go now: outlined, so it is clear which one it is.
+          for (const r of layout.rows) for (const sg of r.segs) {
+            if (sg.kind === 'bar' && !sg.compact && sg.itemIds.includes(link.to!)) {
+              return <rect key="target" x={sg.x - 3} y={r.y + sg.top - 3} width={sg.w + 6} height={sg.h + 6} rx={7} fill="none" stroke={theme.accent} strokeWidth="2" style={{ pointerEvents: 'none' }} />;
+            }
+            if (sg.kind === 'ms' && sg.itemId === link.to) {
+              const d = sg.size / 2 + 5;
+              return <path key="target" d={`M${sg.cx} ${r.y + sg.cy - d}L${sg.cx + d} ${r.y + sg.cy}L${sg.cx} ${r.y + sg.cy + d}L${sg.cx - d} ${r.y + sg.cy}Z`} fill="none" stroke={theme.accent} strokeWidth="2" strokeLinejoin="round" style={{ pointerEvents: 'none' }} />;
+            }
+          }
+          return null;
+        })()}
+        {link && (
+          <g style={{ pointerEvents: 'none' }}>
+            <path d={(() => { const k = (link.dir === 'out' ? 1 : -1) * Math.max(24, Math.abs(link.x2 - link.x1) / 2); return `M${link.x1} ${link.y1} C${link.x1 + k} ${link.y1}, ${link.x2 - k} ${link.y2}, ${link.x2} ${link.y2}`; })()}
+              fill="none" stroke={theme.accent} strokeWidth="1.5" strokeDasharray={link.to ? undefined : '4 3'} />
+            <circle cx={link.x2} cy={link.y2} r="3" fill={theme.accent} />
+          </g>
+        )}
+      </g>
+    );
+  };
+
+  /** A row's swimlane: the row and everything under it (an initiative's phase rows, a goal's initiatives). */
+  const swimlane = (key: string) => {
+    const i = layout.rows.findIndex((r) => r.key === key);
+    const r = layout.rows[i];
+    if (!r || r.kind === 'add') return null;
+    let end = r.y + r.h;
+    for (let k = i + 1; k < layout.rows.length; k++) {
+      const n = layout.rows[k]!;
+      if (n.depth <= r.depth || n.kind === 'add') break;
+      end = n.y + n.h;
+    }
+    return { y: r.y, h: end - r.y };
+  };
+  const lane = laneHover && !busy ? swimlane(laneHover) : null;
+
   const popW = 320;
   const popX = anchor ? Math.max(8, Math.min(anchor.x, layout.width - popW - 8)) : 0;
   const popBelow = anchor ? anchor.y + 10 + 260 < props.layout.height + 120 : true;
   const popY = anchor ? (popBelow ? anchor.y + 10 : Math.max(0, anchor.y - 300)) : 0;
 
   return (
-    <div className="chart" ref={scroller}>
-      <div className="chart-labels">
-        <div className="chart-labels-head" style={{ height: HEADER_H, position: 'sticky', top: 0, background: 'var(--bg)', zIndex: 3 }} />
-        {layout.rows.map((r) => <Label key={r.key} row={r} theme={theme} onToggle={props.onToggle} onOpen={props.onOpenGroup} openLabel={props.openGroupLabel} />)}
+    <div className={`chart${busy ? ' busy' : ''}${reorder ? ' busy-reorder' : ''}`} ref={scroller} style={{ '--k': layout.scale } as CSSProperties}>
+      {adder && props.onAddAt && (
+        <AddHere doc={doc} theme={theme} at={adder} onClose={() => setAdder(null)}
+          onPick={(phaseId) => { setAdder(null); props.onAddAt!(adder.iniId, adder.day, phaseId); }} />
+      )}
+      <div className={`chart-labels${reorder ? ' reordering' : ''}`} ref={labels}>
+        <div className="chart-labels-head" style={{ height: HEADER_H, position: 'sticky', top: 0, background: 'var(--bg)', zIndex: 3 }}>
+          {props.onToggleAll && layout.rows.some((r) => r.canToggle) && (
+            <div className="group-toggles">
+              <button className="link" onClick={() => props.onToggleAll!(false)} disabled={layout.rows.every((r) => !r.canToggle || r.expanded)}>
+                <Icon name="expandAll" size={12} /> Expand all
+              </button>
+              <button className="link" onClick={() => props.onToggleAll!(true)} disabled={layout.rows.every((r) => !r.canToggle || !r.expanded)}>
+                <Icon name="collapseAll" size={12} /> Collapse all
+              </button>
+            </div>
+          )}
+        </div>
+        {layout.rows.map((r) => (
+          <Label key={r.key} row={r} theme={theme} onToggle={props.onToggle} onOpen={r.kind === 'vision' && props.canOpenGroup && !props.canOpenGroup(r.visionId) ? undefined : props.onOpenGroup}
+            team={r.kind === 'initiative' && r.initiativeId ? props.teamOf?.(r.initiativeId) ?? null : null} openLabel={props.openGroupLabel} onLanes={props.onLanes} defaultLanes={doc.lanes}
+            onSelectInitiative={(id) => { if (!nameClick.current) props.onSelectInitiative?.(id); }} onSelectVision={(id) => { if (!nameClick.current) props.onSelectVision?.(id); }} onAddRow={props.onAddRow}
+            onGrab={grabFor(r)} dragging={reorder?.key === r.key}
+            onRename={props.readOnly ? undefined
+              : r.kind === 'task' && r.itemId && props.onRenamePhase ? (t) => props.onRenamePhase!(r.itemId!, t || null)
+              : props.onRename && (r.kind === 'initiative' || (r.kind === 'vision' && r.line >= 0 && !r.undecided))
+                ? (t) => { if (t) props.onRename!(r.kind === 'vision' ? 'vision' : 'initiative', r.kind === 'vision' ? r.visionId : r.initiativeId!, t); } : undefined}
+            editValue={r.kind === 'task' && r.itemId ? doc.itemById.get(r.itemId)?.label ?? '' : undefined}
+            editPlaceholder={r.kind === 'task' && r.itemId ? doc.phaseById.get(doc.itemById.get(r.itemId)?.phase ?? '')?.name : undefined}
+            onSelectTask={r.kind === 'task' && r.itemId ? () => { if (!nameClick.current) props.onSelect(r.itemId!); } : undefined}
+            onHover={(over) => { if (!busyRef.current) setLaneHover(over ? r.key : null); }} lit={!!lane && r.y >= lane.y && r.y < lane.y + lane.h}
+            on={!!selected && ((r.kind === 'initiative' && (selected === `#${r.initiativeId}` || doc.itemById.get(selected)?.initiativeId === r.initiativeId)) || (r.kind === 'vision' && selected === `@${r.visionId}`))} />
+        ))}
+        {reorder && (reorder.onto
+          ? <div className="drop-onto" style={{ top: HEADER_H + reorder.onto.y + 2, height: reorder.onto.h - 4 }} />
+          : <div className="goal-drop" style={{ top: HEADER_H + reorder.at - 1, left: reorder.left }} />)}
       </div>
       <div className="chart-scroll" ref={area} onClick={(e) => { if (e.target === e.currentTarget) props.onSelect(null); }}>
         <div style={{ position: 'relative', width: layout.width, minHeight: '100%' }}>
           <div className="chart-months" style={{ height: HEADER_H }}>
+            {layout.yearMarks.map((m) => (
+              <div key={`y${m.year}`} className="year-mark" style={{ left: m.x }}><span>{m.year}</span></div>
+            ))}
             {layout.months.map((m) => (
               <div key={m.x} className={m.current ? 'month current' : 'month'} style={{ left: m.x, width: m.w }}>{m.label}</div>
             ))}
             {layout.todayX !== null && <div className="today-label" style={{ left: layout.todayX - 18 }}>Today</div>}
           </div>
           <svg width={layout.width} height={layout.height + 8} className="chart-svg" fontFamily={theme.font}
-            onClick={(e) => { if ((e.target as Element).tagName === 'svg') props.onSelect(null); }}>
-            <MarkDefs layout={layout} />
+            onMouseMove={onSvgMove} onMouseLeave={() => setPeek(null)} onPointerDown={onPointerDown} onDoubleClick={onSvgDoubleClick} onContextMenu={onSvgDoubleClick}
+            onClick={(e) => {
+              if ((e.target as Element).closest('[role="button"]') || suppressClick.current) return;
+              if (selected) props.onSelect(null);
+            }}>
+            <MarkDefs layout={layout} theme={theme} />
+            {lane && <rect x={0} y={lane.y} width={layout.width} height={lane.h} fill={theme.hover} style={{ pointerEvents: 'none' }} />}
             <Grid layout={layout} theme={theme} />
-            <DepLines layout={layout} theme={theme} focus={hover ?? selected} all={props.allDeps} />
-            {layout.rows.map((r) => <RowMarks key={r.key} row={r} theme={theme} handlers={props.readOnly && !selected ? { ...handlers } : handlers} />)}
-            {layout.todayX !== null && <line x1={layout.todayX} x2={layout.todayX} y1={0} y2={layout.height + 8} stroke={theme.text} strokeWidth="1" />}
+            {layout.todayX !== null && <line x1={layout.todayX} x2={layout.todayX} y1={0} y2={layout.height + 8} stroke={theme.text} strokeWidth="1" opacity="0.7" />}
+            <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="under" />
+            {(props.baseline || props.ghost) && <Overlays doc={doc} layout={layout} theme={theme} ghost={props.ghost ?? null} baseline={props.baseline ?? null} />}
+            {layout.rows.map((r) => <RowMarks key={r.key} row={r} theme={theme} handlers={props.readOnly && !selected ? { ...handlers } : handlers} drag={drag} scale={layout.scale} />)}
+            <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="over" />
+            {linkEditing && !drag && <LinkEditor />}
           </svg>
-          {ini && iniPop && anchor && (
+          {barTip && !busy && !renaming && (
+            <div className="bar-tip" role="tooltip" style={{ left: Math.max(4, Math.min(barTip.x, layout.width - 360)), top: HEADER_H + barTip.y - 6 }}><span className="bar-tip-name">{barTip.text}</span>{barTip.when && <span className="bar-tip-when">{barTip.when}</span>}</div>
+          )}
+          {drag && <div className="drag-tip" style={{ left: drag.x + 14, top: drag.y + 16 }}>{drag.label}</div>}
+          {renaming && (
+            <input className="bar-edit" autoFocus defaultValue={renaming.value} placeholder={renaming.placeholder} aria-label="Name"
+              style={{ left: renaming.x, top: HEADER_H + renaming.y - 13, width: renaming.w }}
+              onFocus={(e) => e.currentTarget.select()} onPointerDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Escape') setRenaming(null);
+                else if (e.key === 'Enter') e.currentTarget.blur();
+              }}
+              onBlur={(e) => {
+                const r = renaming;
+                setRenaming(null);
+                if (!r) return;
+                const v = e.currentTarget.value.replace(/\s+/g, ' ').trim();
+                if (v !== r.value) props.onRenamePhase?.(r.id, v || null);
+              }} />
+          )}
+          {link && (() => {
+            const b = area.current?.querySelector('svg')?.getBoundingClientRect();
+            const name = (id: string) => { const it = doc.itemById.get(id); return it ? itemTitle(doc, it) : id; };
+            return b ? <div className="drag-tip" style={{ left: b.left + link.x2 + 14, top: b.top + link.y2 + 16 }}>{link.dir === 'out'
+              ? (link.to ? `${name(link.to)} waits on ${name(link.from)}` : 'Drop on the phase that waits on this one')
+              : (link.to ? `${name(link.from)} waits on ${name(link.to)}` : 'Drop on the phase this one waits on')}</div> : null;
+          })()}
+          {peek && !anchor && (
+            <div className="peek" role="tooltip" style={{ left: Math.max(8, Math.min(peek.x - 12, layout.width - 288)), top: HEADER_H + peek.y + 6 }}>
+              {/* Why the group is red or amber, first. */}
+              {peek.status && (peek.status.tone === 'risk' || peek.status.tone === 'watch') && (
+                <div className="peek-status" style={{ color: toneColor(theme, 'watch') }}>{peek.status.text}</div>
+              )}
+              {peek.launches.length > 0 ? (
+                peek.launches.map((s, i) => (
+                  <div key={i} className="peek-row">
+                    <span className="peek-diamond" style={{ background: s.color }} />
+                    <span><strong>{s.title}</strong><span className="peek-when">{s.when}{s.flags ? ` · ${s.flags}` : ''}</span></span>
+                  </div>
+                ))
+              ) : (
+                <>
+                  <div className="peek-date">{peek.date}</div>
+                  {peek.bars.length === 0 && <div className="peek-when">Nothing scheduled</div>}
+                  {peek.bars.map((s, i) => (
+                    <div key={i} className="peek-row">
+                      <span className="peek-swatch" style={{ background: s.color }} />
+                      <span><strong>{s.title}</strong><span className="peek-when">{s.when}{s.flags ? ` · ${s.flags}` : ''}{s.late ? ' · late' : ''}</span></span>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          )}
+          {cards && ini && iniPop && anchor && (
             <div className="popover" role="dialog" aria-label={ini.title} style={{ left: popX, top: HEADER_H + popY, width: popW }}>
               <div className="popover-head">
-                <span className="chip" style={{ background: toneColor(theme, iniPop.st.tone) + '22', color: toneColor(theme, iniPop.st.tone) }}>
+                <span className="chip" style={{ background: toneColor(theme, iniPop.st.tone === 'risk' ? 'watch' : iniPop.st.tone) + '22', color: toneColor(theme, iniPop.st.tone === 'risk' ? 'watch' : iniPop.st.tone) }}>
                   {{ risk: 'At risk', watch: 'Watch', ok: 'On track', done: 'Done', maybe: 'Not committed' }[iniPop.st.tone]}
                 </span>
-                <button className="icon-btn small" aria-label="Close" onClick={() => props.onSelect(null)}><Icon name="close" size={12} /></button>
+                <button className="icon-btn close-btn" aria-label="Close" onClick={() => props.onSelect(null)}><Icon name="close" size={16} strokeWidth={1.75} /></button>
               </div>
               <div className="popover-title">{ini.title}</div>
               <div className="popover-when">{iniPop.when}</div>
               {iniPop.facts.length > 0 && (
                 <dl className="facts">
                   {iniPop.facts.map((f) => (
-                    <div key={f.k}><dt>{f.k}</dt><dd style={f.tone ? { color: toneColor(theme, 'risk') } : undefined}>{f.v}</dd></div>
+                    <div key={f.k}><dt>{f.k}</dt><dd style={f.tone ? { color: toneColor(theme, 'watch') } : undefined}>{f.v}</dd></div>
                   ))}
                 </dl>
               )}
               {props.renderPopoverActions?.(`#${ini.id}`)}
             </div>
           )}
-          {popover && anchor && (
-            <div className="popover" role="dialog" aria-label={itemTitle(doc, popover.item)} style={{ left: popX, top: HEADER_H + popY, width: popW }}>
-              <div className="popover-head">
-                <span className="chip" style={{ background: popover.c.soft, color: popover.c.text === '#FFFFFF' ? popover.c.border : popover.c.text }}>{popover.ph.name}</span>
-                {popover.item.fixed && <span className="chip subtle" title="Agreed date. Claude won't move it unless you ask."><Icon name="lock" size={11} /> Fixed date</span>}
-                {popover.item.done && <span className="chip subtle">Done</span>}
-                <button className="icon-btn small" aria-label="Close" onClick={() => props.onSelect(null)}><Icon name="close" size={12} /></button>
+          {popover && cardAt && (
+            // The selected phase's card: name and dates, a problem if there is one, what it waits on, and its actions.
+            <div className="popover phase-card" role="dialog" aria-label={itemTitle(doc, popover.item)} onPointerDown={(e) => e.stopPropagation()}
+              style={{ left: Math.max(8, Math.min(cardAt.x, layout.width - 296)), top: HEADER_H + (cardAt.y + 8 + 230 < layout.height + 120 ? cardAt.y + 8 : Math.max(0, cardAt.top - 230)) }}>
+              <div className="pc-head">
+                <div className="pc-name">
+                  <span className="pc-type" style={{ background: popover.c.soft, color: popover.c.text, borderColor: popover.c.border }}>
+                    {isEvent(doc, popover.item)
+                      ? <span className="sw-ms" style={{ background: popover.c.border, borderColor: popover.c.border }} />
+                      : <span className={`sw-bar ${popover.ph.style}`} style={{ background: popover.c.fill, borderColor: popover.c.border }} />}
+                    {popover.ph.name}
+                  </span>
+                  <div className="pc-title">{itemTitle(doc, popover.item)}</div>
+                  <div className="pc-when">{popover.when}{popover.weeks > 1 && !isEvent(doc, popover.item) ? ` · ${popover.weeks} weeks` : ''}</div>
+                </div>
+                <button className="icon-btn close-btn" aria-label="Close" onClick={() => props.onSelect(null)}><Icon name="close" size={16} strokeWidth={1.75} /></button>
               </div>
-              <div className="popover-title">{itemTitle(doc, popover.item)}</div>
-              <div className="popover-when">{popover.when}</div>
-              {popover.facts.length > 0 && (
-                <dl className="facts">
-                  {popover.facts.map((f) => (
-                    <div key={f.k}><dt>{f.k}</dt><dd style={f.tone ? { color: toneColor(theme, 'risk') } : undefined}>{f.v}</dd></div>
-                  ))}
-                </dl>
+              {popover.facts.find((f) => f.tone) && (
+                <div className="pc-problem">{popover.facts.find((f) => f.tone)!.k === 'Problem' ? '' : `${popover.facts.find((f) => f.tone)!.k}: `}{popover.facts.find((f) => f.tone)!.v}</div>
               )}
+              {([['Depends on', popover.after], ['Required for', popover.before]] as const).map(([head, list]) => list.length > 0 && (
+                <div key={head} className="pc-deps">
+                  <div className="pc-deps-head">{head}</div>
+                  {list.map((a) => {
+                    // Depends on: `a` comes first. Required for: this phase does.
+                    const [from, to] = head === 'Depends on' ? [a.id, popover.item.id] : [popover.item.id, a.id];
+                    const me = itemTitle(doc, popover.item);
+                    return (
+                      <div key={a.id} className={`pc-dep${a.done ? ' done' : ''}`}>
+                        <button className="pc-dep-open" onClick={() => selectItem(a.id)} title={`Open ${a.title}`}>
+                          <span className={a.ev ? 'sw-ms' : 'sw-bar'} style={{ background: a.color, borderColor: a.border }} />
+                          <span className="pc-dep-title">{a.title}</span>
+                          <span className="pc-dep-when">{a.done ? 'Done' : a.when}</span>
+                        </button>
+                        {props.onUnlink && !props.readOnly && (
+                          <button className="icon-btn small pc-dep-x" onClick={() => props.onUnlink!(from, to)}
+                            aria-label={head === 'Depends on' ? `${me} no longer depends on ${a.title}` : `${a.title} no longer depends on ${me}`}
+                            title="Remove this dependency">
+                            <Icon name="close" size={14} strokeWidth={2} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
               {props.renderPopoverActions?.(popover.item.id)}
             </div>
           )}
@@ -179,18 +839,149 @@ export function Chart(props: ChartProps) {
   );
 }
 
-function Label({ row, theme, onToggle, onOpen, openLabel = 'Open' }: { row: Row; theme: Theme; onToggle: (id: string) => void; onOpen?: (id: string) => void; openLabel?: string }) {
-  const flag = row.status && (row.status.tone === 'risk' || row.status.tone === 'watch');
+const LANE_CHOICES: Array<{ mode: LaneMode; name: string; hint: string }> = [
+  { mode: 'auto', name: 'Auto', hint: 'One line, with extra lanes only where phases overlap' },
+  { mode: 'one', name: 'One line', hint: 'Everything on one line, even when phases overlap' },
+  { mode: 'split', name: 'A lane per phase', hint: 'Each phase on its own lane' },
+];
+
+/** The lanes button on an initiative's name: choose one line, auto or a lane per phase. */
+function LanesMenu({ row, defaultMode, onLanes }: { row: Row; defaultMode: LaneMode; onLanes: (id: string, mode: LaneMode | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+  const info = row.lanes!;
+  // Assist: overlapping phases squeezed onto one line.
+  const squeezed = info.mode === 'one' && info.overlaps;
+  const pick = (mode: LaneMode | null) => { setOpen(false); onLanes(row.initiativeId!, mode); };
   return (
-    <div className={`label label-${row.kind}${row.undecided ? ' undecided' : ''}`} style={{ height: row.h, paddingLeft: 8 + row.depth * 18 }} title={row.status?.text}>
+    <div className="lanes-menu" ref={ref}>
+      <button className={`label-open lanes-btn${squeezed ? ' warn' : ''}${info.own ? ' set' : ''}`} aria-haspopup="menu" aria-expanded={open}
+        aria-label={`Lanes for ${row.title}`} data-tip={squeezed ? 'Phases overlap on one line · choose lanes' : 'Lanes'} onClick={() => setOpen(!open)}>
+        <Icon name="lanes" size={13} />
+      </button>
+      {open && (
+        <div className="lanes-pop" role="menu" aria-label={`Lanes for ${row.title}`}>
+          {squeezed && <p className="lanes-note">Some phases overlap and are drawn over each other. Auto gives them their own lanes.</p>}
+          {LANE_CHOICES.map((c) => (
+            <button key={c.mode} role="menuitemradio" aria-checked={info.mode === c.mode} onClick={() => pick(c.mode)}>
+              <span className="lanes-check">{info.mode === c.mode && <Icon name="check" size={12} />}</span>
+              <span><b>{c.name}{c.mode === 'auto' && info.overlaps && info.mode !== 'auto' ? ' (recommended)' : ''}</b><small>{c.hint}</small></span>
+            </button>
+          ))}
+          {info.own && (
+            <button role="menuitem" className="lanes-reset" onClick={() => pick(null)}>
+              <span className="lanes-check" /><span>Use the plan's default ({LANE_CHOICES.find((c) => c.mode === defaultMode)!.name})</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Add here": every kind of phase, timelines first, then milestones. */
+function AddHere({ doc, theme, at, onPick, onClose }: {
+  doc: Doc; theme: Theme; at: { iniId: string; day: Day; x: number; y: number }; onPick: (phaseId: string) => void; onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const out = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } };
+    document.addEventListener('mousedown', out);
+    window.addEventListener('keydown', esc, true);
+    window.addEventListener('scroll', onClose, true);
+    return () => { document.removeEventListener('mousedown', out); window.removeEventListener('keydown', esc, true); window.removeEventListener('scroll', onClose, true); };
+  }, [onClose]);
+  const ini = doc.initiatives.find((i) => i.id === at.iniId);
+  const suggested = nextPhase(doc, at.iniId, at.day)?.id;
+  const bars = doc.phases.filter((p) => p.style !== 'milestone');
+  const events = doc.phases.filter((p) => p.style === 'milestone');
+  const h = 72 + bars.length * 33 + (events.length ? 40 + events.length * 33 : 0);
+  const item = (p: (typeof doc.phases)[number]) => {
+    const c = themedColors(phaseColors(p.color), theme);
+    return (
+      <button key={p.id} role="menuitem" className="menu-item" autoFocus={p.id === suggested} onClick={() => onPick(p.id)}>
+        {p.style === 'milestone'
+          ? <span className="sw-ms" style={{ background: c.border, borderColor: c.border }} />
+          : <span className={`sw-bar ${p.style}`} style={{ background: c.fill, borderColor: c.border }} />}
+        <span className="grow">{p.name}</span>
+        {p.anywhere && <span className="faint small">waiting on others</span>}
+      </button>
+    );
+  };
+  return (
+    <div ref={ref} className="menu add-here" role="menu" aria-label="Add here"
+      style={{ position: 'fixed', left: Math.max(8, Math.min(at.x, window.innerWidth - 268)), top: Math.max(8, Math.min(at.y + 8, window.innerHeight - h - 8)), right: 'auto', width: 260 }}>
+      <div className="add-here-h"><b>Add from {formatShort(at.day)}</b><span>{ini?.title ?? 'this initiative'}</span></div>
+      {bars.length > 0 && <div className="menu-h sub">Timeline</div>}
+      {bars.map(item)}
+      {events.length > 0 && <><div className="menu-sep" /><div className="menu-h sub">Milestone</div>{events.map(item)}</>}
+    </div>
+  );
+}
+
+/** Left padding for a row: initiatives line up with their goal's name, which sits after the 24px chevron and a 6px gap. */
+const indent = (depth: number) => 8 + (depth ? 30 + (depth - 1) * 18 : 0);
+
+function Label({ row, theme, onToggle, onOpen, openLabel = 'Open', onLanes, defaultLanes = 'auto', onSelectInitiative, onSelectVision, onAddRow, on, onGrab, dragging, onHover, lit, onRename, editValue, editPlaceholder, onSelectTask, team }: {
+  row: Row; theme: Theme; onToggle: (id: string) => void; onOpen?: (id: string) => void; openLabel?: string;
+  onGrab?: (row: Row, e: React.PointerEvent) => void; dragging?: boolean;
+  onHover?: (over: boolean) => void; lit?: boolean; onRename?: (title: string) => void;
+  /** Phase rows: the name of its own (empty = the phase's name), shown when editing. */
+  editValue?: string; editPlaceholder?: string; onSelectTask?: () => void;
+  team?: { name: string; open: () => void } | null;
+  onLanes?: (id: string, mode: LaneMode | null) => void; defaultLanes?: LaneMode;
+  onSelectInitiative?: (id: string) => void; onSelectVision?: (id: string) => void; onAddRow?: (visionId: string | null) => void; on?: boolean;
+}) {
+  if (row.kind === 'add') {
+    return (
+      <div className="label label-add" style={{ height: row.h, paddingLeft: indent(row.depth) }}>
+        {onAddRow && <button className="add-row" onClick={() => onAddRow(row.addTo ?? null)}><Icon name="plus" size={12} strokeWidth={2} /> {row.title}</button>}
+      </div>
+    );
+  }
+  const flag = row.status && (row.status.tone === 'risk' || row.status.tone === 'watch');
+  const select = row.kind === 'initiative' && onSelectInitiative ? () => onSelectInitiative(row.initiativeId!)
+    : row.kind === 'vision' && onSelectVision && row.visionId ? () => onSelectVision(row.visionId)
+    : row.kind === 'task' && onSelectTask ? onSelectTask : null;
+  const [editing, setEditing] = useState(false);
+  const start = editValue ?? row.title;
+  const finish = (value: string | null) => {
+    setEditing(false);
+    if (value === null) return;
+    const t = value.replace(/\s+/g, ' ').trim();
+    if (t !== start) onRename?.(t);
+  };
+  return (
+    <div className={`label label-${row.kind}${row.undecided ? ' undecided' : ''}${on ? ' on' : ''}${onGrab ? ' movable' : ''}${dragging ? ' dragging' : ''}${lit ? ' lit' : ''}`}
+      onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
+      onPointerDown={onGrab ? (e) => { if (!(e.target as HTMLElement).closest('.toggle, .label-open, .blocked-tag, .team-tag, [role="menu"]')) onGrab(row, e); } : undefined}
+      // A row with several lanes keeps its name level with the first one.
+      style={{ height: row.h, paddingLeft: indent(row.depth), ...(row.kind === 'initiative' && (row.lanes?.count ?? 1) > 1 ? { alignItems: 'flex-start', paddingTop: 'calc(9px * var(--k, 1))' } : {}) }}>
       {row.canToggle ? (
         <button className="toggle" aria-expanded={row.expanded} aria-label={`${row.expanded ? 'Collapse' : 'Expand'} ${row.title}`} onClick={() => onToggle(row.visionId)}>
           <Icon name="chevron" size={12} style={{ transform: row.expanded ? 'rotate(90deg)' : undefined }} />
         </button>
       ) : row.kind === 'vision' ? <span className="toggle-space" /> : null}
-      {row.kind === 'task' && row.phaseColor && <span className="swatch" style={{ background: row.phaseColor.fill, borderColor: row.phaseColor.border }} />}
-      <span className="label-text">{row.title}</span>
-      {flag && <span className="dot" aria-label={row.status!.text} style={{ background: toneColor(theme, row.status!.tone) }} />}
+      {row.kind === 'task' && row.phaseColor && <span className="swatch" style={{ background: themedColors(row.phaseColor, theme).fill, borderColor: themedColors(row.phaseColor, theme).border }} />}
+      {editing
+        ? <input className="label-edit" defaultValue={start} placeholder={editPlaceholder} aria-label={`Rename ${row.title}`} autoFocus
+            onFocus={(e) => e.currentTarget.select()} onPointerDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') finish(e.currentTarget.value); else if (e.key === 'Escape') finish(null); }}
+            onBlur={(e) => finish(e.currentTarget.value)} />
+        : select ? <button className="label-text label-btn" onClick={select} onDoubleClick={onRename ? () => setEditing(true) : undefined} title={onRename ? 'Double-click to rename' : undefined}>{row.title}</button>
+        : <span className="label-text">{row.title}</span>}
+      {row.blocked !== undefined && <span className="blocked-tag" tabIndex={0} data-tip={row.blocked ? `Blocked: ${row.blocked}` : 'Blocked (no reason given)'}>Blocked</span>}
+      {onLanes && row.lanes && <LanesMenu row={row} defaultMode={defaultLanes} onLanes={onLanes} />}
+      {team && <button className="team-tag" title={`From ${team.name}. Click to open that plan.`} onClick={(e) => { e.stopPropagation(); team.open(); }}>{team.name}</button>}
+      {flag && <span className="dot status-dot" tabIndex={0} role="img" aria-label={row.status!.text} data-tip={row.status!.text} style={{ background: toneColor(theme, row.status!.tone) }} />}
+      {onGrab && <span className="grip" title="Drag to reorder" aria-hidden><Icon name="grip" size={14} strokeWidth={2.4} /></span>}
       {onOpen && row.kind === 'vision' && (
         <button className="label-open" title={`${openLabel}: ${row.title}`} aria-label={`${openLabel}: ${row.title}`} onClick={() => onOpen(row.visionId)}>
           <Icon name="right" size={12} />
@@ -198,4 +989,30 @@ function Label({ row, theme, onToggle, onOpen, openLabel = 'Open' }: { row: Row;
       )}
     </div>
   );
+}
+
+/** Outlines where a proposed change would put things, and thin lines where a baseline had them. */
+function Overlays({ doc, layout, theme, ghost, baseline }: { doc: Doc; layout: Layout; theme: Theme; ghost: Doc | null; baseline: Doc | null }) {
+  const X = (d: Day) => Math.round((d - layout.start) * layout.ppd);
+  const shown = new Set(layout.rows.filter((r) => r.kind === 'initiative' || r.kind === 'task').map((r) => r.initiativeId));
+  const out: ReactNode[] = [];
+  for (const it of doc.items) {
+    const y = layout.itemY.get(it.id);
+    if (y === undefined || !shown.has(it.initiativeId)) continue;
+    const ms = isEvent(doc, it);
+    const b = baseline?.itemById.get(it.id);
+    if (b && (b.start !== it.start || b.end !== it.end)) {
+      out.push(ms
+        ? <rect key={`b${it.id}`} x={X(b.start) + layout.ppd / 2 - 3} y={y + 12} width={6} height={6} transform={`rotate(45 ${X(b.start) + layout.ppd / 2} ${y + 15})`} fill={theme.faint} opacity="0.7"><title>Baseline: {formatShort(b.start)}</title></rect>
+        : <rect key={`b${it.id}`} x={X(b.start)} y={y + 13} width={Math.max(3, X(b.end + 1) - X(b.start))} height={3} rx="1.5" fill={theme.faint} opacity="0.7"><title>Baseline: {formatShort(b.start)} – {formatShort(b.end)}</title></rect>);
+    }
+    const g = ghost?.itemById.get(it.id);
+    if (g && (g.start !== it.start || g.end !== it.end)) {
+      const cx = X(g.start) + layout.ppd / 2;
+      out.push(ms
+        ? <rect key={`g${it.id}`} x={cx - 7} y={y - 7} width={14} height={14} transform={`rotate(45 ${cx} ${y})`} fill="none" stroke={theme.accent} strokeWidth="1.5" strokeDasharray="3 2" />
+        : <rect key={`g${it.id}`} x={X(g.start) + 0.75} y={y - 11} width={Math.max(6, X(g.end + 1) - X(g.start)) - 1.5} height={22} rx="5" fill={theme.accent} fillOpacity="0.08" stroke={theme.accent} strokeWidth="1.5" strokeDasharray="4 3" />);
+    }
+  }
+  return <g style={{ pointerEvents: 'none' }}>{out}</g>;
 }

@@ -1,0 +1,9 @@
+space "Lumen company roadmap"
+today 2026-11-27
+year starts Apr
+range Sep 2026 .. Aug 2027
+
+team cards     cards.plan     "Cards"
+team platform  platform.plan  "Platform"
+team risk      risk.plan      "Risk and compliance"
+team growth    growth.plan    "Growth"

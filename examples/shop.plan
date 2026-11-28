@@ -1,0 +1,71 @@
+plan "Shopping roadmap"
+range Aug 2026 .. Jul 2027
+today 2026-11-27
+year starts Feb
+brand name "Harbor"
+rule buffer 2w before launch
+
+process "Discovery → Design → Build → Beta → Launch"
+phase discovery "Discovery"      blue    dashed   optional
+phase design    "Design"         blue    solid    optional
+phase build     "Build"          blue    solid    required
+phase wait      "External wait"  indigo  hatched  optional anywhere
+phase beta      "Beta"           green   solid    optional
+phase launch    "Launch"         green   milestone required
+
+# Checkout that never gets in the way
+## One-tap reorder
+design    Aug 3 .. Aug 21     reorder-design   done
+build     Aug 24 .. Oct 2     reorder-build    after reorder-design  done
+launch    Oct 13              reorder-launch   after reorder-build   done
+
+## Apple Pay and Google Pay
+build     Sep 7 .. Oct 16     wallets-build    done
+wait      Oct 19 .. Nov 13    apple-review     "Apple Pay merchant review"  by Apple   after wallets-build
+wait      Oct 19 .. Nov 6     google-review    "Google Pay review"          by Google  after wallets-build  done
+beta      Nov 30 .. Jan 8     wallets-beta     after apple-review google-review
+launch    Jan 14              wallets-launch   after wallets-beta  fixed
+
+## Substitutions you approve  Oct .. Mar 2027
+discovery Oct 5 .. Oct 30     subs-discovery
+design    Nov 2 .. Dec 4      subs-design
+build     Dec 7 .. Feb 12     subs-build       after subs-design data:sub-model
+beta      Feb 15 .. Mar 19    subs-beta        after subs-build
+launch    Apr 6?              subs-launch      after subs-beta
+
+# Grow the weekly shop
+## Family accounts  lanes split
+discovery Sep 14 .. Oct 9     family-discovery  done
+design    Oct 12 .. Nov 20    family-design    after family-discovery  done
+build     Dec 16 .. ~Feb 26   family-build     after family-design platform:shared-identity
+beta      Mar 1 .. Apr 2      family-beta      after family-build wallets-launch
+launch    Apr 19              family-launch    after family-beta
+
+## Loyalty points  blocked "Finance hasn't agreed how points are accounted for"
+discovery Nov 9 .. Dec 4      loyalty-discovery
+build     Jan 4 .. Mar 12     loyalty-build    after loyalty-discovery
+launch    Mar 29              loyalty-launch   after loyalty-build
+
+## Gift cards  Apr .. Jun 2027
+
+## Personalised offers
+build     Jun 1 2027 .. Jul 9 2027   offers-build   after loyalty-launch data:offer-model
+launch    Jul 26 2027         offers-launch    after offers-build
+
+# Delivery promises customers can trust
+## Live order tracking  Dec .. Mar 2027
+design    Oct 5 .. Oct 30     tracking-design  done
+build     Dec 2 .. Jan 15     tracking-build   after tracking-design delivery:driver-app-gps
+wait      Dec 1 .. Jan 22     maps-licence     "Maps licence renewal"  by Mapbox
+beta      Jan 25 .. Feb 19    tracking-beta    after tracking-build maps-licence
+launch    Mar 8               tracking-launch  after tracking-beta  fixed
+
+## Delivery slot picker  lanes one
+design    Jan 4 .. Feb 26     slots-design
+build     Feb 16 .. Mar 19    slots-build      after delivery:slot-engine
+launch    Apr 5               slots-launch     after slots-build
+
+# Undecided
+## Recipe bundles             maybe Apr .. Jun 2027
+## Grocery subscriptions      maybe May .. Jul 2027
+## Click and collect lockers  maybe

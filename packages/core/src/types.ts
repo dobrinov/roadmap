@@ -39,9 +39,11 @@ export interface Item {
   form: WhenForm;
   label?: string;
   by?: string;
+  /** The line it is drawn on inside its initiative (1 = top), when someone placed it there. */
+  lane?: number;
   after: string[];
   done: boolean;
-  /** An agreed, committed date. Flexible (goal) dates are the default. */
+  /** A date agreed by all stakeholders (`fixed` in the file). Goal dates, which may move, are the default. */
   fixed: boolean;
   /** 0-based line index in the file. */
   line: number;
@@ -64,13 +66,41 @@ export interface Initiative {
   visionId: string;
   items: Item[];
   maybe?: MaybeWindow;
+  /** Flagged as blocked on its heading: `## Title  blocked "reason"`. The reason may be empty. */
+  blocked?: { reason: string };
+  /** A planned timeframe written on the heading (`## Title  Jan .. Mar 2027`), with or without phases. */
+  window?: { start: Day; end: Day; text: string };
+  /** How its phases are laid out on the chart: `## Title  lanes one`. Unset follows the plan's `lanes` line. */
+  lanes?: LaneMode;
 }
+
+/**
+ * auto: one line, with extra lanes only where phases overlap.
+ * one: everything on one line, overlaps and all.
+ * split: a lane for each phase (launches sit on the lane of what they follow).
+ */
+export type LaneMode = 'auto' | 'one' | 'split';
+export const LANE_MODES: LaneMode[] = ['auto', 'one', 'split'];
 
 export interface Vision {
   id: string;
   title: string;
   line: number;
   initiatives: Initiative[];
+}
+
+/**
+ * A recorded change to an approved phase's dates (`moved <id> <from> to <to> on <day>` in the file), kept so it can be
+ * shared with stakeholders. Deleting the line leaves it out; `shared` marks it as already communicated.
+ */
+export interface DateChange {
+  id: string;
+  from: { start: Day; end: Day };
+  to: { start: Day; end: Day };
+  /** The day it was recorded. */
+  on: Day;
+  shared: boolean;
+  line: number;
 }
 
 export interface Diagnostic {
@@ -85,6 +115,10 @@ export interface Doc {
   title?: string;
   range?: { start: Day; end: Day };
   today?: Day;
+  /** The month (0 = January) the financial year starts in; quarters count from it. */
+  yearStart: number;
+  /** The plan's default lane layout for initiatives (`lanes one`); 'auto' when unset. */
+  lanes: LaneMode;
   brand: Brand;
   rules: Rule[];
   processName?: string;
@@ -95,6 +129,8 @@ export interface Doc {
   initiatives: Initiative[];
   items: Item[];
   itemById: Map<string, Item>;
+  /** Recorded date changes, in file order. */
+  dateChanges: DateChange[];
   diagnostics: Diagnostic[];
   /** Reference day used to infer years for "Mon D" dates. */
   refDay: Day;

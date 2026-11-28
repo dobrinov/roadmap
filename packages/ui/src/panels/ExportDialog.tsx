@@ -13,9 +13,12 @@ const FORMATS: Array<{ kind: ExportKind; name: string; desc: string }> = [
   { kind: 'png', name: 'PNG', desc: 'An image at 2× for Slack, email and presentations.' },
 ];
 
-export function ExportDialog({ doc, file, view, theme, logo, platform, onClose }: {
+/** Share: present it, or export it as a file. */
+export function ExportDialog({ doc, file, view, theme, logo, platform, onClose, onPresent, initialTab = 'present' }: {
   doc: Doc; file: PlanFile; view: ViewState; theme: Theme; logo: string | null; platform: Platform; onClose: () => void;
+  onPresent: () => void; initialTab?: 'present' | 'export';
 }) {
+  const [tab, setTab] = useState<'present' | 'export'>(initialTab);
   const [kind, setKind] = useState<ExportKind>('html');
   const [look, setLook] = useState<'app' | 'light' | 'dark' | 'transparent'>('app');
   const [deps, setDeps] = useState(true);
@@ -52,11 +55,24 @@ export function ExportDialog({ doc, file, view, theme, logo, platform, onClose }
 
   return (
     <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-label="Export">
+      <div className="modal share" role="dialog" aria-label="Share">
         <div className="modal-head">
-          <h2>Export</h2>
-          <button className="icon-btn small" aria-label="Close" onClick={onClose}><Icon name="close" size={12} /></button>
+          <h2>Share {doc.title ?? ''}</h2>
+          <button className="icon-btn close-btn" aria-label="Close" onClick={onClose}><Icon name="close" size={16} strokeWidth={1.75} /></button>
         </div>
+        <div className="segmented self-start" role="tablist">
+          <button role="tab" aria-selected={tab === 'present'} aria-pressed={tab === 'present'} onClick={() => setTab('present')}><Icon name="play" size={12} /> Present</button>
+          <button role="tab" aria-selected={tab === 'export'} aria-pressed={tab === 'export'} onClick={() => setTab('export')}><Icon name="export" size={12} /> Export</button>
+        </div>
+        {tab === 'present' && (
+          <>
+            <div className="export-preview" dangerouslySetInnerHTML={{ __html: svg.replace(/^<\?xml[^>]*>/, '') }} />
+            <p className="muted small">Full screen, in your colours and with your logo: a title slide with the key dates, a slide for each goal, what changed and what needs attention. You choose the slides before it starts. Arrow keys move between them, Esc leaves.</p>
+            <p className="faint small">Everyone you share the file with sees the same plan: put it in a shared drive or a git repository.</p>
+            <div className="modal-foot"><button className="primary" onClick={onPresent}><Icon name="play" size={12} /> Present <kbd className="kbd on-dark">P</kbd></button></div>
+          </>
+        )}
+        {tab === 'export' && (<>
         <div className="segmented wide" role="radiogroup" aria-label="Format">
           {formats.map((f) => <button key={f.kind} role="radio" aria-checked={kind === f.kind} aria-pressed={kind === f.kind} onClick={() => { setKind(f.kind); setStatus(''); }}>{f.name}</button>)}
         </div>
@@ -91,6 +107,7 @@ export function ExportDialog({ doc, file, view, theme, logo, platform, onClose }
         <div className="modal-foot">
           <button className="primary" onClick={run}>Export {current.name}</button>
         </div>
+        </>)}
       </div>
     </div>
   );

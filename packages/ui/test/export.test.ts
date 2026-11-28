@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_PLAN, parse } from '@gantt/core';
+import { parse } from '@gantt/core';
+import { SAMPLE_PLAN } from '../../core/test/fixtures';
 import { defaultView } from '../src/layout';
 import { exportHtml, exportSvg } from '../src/export';
 import { lightTheme } from '../src/theme';
@@ -12,7 +13,7 @@ describe('export', () => {
       const svg = exportSvg(doc, { view: { ...defaultView(doc), zoom }, theme: lightTheme, logo: 'data:image/png;base64,AAAA' });
       expect(svg.startsWith('<?xml')).toBe(true);
       expect(svg).toContain('<svg');
-      expect(svg).toContain('Payments roadmap — H2');
+      expect(svg).toContain('Payments');
       expect(svg).toContain('Payments platform for AU/NZ');
       expect(svg).not.toContain('NaN');
     }

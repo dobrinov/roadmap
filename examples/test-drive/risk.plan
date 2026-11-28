@@ -1,0 +1,29 @@
+plan "Risk and compliance roadmap"
+range Sep 2026 .. Aug 2027
+today 2026-11-27
+year starts Apr
+brand name "Lumen"
+
+process "Discovery → Build → Live"
+phase discovery  "Discovery"      violet  dashed     optional
+phase build      "Build"          blue    solid      required
+phase wait       "External wait"  indigo  hatched    optional anywhere
+phase live       "Live"           green   milestone  required
+
+# Stay compliant
+## KYC refresh
+discovery  Oct 12 .. Nov 6    kyc-discovery  done
+build      Nov 9 .. Feb 26    kyc-build      after kyc-discovery
+live       Mar 8              kyc-refresh    "New KYC checks live"  after kyc-build
+
+## Fraud scoring v3
+discovery  Dec 1 .. Jan 15    fraud-discovery
+build      Feb 1 .. Mar 12    fraud-build    after fraud-discovery cards:apple-pay-and-google-pay
+live       Apr 2              fraud-live     after fraud-build
+
+## Regulator audit
+wait       Jan 18 .. Feb 19   audit          "FCA audit"  by FCA
+live       Mar 1              audit-closed   "Audit closed"  after audit  fixed
+
+# Undecided
+## Open banking licence  maybe Apr .. Jun 2027

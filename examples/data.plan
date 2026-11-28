@@ -1,18 +1,33 @@
-plan "Data roadmap"
-range Aug 2026 .. Jun 2027
+plan "Data and pricing roadmap"
+range Aug 2026 .. Jul 2027
 today 2026-11-27
-brand name "Data"
+year starts Feb
+brand name "Harbor"
 
-process "Discovery → Build → Live"
-phase discovery "Discovery"  teal    dashed optional
-phase build     "Build"      blue    solid required
-phase live      "Live"       green   milestone required
+process "Explore → Build → Live"
+phase explore  "Explore"  blue    dashed   optional
+phase build    "Build"    blue    solid    required
+phase live     "Live"     green   milestone required
 
-# Trust and safety
-## Fraud scoring for cards
-discovery  Jan 4 .. Feb 12    fraud-discovery  after payments:virtual-cards
-build      Feb 15 .. Mar 26   fraud-build
-live       Mar 31             fraud-live
+# Fair prices
+## Price checker
+build    Aug 17 .. Sep 25     price-build      done
+live     Oct 6                price-live       "Price checker live"  after price-build  done
+
+# Better guesses
+## Substitution model
+explore  Sep 7 .. Oct 16      sub-explore      done
+build    Oct 19 .. Dec 11     sub-build        after sub-explore
+live     Dec 18               sub-model        "Substitution model live"  after sub-build
+
+## Demand forecast
+explore  Nov 2 .. Nov 27      forecast-explore
+build    Nov 30 .. Feb 5      forecast-build   after forecast-explore
+live     Feb 15               demand-forecast  "Forecast in every store"  after forecast-build
+
+## Offer targeting
+build    Apr 5 .. May 14      offer-build      after shop:loyalty-build
+live     May 24               offer-model      "Offer model live"  after offer-build
 
 # Undecided
-## Spend insights v2   maybe Feb .. May
+## Dynamic delivery fees  maybe Mar .. Jun 2027

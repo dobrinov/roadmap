@@ -1,20 +1,41 @@
 import type { Layout, Row, Seg } from './layout';
-import type { Theme } from './theme';
+import { type Theme, themedColors } from './theme';
 
 export interface MarkHandlers {
   selected?: string | null;
-  onPick?: (itemId: string, anchor: { x: number; y: number }) => void;
+  /** `y` is the bottom of what was clicked and `top` its top, both in chart coordinates. */
+  onPick?: (itemId: string, anchor: { x: number; y: number; top: number }) => void;
   onEnter?: (itemId: string) => void;
   onLeave?: () => void;
+  /** Hovering a bar: its whole name, its dates and where the bar is (chart coordinates). `null` on leaving. */
+  onTip?: (tip: { text: string; when?: string; x: number; y: number; w: number } | null) => void;
+  /** While hovering: the hovered item and everything linked to it. The rest fades back. */
+  related?: Set<string> | null;
+  /** Bars and launches can be dragged (the chart handles the pointer); bars get a handle on their right end. */
+  draggable?: boolean;
+}
+
+/** A drag in progress: the item and how far it has moved (or, resizing, how much longer it is) in pixels. */
+/** `resize` drags the end, `resize-start` the start. */
+export interface DragState { id: string; mode: 'move' | 'resize' | 'resize-start'; dx: number; dy?: number }
+
+function segIds(s: Seg, row: Row): string[] {
+  switch (s.kind) {
+    case 'bar': return s.itemIds;
+    case 'ms': case 'tail': return [s.itemId];
+    case 'pill': return s.pickId ? [s.pickId] : row.itemIds ?? [];
+    default: return [];
+  }
 }
 
 const safeId = (s: string) => s.replace(/[^a-zA-Z0-9]/g, '');
 
 /** <defs> for hatched fills and soft (fading) ends, one per colour in use. */
-export function MarkDefs({ layout }: { layout: Layout }) {
+export function MarkDefs({ layout, theme }: { layout: Layout; theme: Theme }) {
   const hatch = new Map<string, { fill: string; border: string }>();
   const soft = new Map<string, string>();
-  for (const r of layout.rows) for (const s of r.segs) {
+  for (const r of layout.rows) for (const s0 of r.segs) {
+    const s = themedSeg(s0, theme);
     if (s.kind === 'bar' && s.style === 'hatched') hatch.set(safeId(s.colors.border), s.colors);
     if (s.kind === 'bar' && s.soft) soft.set(safeId(s.colors.fill), s.colors.fill);
   }
@@ -23,7 +44,7 @@ export function MarkDefs({ layout }: { layout: Layout }) {
       {[...hatch].map(([id, c]) => (
         <pattern key={id} id={`hatch-${id}`} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <rect width="7" height="7" fill={c.fill} />
-          <rect width="2" height="7" fill={c.border} opacity="0.45" />
+          <rect width="2" height="7" fill={c.border} opacity="0.28" />
         </pattern>
       ))}
       {[...soft].map(([id, fill]) => (
@@ -36,25 +57,29 @@ export function MarkDefs({ layout }: { layout: Layout }) {
   );
 }
 
-function Lock({ x, y, color }: { x: number; y: number; color: string }) {
-  return (
-    <g transform={`translate(${x},${y})`} aria-hidden="true">
-      <rect x="0" y="3.5" width="7" height="5.5" rx="1" fill={color} />
-      <path d="M1.5 3.6V2.5a2 2 0 0 1 4 0v1.1" fill="none" stroke={color} strokeWidth="1.2" />
-    </g>
-  );
+/** A bar whose left and/or right ends are rounded (the joins inside a collapsed timeline stay square). */
+function roundedBar(x: number, y: number, w: number, h: number, r: number, ends: { l: boolean; r: boolean }): string {
+  const rl = ends.l ? Math.min(r, w / 2) : 0;
+  const rr = ends.r ? Math.min(r, w / 2) : 0;
+  return `M${x + rl} ${y}H${x + w - rr}${rr ? `Q${x + w} ${y} ${x + w} ${y + rr}V${y + h - rr}Q${x + w} ${y + h} ${x + w - rr} ${y + h}` : `V${y + h}`}H${x + rl}${rl ? `Q${x} ${y + h} ${x} ${y + h - rl}V${y + rl}Q${x} ${y} ${x + rl} ${y}` : `V${y}`}Z`;
 }
 
-function SegMark({ s, theme, h, rowY }: { s: Seg; theme: Theme; h: MarkHandlers; rowY: number }) {
+/** A mark with its phase colours adjusted for a dark page. */
+function themedSeg(s: Seg, theme: Theme): Seg {
+  return theme.dark && 'colors' in s && s.colors ? { ...s, colors: themedColors(s.colors, theme) } as Seg : s;
+}
+
+function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme; h: MarkHandlers; rowY: number; quiet: boolean; k?: number }) {
+  const s = themedSeg(s0, theme);
   const interactive = !!h.onPick;
-  const pick = (id: string, x: number, y: number) => (interactive ? {
-    onClick: () => h.onPick!(id, { x, y: rowY + y }),
+  const pick = (id: string, x: number, y: number, top: number = y) => (interactive ? {
+    onClick: () => h.onPick!(id, { x, y: rowY + y, top: rowY + top }),
     onMouseEnter: () => h.onEnter?.(id),
     onMouseLeave: () => h.onLeave?.(),
     style: { cursor: 'pointer' },
     role: 'button',
     tabIndex: 0,
-    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); h.onPick!(id, { x, y: rowY + y }); } },
+    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); h.onPick!(id, { x, y: rowY + y, top: rowY + top }); } },
   } : {});
 
   switch (s.kind) {
@@ -62,20 +87,49 @@ function SegMark({ s, theme, h, rowY }: { s: Seg; theme: Theme; h: MarkHandlers;
       const sel = !s.compact && !!h.selected && s.itemIds.includes(h.selected);
       const r = s.compact ? 3 : 5;
       const fill = s.style === 'hatched' ? `url(#hatch-${safeId(s.colors.border)})` : s.soft ? `url(#soft-${safeId(s.colors.fill)})` : s.colors.fill;
-      const handlers = s.compact ? {} : pick(s.itemIds[0]!, s.x, s.top + s.h);
+      const picked = s.compact ? {} : pick(s.itemIds[0]!, s.x, s.top + s.h, s.top);
+      const full = s.full;
+      const handlers = full && h.onTip ? {
+        ...picked,
+        onMouseEnter: () => { if (interactive) h.onEnter?.(s.itemIds[0]!); h.onTip!({ text: full, when: s.when, x: s.x, y: rowY + s.top, w: s.w }); },
+        onMouseLeave: () => { if (interactive) h.onLeave?.(); h.onTip!(null); },
+      } : picked;
+      const drag = !!h.draggable && !s.compact && s.itemIds.length === 1;
       return (
-        <g {...handlers} opacity={s.done ? 0.6 : 1} aria-label={s.compact ? undefined : s.tip} aria-hidden={s.compact || undefined}>
-          <title>{s.tip}</title>
+        <g {...handlers} {...(drag ? { 'data-drag': s.itemIds[0], style: { cursor: 'grab' } } : {})} opacity={s.done ? 0.6 : 1} aria-label={s.compact ? undefined : s.tip} aria-hidden={s.compact || undefined}>
+          {!quiet && !(s.full && h.onTip) && <title>{s.tip}</title>}
           {sel && <rect x={s.x - 3} y={s.top - 3} width={s.w + 6} height={s.h + 6} rx={r + 2} fill="none" stroke={theme.text} strokeWidth="1.5" />}
-          <rect
-            x={s.x + 0.75} y={s.top + 0.75} width={Math.max(1, s.w - 1.5)} height={s.h - 1.5} rx={r}
-            fill={fill} stroke={s.colors.border} strokeWidth="1.5" strokeDasharray={s.style === 'dashed' ? '4 3' : undefined}
-          />
-          {s.fixed && !s.compact && s.w > 26 && <Lock x={s.x + s.w - 13} y={s.top + s.h / 2 - 5} color={s.colors.text} />}
+          {s.compact
+            // Thin bars (a collapsed group's stacked chart) are filled solid; dashed and striped phases a little lighter.
+            ? <path d={roundedBar(s.x, s.top, Math.max(1, s.w), s.h, Math.min(6, s.h / 2), s.ends ?? { l: true, r: true })} 
+                // Normal work in pale tints (lighter still for dashed and striped phases); problems in strong red.
+                fill={s.neutral ? theme.line : s.problem ? s.colors.border : s.style === 'solid' ? s.colors.fill : s.colors.soft}
+                stroke={s.neutral || s.problem || s.style === 'solid' ? 'none' : s.colors.border} strokeOpacity="0.5" strokeWidth="1" />
+            : s.ends && (!s.ends.l || !s.ends.r)
+              // Touching its neighbour: that side is square and sits on the shared edge, so the two borders become one.
+              ? <path d={roundedBar(s.x + (s.ends.l ? 0.75 : 0), s.top + 0.75, Math.max(1, s.w - (s.ends.l ? 0.75 : 0) - (s.ends.r ? 0.75 : 0)), s.h - 1.5, r, s.ends)}
+                  fill={fill} stroke={s.colors.border} strokeWidth="1.5" strokeDasharray={s.style === 'dashed' ? '4 3' : undefined} />
+              : <rect
+                  x={s.x + 0.75} y={s.top + 0.75} width={Math.max(1, s.w - 1.5)} height={s.h - 1.5} rx={r}
+                  fill={fill} stroke={s.colors.border} strokeWidth="1.5" strokeDasharray={s.style === 'dashed' ? '4 3' : undefined}
+                />}
           {s.label && (
-            <text x={s.x + 8} y={s.top + s.h / 2 + 4} fontSize="11" fontWeight="500" fill={s.colors.text} style={{ pointerEvents: 'none' }}>{s.label}</text>
+            <text x={s.label === '…' ? s.x + s.w / 2 : s.x + 8} textAnchor={s.label === '…' ? 'middle' : undefined} y={s.top + s.h / 2 + 4 * k} fontSize={11 * k} fontWeight="500" fill={s.colors.text} style={{ pointerEvents: 'none' }}
+              {...(s.style === 'hatched' ? { stroke: s.colors.fill, strokeWidth: 3, strokeLinejoin: 'round' as const, paintOrder: 'stroke' } : {})}>{s.label}</text>
           )}
+          {s.late && (() => {
+            const bw = (s.late.length * 6 + 12) * k;
+            const bx = s.x + Math.max(2, s.w - bw - 3);
+            return (
+              <g style={{ pointerEvents: 'none' }}>
+                <rect x={bx} y={s.top + s.h / 2 - 8 * k} width={bw} height={16 * k} rx={8 * k} fill={theme.watch} />
+                <text x={bx + bw / 2} y={s.top + s.h / 2 + 3.5 * k} textAnchor="middle" fontSize={10 * k} fontWeight="700" fill="#FFFFFF">{s.late}</text>
+              </g>
+            );
+          })()}
           {s.comments > 0 && !s.compact && <circle cx={s.x + s.w - 2} cy={s.top - 1} r="4" fill={theme.text} stroke={theme.surface} strokeWidth="2" />}
+          {drag && <rect data-resize="start" x={s.x - 4} y={s.top} width={Math.min(12, s.w / 3 + 4)} height={s.h} fill="transparent" style={{ cursor: 'ew-resize' }} />}
+          {drag && <rect data-resize="end" x={s.x + s.w - Math.min(8, s.w / 3)} y={s.top} width={Math.min(8, s.w / 3) + 4} height={s.h} fill="transparent" style={{ cursor: 'ew-resize' }} />}
         </g>
       );
     }
@@ -83,76 +137,122 @@ function SegMark({ s, theme, h, rowY }: { s: Seg; theme: Theme; h: MarkHandlers;
       const sel = h.selected === s.itemId;
       const half = s.size / 2;
       return (
-        <g {...pick(s.itemId, s.cx, s.cy + half)} opacity={s.done ? 0.6 : 1} aria-label={s.tip}>
-          <title>{s.tip}</title>
+        <g {...pick(s.itemId, s.cx - half, s.cy + half, s.cy - half)} {...(h.draggable ? { 'data-drag': s.itemId, style: { cursor: 'grab' } } : {})} opacity={s.done ? 0.6 : 1} aria-label={s.tip}>
+          {!quiet && <title>{s.tip}</title>}
           {sel && <rect x={s.cx - half - 3} y={s.cy - half - 3} width={s.size + 6} height={s.size + 6} transform={`rotate(45 ${s.cx} ${s.cy})`} fill="none" stroke={theme.text} strokeWidth="1.5" rx="2" />}
           <rect
             x={s.cx - half} y={s.cy - half} width={s.size} height={s.size} rx="2" transform={`rotate(45 ${s.cx} ${s.cy})`}
-            fill={s.tentative ? theme.surface : s.colors.fill} stroke={s.fixed ? theme.text : s.colors.border}
-            strokeWidth={s.fixed ? 2 : 1.5} strokeDasharray={s.tentative ? '3 2' : undefined}
+            // Fixed (agreed) dates are solid; goals that may move have a dashed outline, and a tentative one is hollow.
+            fill={s.neutral ? (s.fixed ? theme.muted : theme.surface) : s.fixed ? s.colors.border : s.tentative ? theme.surface : s.colors.soft} stroke={s.neutral ? theme.muted : s.colors.border}
+            strokeWidth="1.5" strokeDasharray={s.fixed ? undefined : '2.5 2'}
           />
           {s.showLabel && (
-            <text x={s.cx + half + 7} y={s.cy + 4} fontSize="11" fontWeight="500" fill={s.colors.border} style={{ pointerEvents: 'none' }}>
+            <text x={s.cx + half + 7 * k} y={s.cy + 4 * k} fontSize={11 * k} fontWeight="500" fill={s.colors.text}>
               {s.label}
             </text>
           )}
-          {s.fixed && s.showLabel && <Lock x={s.cx + half + 9 + s.label.length * 6.2} y={s.cy - 5} color={theme.muted} />}
         </g>
       );
     }
-    case 'tail':
+    case 'tail': {
+      // Late (amber): a thin line from when it was due to today, ending in a dot (the "+25d" badge sits on the bar).
+      const cy = s.top + s.h / 2;
       return (
-        <g {...pick(s.itemId, s.x, s.top + s.h)} aria-label={s.tip}>
-          <title>{s.tip}</title>
-          <path d={`M${s.x} ${s.top + 0.75} H${s.x + s.w - 5} Q${s.x + s.w - 0.75} ${s.top + 0.75} ${s.x + s.w - 0.75} ${s.top + 5} V${s.top + s.h - 5} Q${s.x + s.w - 0.75} ${s.top + s.h - 0.75} ${s.x + s.w - 5} ${s.top + s.h - 0.75} H${s.x}`}
-            fill="none" stroke={theme.risk} strokeWidth="1.5" strokeDasharray="4 3" />
-          {s.label && <text x={s.x + 8} y={s.top + s.h / 2 + 4} fontSize="11" fontWeight="500" fill={theme.risk} style={{ pointerEvents: 'none' }}>{s.label}</text>}
+        <g {...pick(s.itemId, s.x, s.top + s.h, s.top)} aria-label={s.tip}>
+          {!quiet && <title>{s.tip}</title>}
+          <rect x={s.x} y={s.top} width={s.w} height={s.h} fill="transparent" />
+          <line x1={s.x} x2={s.x + s.w} y1={cy} y2={cy} stroke={theme.watch} strokeWidth="2" />
+          <circle cx={s.x + s.w} cy={cy} r="3" fill={theme.watch} />
         </g>
       );
+    }
     case 'pill': {
-      const color = s.tone === 'risk' ? theme.riskSoft : s.tone === 'watch' ? theme.watchSoft : theme.grid;
-      const stroke = s.tone === 'risk' ? theme.risk : s.tone === 'watch' ? theme.watch : 'transparent';
+      // A summary bar is always neutral: problems show as the dot by the name, and in plan health.
+      const color = theme.line;
+      const stroke = 'transparent';
       const sel = !!s.pickId && h.selected === s.pickId;
       return (
-        <g aria-label={s.tip} {...(s.pickId ? pick(s.pickId, s.x, s.top + s.h) : {})}>
-          <title>{s.tip}</title>
-          {sel && <rect x={s.x - 3} y={s.top - 3} width={s.w + 6} height={s.h + 6} rx={s.h / 2 + 3} fill="none" stroke={theme.text} strokeWidth="1.5" />}
-          <rect x={s.x} y={s.top} width={s.w} height={s.h} rx={s.h / 2} fill={s.tone === 'ok' || s.tone === 'done' ? (theme.dark ? '#2A2A2E' : '#E4E4E7') : color} stroke={stroke} strokeOpacity="0.6" />
+        <g aria-label={s.tip} {...(s.pickId ? pick(s.pickId, s.x, s.top + s.h, s.top) : {})}>
+          {!quiet && <title>{s.tip}</title>}
+          {sel && <rect x={s.x - 3} y={s.top - 3} width={s.w + 6} height={s.h + 6} rx={9} fill="none" stroke={theme.text} strokeWidth="1.5" />}
+          <rect x={s.x} y={s.top} width={s.w} height={s.h} rx={6} fill={color} stroke={stroke} strokeOpacity="0.6" />
         </g>
       );
     }
     case 'band':
       return (
         <g aria-label={s.tip}>
-          <title>{s.tip}</title>
-          <rect x={s.x + 0.75} y={s.top + 0.75} width={s.w - 1.5} height={s.h - 1.5} rx="5" fill="none" stroke={theme.faint} strokeWidth="1.5" strokeDasharray="1.5 3" strokeLinecap="round" />
-          {s.label && <text x={s.x + 8} y={s.top + s.h / 2 + 4} fontSize="11" fill={theme.muted}>{s.label}</text>}
+          {!quiet && <title>{s.tip}</title>}
+          {s.variant === 'track'
+            ? <rect x={s.x} y={s.top} width={s.w} height={s.h} rx="7" fill={theme.grid} stroke={theme.line} strokeWidth="1" />
+            : s.variant === 'window'
+              ? <rect x={s.x + 0.75} y={s.top + 0.75} width={s.w - 1.5} height={s.h - 1.5} rx="5" fill={theme.raised} stroke={theme.faint} strokeWidth="1.5" />
+              : <rect x={s.x + 0.75} y={s.top + 0.75} width={s.w - 1.5} height={s.h - 1.5} rx="5" fill="none" stroke={theme.faint} strokeWidth="1.5" strokeDasharray="1.5 3" strokeLinecap="round" />}
+          {s.label && <text x={s.label === '…' ? s.x + s.w / 2 : s.x + 8} textAnchor={s.label === '…' ? 'middle' : undefined} y={s.top + s.h / 2 + 4 * k} fontSize={11 * k} fill={theme.muted}>{s.label}</text>}
         </g>
       );
     case 'note':
-      return <text x={s.x} y={s.y} fontSize="11" fill={theme.faint}>{s.text}</text>;
+      return s.tone === 'risk'
+        ? <text x={s.x} y={s.y} fontSize={11 * k} fontWeight="600" fill={theme.muted}>{s.tip && !quiet && <title>{s.tip}</title>}{s.text}</text>
+        : <text x={s.x} y={s.y} fontSize={11 * k} fill={theme.faint}>{s.text}</text>;
   }
 }
 
-export function RowMarks({ row, theme, handlers = {} }: { row: Row; theme: Theme; handlers?: MarkHandlers }) {
+export function RowMarks({ row, theme, handlers = {}, drag, scale = 1 }: { row: Row; theme: Theme; handlers?: MarkHandlers; drag?: DragState | null; scale?: number }) {
   return (
     <g transform={`translate(0,${row.y})`}>
-      {row.segs.map((s, i) => <SegMark key={i} s={s} theme={theme} h={handlers} rowY={row.y} />)}
+      {row.segs.map((s0, i) => {
+        // While dragging, the dragged bar follows the pointer (its late tail is left out until it lands).
+        const dragged = !!drag && segIds(s0, row).includes(drag.id) && (s0.kind === 'bar' || s0.kind === 'ms' || s0.kind === 'tail');
+        if (dragged && s0.kind === 'tail') return null;
+        const s: Seg = dragged && s0.kind === 'bar' && drag!.mode === 'resize' ? { ...s0, w: Math.max(6, s0.w + drag!.dx), late: undefined }
+          : dragged && s0.kind === 'bar' && drag!.mode === 'resize-start' ? { ...s0, x: s0.x + Math.min(drag!.dx, s0.w - 6), w: Math.max(6, s0.w - drag!.dx), late: undefined } : s0;
+        const shift = dragged && drag!.mode === 'move' ? drag!.dx : 0;
+        const lift = dragged ? drag!.dy ?? 0 : 0;
+        const rel = handlers.related;
+        // The timeframe track behind phases is background and never fades.
+        const dim = !!rel && !(s.kind === 'band' && s.variant === 'track') && !(s.kind === 'note' && s.tone === 'risk') && !segIds(s, row).some((id) => rel.has(id));
+        return (
+          <g key={i} className={`mark${dragged ? ' dragging' : ''}`} opacity={dim ? 0.18 : 1} transform={shift || lift ? `translate(${shift},${lift})` : undefined}>
+            <SegMark s={s} theme={theme} h={handlers} rowY={row.y} quiet={!!row.spots && !!handlers.onPick} k={scale} />
+          </g>
+        );
+      })}
+      {!drag && row.segs.map((s, i) => {
+        // Joined neighbours where the later one waits on the earlier: a dependency dot on the seam, since no line is drawn.
+        if (!(s.kind === 'bar' || s.kind === 'ms') || !s.linked) return null;
+        const rel = handlers.related;
+        const dim = !!rel && !segIds(s, row).some((id) => rel.has(id));
+        const x = s.kind === 'bar' ? s.x : s.cx - (s.size / 2) * 1.42;
+        const y = s.kind === 'bar' ? s.top + s.h / 2 : s.cy;
+        // In the border colour of the timelines it joins.
+        const c = themedSeg(s, theme) as typeof s;
+        return <circle key={`j${i}`} cx={x} cy={y} r="3" fill={c.colors.border} opacity={dim ? 0.18 : 1} style={{ pointerEvents: 'none' }} />;
+      })}
     </g>
   );
 }
 
-export function DepLines({ layout, theme, focus, all }: { layout: Layout; theme: Theme; focus?: string | null; all?: boolean }) {
-  const shown = layout.deps.filter((d) => all || (focus && (d.from === focus || d.to === focus)));
+/**
+ * Dependency lines. Drawn in two layers: the highlighted chain ("over") goes on top of the bars so faded
+ * bars never cover it; everything else ("under") stays beneath them.
+ */
+export function DepLines({ layout, theme, focus, peek, all, related, layer }: { layout: Layout; theme: Theme; focus?: string | null; peek?: string | null; all?: boolean; related?: Set<string> | null; layer?: 'under' | 'over' }) {
+  // A link is part of the chain when both its ends are. Hovering (peek) shows a phase's own links without fading anything.
+  const inChain = (d: { from: string; to: string }) => !!related && related.has(d.from) && related.has(d.to);
+  const peeked = (d: { from: string; to: string }) => !!peek && (d.from === peek || d.to === peek);
+  const isHot = (d: { from: string; to: string }) => inChain(d) || peeked(d) || (!related && !!focus && (d.from === focus || d.to === focus));
+  const shown = layout.deps.filter((d) => !d.touching && (all || inChain(d) || peeked(d) || (focus && (d.from === focus || d.to === focus)))
+    && (!layer || (layer === 'over') === isHot(d)));
   return (
     <g fill="none" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>
       {shown.map((d) => {
-        const hot = !!focus && (d.from === focus || d.to === focus);
+        const hot = isHot(d);
         const c = hot ? theme.text : theme.faint;
+        const faded = !!related && !inChain(d) && !peeked(d);
         return (
-          <g key={`${d.from}-${d.to}`} stroke={c} opacity={hot ? 1 : 0.6}>
+          <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : hot ? 1 : 0.6}>
             <path d={d.d} />
-            <path d={d.arrow} />
           </g>
         );
       })}
@@ -164,6 +264,7 @@ export function Grid({ layout, theme }: { layout: Layout; theme: Theme }) {
   return (
     <g>
       {layout.months.map((m) => <line key={m.x} x1={m.x} x2={m.x} y1={0} y2={layout.height} stroke={theme.grid} />)}
+      {(layout.yearMarks ?? []).map((m) => <line key={`y${m.year}`} x1={m.x} x2={m.x} y1={0} y2={layout.height} stroke={theme.faint} strokeWidth="1.5" strokeDasharray="5 4" />)}
     </g>
   );
 }

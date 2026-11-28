@@ -11,8 +11,10 @@ function when(at: number): string {
   return sameDay ? `Today ${time}` : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
 }
 
-export function HistoryPanel({ platform, path, current, onRevert, onClose }: {
+export function HistoryPanel({ platform, path, current, onRevert, onClose, compare, onCompare }: {
   platform: Platform; path: string; current: string; onRevert: (text: string, meta: SaveMeta) => Promise<void>; onClose: () => void;
+  /** Whether the chart shows where things were at the baseline. */
+  compare?: boolean; onCompare?: (on: boolean) => void;
 }) {
   const [revs, setRevs] = useState<Revision[]>([]);
   const [sel, setSel] = useState(0);
@@ -28,12 +30,20 @@ export function HistoryPanel({ platform, path, current, onRevert, onClose }: {
   const diff = rev ? compactDiff(diffLines(prev?.text ?? '', rev.text)) : [];
 
   return (
-    <aside className="drawer wide" aria-label="History">
-      <div className="drawer-head">
+    <aside className="side wide" aria-label="History">
+      <div className="side-head">
         <h2>History</h2>
-        <button className="icon-btn small" aria-label="Close" onClick={onClose}><Icon name="close" size={12} /></button>
+        <button className="icon-btn close-btn" aria-label="Close" onClick={onClose}><Icon name="close" size={16} strokeWidth={1.75} /></button>
       </div>
-      {revs.length === 0 && <p className="muted">No changes yet. Every change you or Claude make is kept here.</p>}
+      <div className="side-body">
+      <p className="muted small">Every change is kept: yours, Claude’s, and edits made to the file anywhere else. Going back adds a new entry, so nothing is lost.</p>
+      {revs.length === 0 && <p className="muted">No changes yet.</p>}
+      {onCompare && revs.some((r) => r.baseline) && (
+        <button className="tog" aria-pressed={!!compare} onClick={() => onCompare(!compare)}>
+          <span className="tic"><Icon name="star" size={14} /></span>
+          <span className="tog-text"><b>Compare with “{revs.find((r) => r.baseline)!.baseline}”</b><small>Grey lines under the bars show where things were then.</small></span>
+        </button>
+      )}
       <div className="history">
         <ol className="rev-list">
           {revs.map((r, i) => (
@@ -91,6 +101,7 @@ export function HistoryPanel({ platform, path, current, onRevert, onClose }: {
             )}
           </div>
         )}
+      </div>
       </div>
     </aside>
   );

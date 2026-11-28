@@ -1,8 +1,9 @@
-space "Company roadmap"
+space "Harbor company roadmap"
 today 2026-11-27
-range Aug 2026 .. Jun 2027
+year starts Feb
+range Aug 2026 .. Jul 2027
 
-team payments  payments-h2.plan  "Payments"
-team platform  platform.plan     "Platform"
-team mobile    mobile.plan       "Mobile"
-team data      data.plan         "Data"
+team shop      shop.plan      "Shopping"
+team delivery  delivery.plan  "Delivery"
+team platform  platform.plan  "Platform"
+team data      data.plan      "Data and pricing"
