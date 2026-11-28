@@ -39,17 +39,80 @@
   "build": {
     "appId": "app.roadmap.desktop",
     "productName": "Roadmap",
-    "directories": { "output": "release", "buildResources": "build" },
-    "files": ["out/**/*", "package.json"],
-    "extraResources": [{ "from": "../viewer/dist/viewer.js", "to": "viewer.js" }],
-    "fileAssociations": [
-      { "ext": "plan", "name": "Plan", "description": "Roadmap plan", "role": "Editor", "mimeType": "text/x-plan" },
-      { "ext": "planspace", "name": "Company view", "description": "Roadmap company view", "role": "Editor", "mimeType": "text/x-planspace" }
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
     ],
-    "mac": { "category": "public.app-category.productivity", "target": ["dmg", "zip"] },
-    "win": { "target": ["nsis"] },
-    "nsis": { "oneClick": true, "perMachine": false },
-    "linux": { "target": ["AppImage"], "category": "Office" },
-    "publish": [{ "provider": "github", "owner": "REPLACE_ME", "repo": "roadmap" }]
+    "extraResources": [
+      {
+        "from": "../viewer/dist/viewer.js",
+        "to": "viewer.js"
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": "plan",
+        "name": "Plan",
+        "description": "Roadmap plan",
+        "role": "Editor",
+        "mimeType": "text/x-plan"
+      },
+      {
+        "ext": "planspace",
+        "name": "Company view",
+        "description": "Roadmap company view",
+        "role": "Editor",
+        "mimeType": "text/x-planspace"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "identity": null
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Roadmap-Setup.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Office"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "dobrinov",
+        "repo": "roadmap",
+        "releaseType": "release"
+      }
+    ],
+    "dmg": {
+      "artifactName": "Roadmap-mac.${ext}"
+    }
   }
 }

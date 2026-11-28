@@ -1,0 +1,28 @@
+name: Release desktop app
+
+# Push a tag like v0.2.0 (matching apps/desktop/package.json and a CHANGELOG.md section)
+# to build the Mac and Windows installers and publish them as a GitHub release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @gantt/desktop release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Unsigned for now: no Apple Developer ID or Windows certificate yet.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
