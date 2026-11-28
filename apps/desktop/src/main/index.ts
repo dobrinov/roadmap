@@ -280,7 +280,7 @@ function buildMenu() {
         { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: async () => { const f = await showOpenDialog(); if (f) send({ kind: 'open', file: f }); } },
         {
           label: 'Open Example Plan', click: async () => {
-            const r = await dialog.showSaveDialog(win!, { defaultPath: join(app.getPath('documents'), 'harbor-example.plan'), message: 'Save the example plan where you like' });
+            const r = await dialog.showSaveDialog(win!, { defaultPath: join(app.getPath('documents'), 'example-inc.plan'), message: 'Save the example plan where you like' });
             if (r.canceled || !r.filePath) return;
             writeAtomic(r.filePath, SAMPLE_PLAN);
             sendOpen(r.filePath);

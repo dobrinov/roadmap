@@ -1,3 +1,5 @@
+<img src="apps/desktop/build/icon.svg" alt="Roadmap logo" width="72" height="72">
+
 # Roadmap
 
 Timelines that live in plain-text files. Comment on the chart, and Claude updates the file.
@@ -47,7 +49,7 @@ Timelines that live in plain-text files. Comment on the chart, and Claude update
 
 ![The plan in dark mode](docs/screenshots/dark.png)
 
-The file format is documented in [docs/format.md](docs/format.md). The examples are an online grocer, Harbor: see [examples/shop.plan](examples/shop.plan) and the company view of all four teams, [examples/company.planspace](examples/company.planspace).
+The file format is documented in [docs/format.md](docs/format.md). The examples are an online grocer, Example Inc.: see [examples/shop.plan](examples/shop.plan) and the company view of all four teams, [examples/company.planspace](examples/company.planspace).
 
 ## For people using it
 

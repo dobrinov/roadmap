@@ -39,7 +39,7 @@ export function newPlanText(opts: NewPlanOptions): string {
 }
 
 /**
- * The example shown in the app: Harbor, an online grocer, with four teams. It is built
+ * The example shown in the app: Example Inc., an online grocer, with four teams. It is built
  * to show the situations a plan gets into: shipped and finished work, late external
  * waits, a blocked initiative and everything it holds up, forks and joins, links between
  * areas and teams (including one that clashes), work running in parallel, lane choices,
@@ -49,7 +49,7 @@ export const SAMPLE_PLAN = `plan "Shopping roadmap"
 range Aug 2026 .. Jul 2027
 today 2026-11-27
 year starts Feb
-brand name "Harbor"
+brand name "Example Inc."
 rule buffer 2w before launch
 
 process "Discovery → Design → Build → Beta → Launch"
@@ -122,7 +122,7 @@ export const SAMPLE_DELIVERY = `plan "Delivery roadmap"
 range Aug 2026 .. Jul 2027
 today 2026-11-27
 year starts Feb
-brand name "Harbor"
+brand name "Example Inc."
 
 process "Scope → Build → Pilot → Rollout"
 phase scope    "Scope"          blue    dashed   optional
@@ -160,7 +160,7 @@ export const SAMPLE_PLATFORM = `plan "Platform roadmap"
 range Aug 2026 .. Jul 2027
 today 2026-11-27
 year starts Feb
-brand name "Harbor"
+brand name "Example Inc."
 
 process "Build → Wait → Live"
 phase build  "Build"          blue    solid    required
@@ -188,7 +188,7 @@ export const SAMPLE_DATA = `plan "Data and pricing roadmap"
 range Aug 2026 .. Jul 2027
 today 2026-11-27
 year starts Feb
-brand name "Harbor"
+brand name "Example Inc."
 
 process "Explore → Build → Live"
 phase explore  "Explore"  blue    dashed   optional
@@ -219,7 +219,7 @@ live     May 24               offer-model      "Offer model live"  after offer-b
 ## Dynamic delivery fees  maybe Mar .. Jun 2027
 `;
 
-export const SAMPLE_SPACE = `space "Harbor company roadmap"
+export const SAMPLE_SPACE = `space "Example Inc. company roadmap"
 today 2026-11-27
 year starts Feb
 range Aug 2026 .. Jul 2027

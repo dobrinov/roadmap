@@ -2,7 +2,7 @@ plan "Shopping roadmap"
 range Aug 2026 .. Jul 2027
 today 2026-11-27
 year starts Feb
-brand name "Harbor"
+brand name "Example Inc."
 rule buffer 2w before launch
 
 process "Discovery → Design → Build → Beta → Launch"

@@ -2,7 +2,7 @@ plan "Platform roadmap"
 range Aug 2026 .. Jul 2027
 today 2026-11-27
 year starts Feb
-brand name "Harbor"
+brand name "Example Inc."
 
 process "Build → Wait → Live"
 phase build  "Build"          blue    solid    required
