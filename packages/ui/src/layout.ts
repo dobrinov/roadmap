@@ -25,6 +25,11 @@ export interface ViewState {
   onlyVision?: string;
   /** Company view: visions are teams, initiatives are summarised as one bar each. */
   company?: boolean;
+  /**
+   * Company view: each plan's goals under a heading with the plan's name, in this order. A section is folded away
+   * when `collapsed["plan:<id>"]` is true (it starts open).
+   */
+  sections?: Array<{ id: string; title: string; visionIds: string[] }>;
   /** Only initiatives that are at risk or need watching. */
   attention?: boolean;
   /** Show initiatives whose work is all done. Hidden by default; done items in active initiatives always show, greyed out. */
@@ -49,7 +54,8 @@ export type Seg =
 
 export interface Row {
   key: string;
-  kind: 'vision' | 'initiative' | 'task' | 'add';
+  /** `section`: a plan's heading in the company view, above that plan's goals. */
+  kind: 'section' | 'vision' | 'initiative' | 'task' | 'add';
   /** "Add" rows: the vision a new initiative goes into, or null for a new goal. */
   addTo?: string | null;
   depth: 0 | 1 | 2;
@@ -157,6 +163,8 @@ export function isCollapsed(view: ViewState, visionId: string): boolean {
 }
 
 export function toggleGroup(view: ViewState, visionId: string): ViewState {
+  // A plan's section (company view) starts open, whatever goals do.
+  if (visionId.startsWith('plan:')) return { ...view, collapsed: { ...view.collapsed, [visionId]: view.collapsed[visionId] !== true } };
   return { ...view, collapsed: { ...view.collapsed, [visionId]: !isCollapsed(view, visionId) } };
 }
 
@@ -501,13 +509,39 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     return t === 'risk' || t === 'watch';
   };
   // Undecided ideas always come last, wherever they are in the file.
-  const ordered = [...doc.visions.filter((v) => !isUndecidedVision(v)), ...doc.visions.filter(isUndecidedVision)];
+  const undecidedLast = (vs: Vision[]) => [...vs.filter((v) => !isUndecidedVision(v)), ...vs.filter(isUndecidedVision)];
+  // Company view: each plan's goals together, under its name (its undecided ideas last within it).
+  const sections = view.sections?.length ? view.sections : null;
+  const sectionOf = new Map<string, NonNullable<ViewState['sections']>[number]>();
+  for (const sec of sections ?? []) for (const id of sec.visionIds) sectionOf.set(id, sec);
+  const ordered = sections
+    ? [...sections.flatMap((sec) => undecidedLast(sec.visionIds.map((id) => doc.visions.find((v) => v.id === id)).filter((v): v is Vision => !!v))),
+      ...undecidedLast(doc.visions.filter((v) => !sectionOf.has(v.id)))]
+    : undecidedLast(doc.visions);
   const visions = view.onlyVision ? ordered.filter((v) => v.id === view.onlyVision) : ordered;
+  const keep = (ini: Initiative) => !finished(ini) && !(view.hideUndecided && ini.maybe) && (!view.attention || needsAttention(ini))
+    && (!view.window || !!ini.maybe || ini.items.some(inWindow));
+  let lastSection: string | null = null;
   for (const v0 of visions) {
-    const kept = v0.initiatives.filter((ini) => !finished(ini) && !(view.hideUndecided && ini.maybe) && (!view.attention || needsAttention(ini))
-      && (!view.window || !!ini.maybe || ini.items.some(inWindow)));
+    const kept = v0.initiatives.filter(keep);
     const v = { ...v0, initiatives: kept };
     if (kept.length === 0 && (view.attention || v0.initiatives.length > 0)) continue;
+    const sec = sectionOf.get(v0.id);
+    if (sec && sec.id !== lastSection) {
+      lastSection = sec.id;
+      const key = `plan:${sec.id}`;
+      const shut = view.collapsed[key] === true;
+      const inis = sec.visionIds.flatMap((id) => doc.visions.find((x) => x.id === id)?.initiatives ?? []).filter(keep);
+      const all = inis.flatMap((i) => i.items);
+      const sh = sz(44);
+      rows.push({
+        key: `s:${sec.id}`, kind: 'section', depth: 0, y, h: sh, title: sec.title, canToggle: true, expanded: !shut, undecided: false, visionId: key,
+        status: statusOf(doc, all, issues, today), segs: shut ? stacked(inis, sh) : [], spots: shut ? spotsFor(all) : undefined, itemIds: all.map((it) => it.id), line: -1,
+      });
+      if (shut) for (const it of all) itemY.set(it.id, y + sh / 2);
+      y += sh;
+    }
+    if (sec && view.collapsed[`plan:${sec.id}`] === true) continue;
     const undecided = isUndecidedVision(v);
     const items = v.initiatives.flatMap((i) => i.items);
     const canToggle = view.zoom !== 'quarter';

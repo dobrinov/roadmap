@@ -2,6 +2,8 @@
 
 Timelines that live in plain-text files. Comment on the chart, and Claude updates the file.
 
+![A plan in Roadmap: goals and initiatives on the left, their phases and launches on a timeline](docs/screenshots/chart.png)
+
 - **Visions → initiatives → phases.** Each initiative's spike, build, external waits, beta and GA sit on one line.
 - **Your process.** Pick Spike → Build → Beta → GA, Discovery → Spike → Ship, and so on, or define your own, with required and optional phases.
 - **Agreed dates vs goals.** Mark dates agreed by all stakeholders `fixed` (a solid diamond); everything else is a goal that can move (a dashed one).
@@ -11,11 +13,39 @@ Timelines that live in plain-text files. Comment on the chart, and Claude update
 - **History.** Every change is a revision, with who made it and why. Revert to any point, or mark baselines.
 - **Done work out of the way.** Finished initiatives drop off the chart (**✓ N done** or D brings them back); done phases in active ones are greyed out.
 - **Zoom levels.** W shows every phase on its own row, M shows initiatives with their phases on one line, Q shows visions and launches.
-- **Presentation mode**, with your logo and colours.
+- **Presentation mode**, with your logo and colours. Choose exactly which stretch of time to show, such as everything since you last presented and the next six weeks.
+- **A log of date changes.** When a phase's dates move, you're asked whether to log the change. **History › Date log** lists what you logged, grouped by day, so you can see what moved and when, and copy one change or a whole day as text or a picture for stakeholders. Presentations can include a "Dates that moved" slide.
+- **Fits the screen.** On big monitors the chart scales up so timelines stay easy to read.
 - **Export** to interactive HTML, an embeddable `<plan-chart>` script, SVG and PNG.
 - **Undecided** ideas, with or without a rough window.
-- **Company view.** A `.planspace` file rolls several team plans into one high-level roadmap. Links between teams (`after platform:au-region`) are drawn and checked, and any initiative opens its team's plan.
+- **Company view.** A `.planspace` file rolls several team plans into one high-level roadmap, each plan's goals grouped under its name. Links between teams (`after platform:au-region`) are drawn and checked, and any initiative opens its team's plan.
 - **Updates.** New versions download in the background, a banner offers "Restart to update", and "What's new" shows the changelog.
+
+## A quick tour
+
+**Click a phase** for its dates, what it depends on and what it's required for (remove a link with ✕), and quick actions: done, a week earlier or later, delete.
+
+![A phase card listing its dependencies](docs/screenshots/phase-card.png)
+
+**Move a date** and you're asked whether to log it. Moves of the same phase are combined into one question.
+
+![The question shown after a phase moves two weeks later](docs/screenshots/log-change.png)
+
+**See what moved and when.** History › Date log groups the changes you logged by day. Copy one, or a whole day as text or a picture.
+
+![The date log in History, with one day's changes](docs/screenshots/date-changes.png)
+
+**See every team at once.** A company view rolls several team plans into one roadmap.
+
+![The company view, with initiatives from the Shopping, Delivery and Platform teams](docs/screenshots/company.png)
+
+**Present it** as slides: what shipped, an overview, key dates and what moved.
+
+![The "At a glance" presentation slide](docs/screenshots/presentation.png)
+
+**Light or dark**, following your system or your choice.
+
+![The plan in dark mode](docs/screenshots/dark.png)
 
 The file format is documented in [docs/format.md](docs/format.md). The examples are an online grocer, Harbor: see [examples/shop.plan](examples/shop.plan) and the company view of all four teams, [examples/company.planspace](examples/company.planspace).
 

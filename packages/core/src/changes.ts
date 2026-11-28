@@ -6,15 +6,14 @@ import { isEvent, itemTitle } from './checks';
 import type { DateChange, Doc, Item } from './types';
 
 /**
- * The log of date changes to share with stakeholders.
+ * The log of date changes.
  *
- * When a phase's dates change, the app asks whether to log it. A logged change is a `moved` line at the end of
- * the file: what moved, from when, to when. Several logged moves of one phase before it is shared collapse into
- * one ("from where it was when last shared, to where it is now"), and logging a move back removes the line.
- * Delete a line to leave that change out; `shared` marks changes already communicated.
+ * When a phase's dates change, the app asks whether to log it. Each logged change is a `moved` line at the end of
+ * the file: what moved, from when, to when, and the day it was logged. Delete a line to take it out of the log.
  */
 
-const HEADER = '// Date changes to share. Delete a line to leave it out; "shared" marks ones already communicated.';
+const HEADER = '// Log of date changes. Delete a line to take it out.';
+const OLD_HEADER = '// Date changes to share.';
 
 /** A full date, year and all, so logged changes never depend on the plan's range. */
 function fullDate(day: Day): string {
@@ -26,8 +25,8 @@ function span(r: { start: Day; end: Day }): string {
   return r.start === r.end ? fullDate(r.start) : `${fullDate(r.start)} .. ${fullDate(r.end)}`;
 }
 
-export function dateChangeLine(c: Pick<DateChange, 'id' | 'from' | 'to' | 'on' | 'shared'>): string {
-  return `moved ${c.id}  ${span(c.from)}  to  ${span(c.to)}  on ${fullDate(c.on)}${c.shared ? '  shared' : ''}`;
+export function dateChangeLine(c: Pick<DateChange, 'id' | 'from' | 'to' | 'on'>): string {
+  return `moved ${c.id}  ${span(c.from)}  to  ${span(c.to)}  on ${fullDate(c.on)}`;
 }
 
 /** A phase whose dates changed in an edit (not logged yet). */
@@ -79,7 +78,7 @@ export function mergeDateMoves(earlier: DateMove[], later: DateMove[]): DateMove
   return out.filter((m) => m.from.start !== m.to.start || m.from.end !== m.to.end);
 }
 
-/** Writes moves to the log (merging with what's logged and not shared yet). Returns the new text. */
+/** Adds moves to the log, each as its own dated line. Returns the new text. */
 export function logDateChanges(text0: string, moves: DateMove[], today?: Day): string {
   let text = text0;
   for (const m of moves) {
@@ -88,30 +87,16 @@ export function logDateChanges(text0: string, moves: DateMove[], today?: Day): s
     const on = today ?? docToday(doc);
     const e = ensureExplicitId(doc, m.id);
     if (e.text !== text) { text = e.text; doc = parse(text); }
-    const open = doc.dateChanges.find((c) => c.id === e.id && !c.shared);
-    const from = open ? open.from : m.from;
-    const back = from.start === m.to.start && from.end === m.to.end;
-    if (open) {
-      text = replaceLines(text, new Map([[open.line, back ? null : dateChangeLine({ id: e.id, from, to: m.to, on, shared: false })]]));
-    } else if (!back) {
-      const line = dateChangeLine({ id: e.id, from, to: m.to, on, shared: false });
-      const trimmed = text.replace(/\s+$/, '');
-      text = doc.dateChanges.length || text.includes(HEADER) ? `${trimmed}\n${line}\n` : `${trimmed}\n\n${HEADER}\n${line}\n`;
-    }
+    const line = dateChangeLine({ id: e.id, from: m.from, to: m.to, on });
+    const trimmed = text.replace(/\s+$/, '');
+    text = doc.dateChanges.length || text.includes(HEADER) || text.includes(OLD_HEADER) ? `${trimmed}\n${line}\n` : `${trimmed}\n\n${HEADER}\n${line}\n`;
   }
   return text;
 }
 
-/** Leaves a recorded change out (deletes its line). */
+/** Takes a change out of the log (deletes its line). */
 export function removeDateChange(doc: Doc, line: number): string {
   return replaceLines(doc.text, new Map([[line, null]]));
-}
-
-/** Marks every change not yet shared as shared. */
-export function markDateChangesShared(doc: Doc): string {
-  const edits = new Map<number, string>();
-  for (const c of doc.dateChanges) if (!c.shared) edits.set(c.line, dateChangeLine({ ...c, shared: true }));
-  return edits.size ? replaceLines(doc.text, edits) : doc.text;
 }
 
 export interface DateChangeView<C extends DateChange | DateMove = DateChange> {
@@ -147,9 +132,16 @@ export function describeDateChange<C extends DateChange | DateMove>(doc: Doc, c:
 }
 
 /** The changes as plain text, ready to paste into a message. */
-export function dateChangesText(doc: Doc, changes: DateChange[]): string {
+export function dateChangesText(doc: Doc, changes: DateChange[], heading = `${doc.title ?? 'Plan'}: date changes`): string {
   const rows = changes.map((c) => describeDateChange(doc, c));
   if (!rows.length) return 'No date changes.';
-  const head = `${doc.title ?? 'Plan'}: date changes`;
-  return [head, '', ...rows.map((r) => `• ${r.title}: ${r.from} → ${r.to} (${r.shift})`)].join('\n');
+  // One change reads as a sentence; several as a list under a heading.
+  if (rows.length === 1 && !heading) return dateChangeText(rows[0]!);
+  const list = rows.map((r) => `• ${dateChangeText(r)}`);
+  return (heading ? [heading, '', ...list] : list).join('\n');
+}
+
+/** One change as a line of text: "Beta: Nov 30 – Jan 8 → Dec 14 – Jan 22 (2 weeks later)". */
+export function dateChangeText(v: DateChangeView<DateChange | DateMove>): string {
+  return `${v.title}: ${v.from} → ${v.to} (${v.shift})`;
 }

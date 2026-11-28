@@ -90,16 +90,15 @@ export interface Vision {
 }
 
 /**
- * A recorded change to an approved phase's dates (`moved <id> <from> to <to> on <day>` in the file), kept so it can be
- * shared with stakeholders. Deleting the line leaves it out; `shared` marks it as already communicated.
+ * A logged change to a phase's dates (`moved <id> <from> to <to> on <day>` in the file): the log of what moved and when.
+ * Deleting the line takes it out of the log.
  */
 export interface DateChange {
   id: string;
   from: { start: Day; end: Day };
   to: { start: Day; end: Day };
-  /** The day it was recorded. */
+  /** The day it was logged. */
   on: Day;
-  shared: boolean;
   line: number;
 }
 

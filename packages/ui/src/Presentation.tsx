@@ -122,7 +122,7 @@ function PresentSetup({ doc, hasBaseline, last, onStart, onCancel }: {
   });
   const today = docToday(doc);
   const win = presentWindow(o, today, last);
-  const changesInWindow = doc.dateChanges.filter((c) => !c.shared || c.on >= win.from).length;
+  const changesInWindow = doc.dateChanges.filter((c) => c.on >= win.from).length;
   const set = (patch: Partial<PresentOptions>) => setO((x) => ({ ...x, ...patch }));
   const hasUndecided = doc.initiatives.some((i) => i.maybe);
 
@@ -137,7 +137,7 @@ function PresentSetup({ doc, hasBaseline, last, onStart, onCancel }: {
     { key: 'visions', label: 'A slide per vision', hint: 'Its initiatives and phases' },
     { key: 'launches', label: 'Key dates ahead', hint: 'Launches, reviews and other one-day events' },
     { key: 'risks', label: 'Risks and blockers', hint: 'Late work and broken rules' },
-    { key: 'dateChanges', label: 'Date changes', hint: changesInWindow ? `${changesInWindow} logged date change${changesInWindow === 1 ? '' : 's'} (not yet shared, or since the start)` : 'No logged date changes in this window', disabled: !changesInWindow },
+    { key: 'dateChanges', label: 'Date changes', hint: changesInWindow ? `${changesInWindow} logged date change${changesInWindow === 1 ? '' : 's'} (logged in this window)` : 'No logged date changes in this window', disabled: !changesInWindow },
     { key: 'changes', label: 'Changes since the baseline', hint: hasBaseline ? 'What moved since you marked it' : 'Mark a baseline in History first', disabled: !hasBaseline },
     { key: 'undecided', label: 'Undecided ideas', hint: hasUndecided ? 'On their own slide, never on the charts' : 'This plan has none', disabled: !hasUndecided },
   ];
@@ -261,8 +261,8 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
   // The stretch of time this presentation covers.
   const { from, to, since, until } = presentWindow(options, today, last);
   const win = { start: from, end: to };
-  // Logged date changes: everything not shared yet, and anything recorded since the window starts.
-  const moves = options.dateChanges ? fullDoc.dateChanges.filter((c) => !c.shared || c.on >= from).map((c) => describeDateChange(fullDoc, c)) : [];
+  // Date changes logged since the window starts.
+  const moves = options.dateChanges ? fullDoc.dateChanges.filter((c) => c.on >= from).map((c) => describeDateChange(fullDoc, c)) : [];
   // Events: anything that happens on one day (a launch, a review, a decision).
   const launches = doc.items
     .filter((it) => isEvent(doc, it) && it.start >= today && it.start <= to)

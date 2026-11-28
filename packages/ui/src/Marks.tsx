@@ -263,6 +263,13 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer }: { 
 export function Grid({ layout, theme }: { layout: Layout; theme: Theme }) {
   return (
     <g>
+      {/* Company view: a plan's heading runs across the chart as a band. */}
+      {layout.rows.filter((r) => r.kind === 'section').map((r) => (
+        <g key={r.key}>
+          <rect x={0} y={r.y} width={layout.width} height={r.h} fill={theme.hover} />
+          {r.y > 0 && <line x1={0} x2={layout.width} y1={r.y + 0.5} y2={r.y + 0.5} stroke={theme.line} />}
+        </g>
+      ))}
       {layout.months.map((m) => <line key={m.x} x1={m.x} x2={m.x} y1={0} y2={layout.height} stroke={theme.grid} />)}
       {(layout.yearMarks ?? []).map((m) => <line key={`y${m.year}`} x1={m.x} x2={m.x} y1={0} y2={layout.height} stroke={theme.faint} strokeWidth="1.5" strokeDasharray="5 4" />)}
     </g>

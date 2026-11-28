@@ -982,6 +982,11 @@ function Label({ row, theme, onToggle, onOpen, openLabel = 'Open', onLanes, defa
       {team && <button className="team-tag" title={`From ${team.name}. Click to open that plan.`} onClick={(e) => { e.stopPropagation(); team.open(); }}>{team.name}</button>}
       {flag && <span className="dot status-dot" tabIndex={0} role="img" aria-label={row.status!.text} data-tip={row.status!.text} style={{ background: toneColor(theme, row.status!.tone) }} />}
       {onGrab && <span className="grip" title="Drag to reorder" aria-hidden><Icon name="grip" size={14} strokeWidth={2.4} /></span>}
+      {onOpen && row.kind === 'section' && (
+        <button className="section-open" title={`${openLabel}: ${row.title}`} aria-label={`${openLabel}: ${row.title}`} onClick={() => onOpen(row.visionId)}>
+          Open <Icon name="right" size={11} />
+        </button>
+      )}
       {onOpen && row.kind === 'vision' && (
         <button className="label-open" title={`${openLabel}: ${row.title}`} aria-label={`${openLabel}: ${row.title}`} onClick={() => onOpen(row.visionId)}>
           <Icon name="right" size={12} />

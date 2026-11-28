@@ -117,13 +117,15 @@ export interface CompanyProblem {
 }
 
 export interface Company {
-  /** One plan holding every team. Goals with the same name are merged across plans; ids are "<team>--<id>". */
+  /** One plan holding every team, each plan's goals together and in the space's order; ids are "<team>--<id>". */
   doc: Doc;
   /** The same plan as text (used for HTML exports). */
   text: string;
   teams: TeamPlan[];
-  /** Goals that come from a single plan: goal id → team id. Goals shared by several plans aren't listed. */
+  /** Goal id → the team whose plan it comes from. */
   teamOfVision: Map<string, string>;
+  /** Each plan that loaded, in order, with its name and its goals (ids in `doc`), for showing them grouped. */
+  plans: Array<{ team: string; name: string; visionIds: string[] }>;
   /** Team id → the name shown for its plan. */
   teamNames: Map<string, string>;
   /** Company initiative id → the team and the initiative id in its own plan. */
@@ -201,9 +203,9 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
     return last ? `${other.ref.id}${SEP}${last.id}` : null;
   };
 
-  // Goals with the same name in different plans become one group; each initiative remembers its plan.
+  // Each plan's goals stay together (goals with the same name in two plans stay apart); each initiative remembers its plan.
   const teamNames = new Map<string, string>();
-  const groups: Array<{ title: string; key: string; entries: Array<{ t: TeamPlan; ini: Initiative }> }> = [];
+  const groups: Array<{ title: string; key: string; team: string; line: number; entries: Array<{ t: TeamPlan; ini: Initiative }> }> = [];
   const norm = (x: string) => x.toLowerCase().replace(/\s+/g, ' ').trim();
   for (const t of teams) {
     const name = (t.ref.name ?? t.doc?.title ?? t.ref.id).replace(/\s+\/\/.*/, '');
@@ -219,13 +221,14 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
       if (!v.initiatives.length) continue;
       // Work written before any goal heading goes under the plan's own name.
       const title = (v.line >= 0 ? v.title : name).replace(/\s+\/\/.*/, '');
-      let g = groups.find((x) => x.key === norm(title));
-      if (!g) { g = { title, key: norm(title), entries: [] }; groups.push(g); }
+      let g = groups.find((x) => x.team === t.ref.id && x.key === norm(title));
+      if (!g) { g = { title, key: norm(title), team: t.ref.id, line: -1, entries: [] }; groups.push(g); }
       for (const ini of v.initiatives) g.entries.push({ t, ini });
     }
   }
 
   for (const g of groups) {
+    g.line = out.length;
     out.push(`# ${g.title}`);
     for (const { t, ini } of g.entries) {
       const tdoc = t.doc!;
@@ -271,11 +274,15 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
     const o = iniAt.get(ini.line);
     if (o) initiativeOrigin.set(ini.id, o);
   }
-  // A goal that comes from one plan only can open that plan.
   const teamOfVision = new Map<string, string>();
-  for (const v of doc.visions) {
-    const ts = new Set(v.initiatives.map((i) => initiativeOrigin.get(i.id)?.team).filter(Boolean));
-    if (ts.size === 1) teamOfVision.set(v.id, [...ts][0]!);
+  const plans: Company['plans'] = [];
+  for (const g of groups) {
+    const v = doc.visions.find((x) => x.line === g.line);
+    if (!v) continue;
+    teamOfVision.set(v.id, g.team);
+    let p = plans.find((x) => x.team === g.team);
+    if (!p) { p = { team: g.team, name: teamNames.get(g.team) ?? g.team, visionIds: [] }; plans.push(p); }
+    p.visionIds.push(v.id);
   }
-  return { doc, text, teams, teamOfVision, teamNames, initiativeOrigin, problems };
+  return { doc, text, teams, teamOfVision, plans, teamNames, initiativeOrigin, problems };
 }

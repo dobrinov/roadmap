@@ -19,7 +19,7 @@ import { PhaseActions } from './PhaseActions';
 import { loadView, saveView, withSaved } from './viewMemory';
 import { IssuesPanel } from './panels/IssuesPanel';
 import { HistoryPanel } from './panels/HistoryPanel';
-import { ReviewPanel } from './panels/ReviewPanel';
+import { DateLog } from './panels/DateLog';
 import { ExportDialog } from './panels/ExportDialog';
 import { CustomiseDialog, type CustomiseTab } from './panels/CustomiseDialog';
 import { NewPlanDialog } from './panels/NewPlanDialog';
@@ -29,7 +29,7 @@ import { Welcome } from './Welcome';
 import { Updates } from './Updates';
 
 /** Side panels beside the chart. Details for the selection open there too, when nothing else is open. */
-type Side = null | 'health' | 'history' | 'company' | 'review';
+type Side = null | 'health' | 'history' | 'company';
 type Modal = null | 'customise' | 'share' | 'new' | 'present';
 
 export interface Toast {
@@ -120,7 +120,9 @@ function Workspace({ platform }: { platform: Platform }) {
   const doc: Doc | null = useMemo(() => (company ? company.doc : file ? parse(text) : null), [company, file, text]);
   const issues = useMemo(() => (doc ? computeIssues(doc) : []), [doc]);
   const theme = useMemo(() => themeFor({ ...settings?.brand, ...doc?.brand }, settings?.theme ?? 'system', prefersDark), [doc?.brand, settings, prefersDark]);
-  const layout = useMemo(() => (doc ? computeLayout(doc, { ...view, scale }, issues) : null), [doc, view, issues, scale]);
+  /** Company view: each plan's goals together, under the plan's name. */
+  const sections = useMemo(() => company?.plans.map((p) => ({ id: p.team, title: p.name, visionIds: p.visionIds })), [company]);
+  const layout = useMemo(() => (doc ? computeLayout(doc, { ...view, scale, sections }, issues) : null), [doc, view, issues, scale, sections]);
   const ghost = useMemo(() => (proposal ? parse(proposal.text) : null), [proposal]);
   const connected = !!settings?.hasApiKey;
   // The browser tab shows the plan's name, and follows a rename.
@@ -690,8 +692,6 @@ function Workspace({ platform }: { platform: Platform }) {
   // A phase shows a card on the chart; its full details open in the side panel on request. Initiatives and goals use the panel.
   const showInspector = !company && !!selected && !side && (!doc?.itemById.has(selected) || details);
   const doneCount = layout.doneLanes;
-  /** Logged date changes not yet shared: the count on the Date changes button. */
-  const toReview = company ? 0 : doc.dateChanges.filter((c) => !c.shared).length;
   /** Answers the "log this?" question. */
   const answerLog = async (log: boolean) => {
     const ask = toLog;
@@ -701,7 +701,7 @@ function Workspace({ platform }: { platform: Platform }) {
     if (cur === undefined) return;
     const next = logDateChanges(cur, ask.moves);
     const n = ask.moves.length;
-    if (next !== cur) await saveTo(ask.path, next, cur, { author: 'you', source: 'chart', message: `Logged ${n} date change${n === 1 ? '' : 's'} to share` });
+    if (next !== cur) await saveTo(ask.path, next, cur, { author: 'you', source: 'chart', message: `Logged ${n} date change${n === 1 ? '' : 's'}` });
   };
   const logAsk = (() => {
     if (!toLog) return null;
@@ -763,11 +763,6 @@ function Workspace({ platform }: { platform: Platform }) {
             <button className={`icon-btn${side === 'company' ? ' on' : ''}`} aria-label="Teams" data-tip="Teams" onClick={() => setSide(side === 'company' ? null : 'company')}><Icon name="company" size={17} /></button>
           ) : (
             <>
-              <button className={`icon-btn review-btn${side === 'review' ? ' on' : ''}`} aria-label={`Date changes${toReview ? ` (${toReview})` : ''}`}
-                data-tip={toReview ? `${toReview} logged date change${toReview === 1 ? '' : 's'} to share` : 'Date changes to share'}
-                onClick={() => setSide(side === 'review' ? null : 'review')}>
-                <Icon name="check" size={17} />{toReview > 0 && <span className="badge">{toReview}</span>}
-              </button>
               <button className={`icon-btn${side === 'history' ? ' on' : ''}`} aria-label="History" data-tip="History" onClick={() => setSide(side === 'history' ? null : 'history')}><Icon name="history" size={17} /></button>
               <button className="icon-btn" aria-label="Customise" data-tip="Customise" onClick={() => openCustomise()}><Icon name="sliders" size={17} /></button>
             </>
@@ -792,10 +787,9 @@ function Workspace({ platform }: { platform: Platform }) {
             selected={selected} onSelect={select}
             onToggle={(id) => setView((v) => toggleGroup(v, id))}
             onToggleAll={(collapse) => setView((v) => setAllGroups(v, collapse))}
-            onOpenGroup={company ? (visionId) => { const t = company.teamOfVision.get(visionId); if (t) openTeam(t); } : undefined}
-            canOpenGroup={company ? (visionId) => company.teamOfVision.has(visionId) : undefined}
-            teamOf={company ? (iniId) => { const o = company.initiativeOrigin.get(iniId); return o ? { name: teamName(o.team), open: () => openTeam(o.team) } : null; } : undefined}
-            openGroupLabel="Open the team's plan"
+            onOpenGroup={company ? (id) => { const t = id.startsWith('plan:') ? id.slice(5) : company.teamOfVision.get(id); if (t) openTeam(t); } : undefined}
+            canOpenGroup={company ? (id) => id.startsWith('plan:') || company.teamOfVision.has(id) : undefined}
+            openGroupLabel="Open the plan"
             renderPopoverActions={company ? companyActions : (id: string) => {
               const it = doc.itemById.get(id);
               return it ? <PhaseActions doc={doc} it={it} commit={(t, m) => change(t, m, () => it.id)} onDetails={() => setDetails(true)} onDelete={() => { removeSelected(it.id); setSelected(null); }} /> : null;
@@ -825,17 +819,15 @@ function Workspace({ platform }: { platform: Platform }) {
           <CompanyPanel company={company} issues={issues} teams={teams.map((t) => ({ ref: t.ref, name: teamName(t.ref.id), loaded: !!t.file, error: t.error }))}
             onSelect={setSelected} onOpenTeam={openTeam} onAddTeams={addTeams} onRemoveTeam={removeTeam} onClose={() => setSide(null)} />
         )}
-        {side === 'review' && !company && (
-          <ReviewPanel doc={doc} theme={theme} platform={platform} commit={(t, m) => void commit(t, { author: 'you', source: 'chart', message: m })}
-            onSelect={(id) => {
-              // Keep the list open, show the phase (opening its goal if it's folded away).
-              setSelected(id);
-              const v = doc.itemById.get(id)?.visionId;
-              if (v) setView((x) => (x.collapsed[v] === false ? x : { ...x, collapsed: { ...x.collapsed, [v]: false } }));
-            }} onClose={() => setSide(null)} />
-        )}
         {side === 'history' && !company && (
-          <HistoryPanel platform={platform} path={file.path} current={text} onRevert={commit} onClose={() => setSide(null)} compare={compare} onCompare={setCompare} />
+          <HistoryPanel platform={platform} path={file.path} current={text} onRevert={commit} onClose={() => setSide(null)} compare={compare} onCompare={setCompare}
+            dateLog={<DateLog doc={doc} theme={theme} platform={platform} commit={(t, m) => void commit(t, { author: 'you', source: 'chart', message: m })}
+              onSelect={(id) => {
+                // Keep the log open, show the phase (opening its goal if it's folded away).
+                setSelected(id);
+                const v = doc.itemById.get(id)?.visionId;
+                if (v) setView((x) => (x.collapsed[v] === false ? x : { ...x, collapsed: { ...x.collapsed, [v]: false } }));
+              }} />} />
         )}
       </div>
 
@@ -864,7 +856,7 @@ function Workspace({ platform }: { platform: Platform }) {
               ))}
               {logAsk.length > 4 && <li className="faint">and {logAsk.length - 4} more</li>}
             </ul>
-            <span className="muted">Log {logAsk.length === 1 ? 'it' : 'them'} to share with stakeholders?</span>
+            <span className="muted">Log {logAsk.length === 1 ? 'it' : 'them'}? Logged changes are in History › Date log.</span>
           </div>
           <div className="log-ask-actions">
             <button className="small" onClick={() => void answerLog(false)}>Don’t log</button>

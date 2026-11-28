@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeIssues, parse } from '@gantt/core';
 import { SAMPLE_PLAN, SAMPLE_COMPANY } from '../../core/test/fixtures';
-import { computeLayout, defaultView, fillLayout, fitLabel, relatedTo, setAllGroups, upstreamOf } from '../src/layout';
+import { computeLayout, defaultView, fillLayout, fitLabel, relatedTo, setAllGroups, toggleGroup, upstreamOf } from '../src/layout';
 
 const expandedView = (d: typeof doc) => setAllGroups(defaultView(d), false);
 
@@ -130,6 +130,30 @@ describe('presentation layout', () => {
 });
 
 describe('company layout', () => {
+  it('puts each plan\'s goals under a heading with its name, which can be folded away', async () => {
+    const { buildCompany, computeIssues: issuesOf, parse: p, parseSpace } = await import('@gantt/core');
+    const space = parseSpace(SAMPLE_COMPANY['company.planspace']!);
+    const c = buildCompany(space, space.teams.map((ref) => ({ ref, doc: p(SAMPLE_COMPANY[ref.path]!) })));
+    const sections = c.plans.map((x) => ({ id: x.team, title: x.name, visionIds: x.visionIds }));
+    const view = { zoom: 'month' as const, collapsed: {}, hiddenPhases: {}, company: true, sections };
+    const l = computeLayout(c.doc, view, issuesOf(c.doc));
+    const heads = l.rows.filter((r) => r.kind === 'section');
+    expect(heads.map((r) => r.title)).toEqual(['Payments', 'Platform', 'Mobile', 'Data']);
+    // Every goal sits after its own plan's heading and before the next one.
+    let plan = '';
+    for (const r of l.rows) {
+      if (r.kind === 'section') plan = r.visionId.slice(5);
+      if (r.kind === 'vision') expect(c.teamOfVision.get(r.visionId)).toBe(plan);
+    }
+    // Folded: the heading stays, with one summary timeline, and its goals are gone.
+    const shut = computeLayout(c.doc, toggleGroup(view, 'plan:payments'), issuesOf(c.doc));
+    const head = shut.rows.find((r) => r.key === 's:payments')!;
+    expect(head.expanded).toBe(false);
+    expect(head.segs.length).toBeGreaterThan(0);
+    expect(shut.rows.some((r) => r.kind === 'vision' && c.teamOfVision.get(r.visionId) === 'payments')).toBe(false);
+    expect(toggleGroup(toggleGroup(view, 'plan:payments'), 'plan:payments').collapsed['plan:payments']).toBe(false);
+  });
+
   it('one summary bar per initiative, links between initiatives only', async () => {
     const { buildCompany, computeIssues: issuesOf, parse: p, parseSpace } = await import('@gantt/core');
     const space = parseSpace(SAMPLE_COMPANY['company.planspace']!);

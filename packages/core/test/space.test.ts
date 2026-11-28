@@ -20,12 +20,14 @@ describe('company view', () => {
     expect(parseSpace('nonsense here').diagnostics[0]!.message).toMatch(/Expected "team/);
   });
 
-  test('goals keep their names, the same goal in several plans is one group, ids are namespaced', () => {
+  test('goals keep their names and stay with their plan, ids are namespaced', () => {
     const c = load();
     expect(c.problems).toEqual([]);
-    // Every goal from every plan is there once, and nothing is named after a team any more.
-    const goals = c.teams.flatMap((t) => t.doc!.visions.filter((v) => v.initiatives.length).map((v) => v.title.toLowerCase()));
-    expect(c.doc.visions.map((v) => v.title.toLowerCase()).sort()).toEqual([...new Set(goals)].sort());
+    // Every goal from every plan is there, grouped by plan in the space's order.
+    const goals = c.teams.flatMap((t) => t.doc!.visions.filter((v) => v.initiatives.length).map((v) => v.title));
+    expect(c.doc.visions.map((v) => v.title)).toEqual(goals);
+    expect(c.plans.map((p) => p.team)).toEqual(c.teams.filter((t) => t.doc).map((t) => t.ref.id));
+    expect(c.plans.flatMap((p) => p.visionIds)).toEqual(c.doc.visions.map((v) => v.id));
     expect(c.doc.visions.map((v) => v.title)).toContain('Cards that work everywhere');
     // Each initiative knows its plan, and a goal from one plan can open it.
     expect(c.teamNames.get('payments')).toBe('Payments');
@@ -62,16 +64,14 @@ describe('company view', () => {
     expect(c.doc.initiatives.length).toBeGreaterThan(0);
   });
 
-  test('goals with the same name in two plans are merged into one group', () => {
+  test('goals with the same name in two plans stay apart, each with its plan', () => {
     const files = { ...SAMPLE_COMPANY };
     files['platform.plan'] = files['platform.plan']!.replace('# Run where our customers are', '# Cards that work everywhere');
     const c = load(undefined, files);
     const g = c.doc.visions.filter((v) => v.title === 'Cards that work everywhere');
-    expect(g).toHaveLength(1);
-    const teams = new Set(g[0]!.initiatives.map((i) => c.initiativeOrigin.get(i.id)!.team));
-    expect([...teams].sort()).toEqual(['payments', 'platform']);
-    // Shared by two plans: no single plan to open.
-    expect(c.teamOfVision.has(g[0]!.id)).toBe(false);
+    expect(g).toHaveLength(2);
+    expect(new Set(g.map((v) => v.id)).size).toBe(2);
+    expect(g.map((v) => c.teamOfVision.get(v.id)).sort()).toEqual(['payments', 'platform']);
   });
 
   test('new space text round-trips', () => {

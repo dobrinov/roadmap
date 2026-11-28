@@ -106,10 +106,10 @@ When a phase's dates change in the app (dragged, ±1w, or Claude moved it), you'
 
 ```
 moved push-build  Nov 30 2026 .. Dec 18 2026  to  Dec 7 2026 .. Jan 4 2027  on Nov 28 2026
-moved launch  Jan 15 2027  to  Jan 29 2027  on Nov 28 2026  shared
+moved launch  Jan 15 2027  to  Jan 29 2027  on Dec 3 2026
 ```
 
-Logging another move of the same phase updates its line (from where it was, to where it is now); logging a move back removes the line. **Date changes** (the ✓ button) lists the changes not yet shared: leave any out (that deletes the line), copy them as text or a picture, and **Mark as shared** (adds `shared`) once you've told people. Presentations can include them on a "Dates that moved" slide.
+Each time you log, a new line is added, with the day it was logged. **History › Date log** lists them grouped by that day: copy a single change, or a whole day as text or a picture, and remove any you don't want in the log (that deletes the line). Presentations can include the changes logged in their window on a "Dates that moved" slide.
 
 Comments start with `//`.
 
@@ -146,6 +146,6 @@ discovery Jan 4 +6w      fraud         after payments:virtual-cards
 
 A plan opened on its own ignores these links. The company view resolves them, draws them, and flags clashes between teams, such as one team starting before another team's work it depends on is done.
 
-In the company view each team is a row, and each initiative is one bar coloured by health, with its launches on it. Press **W** for every initiative's phases and **Q** for one row per team. Click a bar for details, to comment, or to open the team's plan. Edits made there are saved to that team's file.
+In the company view each plan's goals are grouped under a heading with the plan's name (its `Name`, else its title), in the order the plans are listed. Fold a heading to see that plan as one row, or click **Open** on it to open the plan. Each initiative is one bar coloured by health, with its launches on it. Press **W** for every initiative's phases and **Q** for one row per team. Click a bar for details, to comment, or to open the team's plan. Edits made there are saved to that team's file.
 
 See [examples/company.planspace](../examples/company.planspace).

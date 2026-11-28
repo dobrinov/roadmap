@@ -408,7 +408,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
   }
   rules.forEach((r) => { if (!phaseById.has(r.phase)) diag(r.line, `rule: unknown phase "${r.phase}"`, 'warning'); });
 
-  // Recorded date changes: `moved <id>  <dates>  to  <dates>  on <day>  [shared]`.
+  // Recorded date changes: `moved <id>  <dates>  to  <dates>  on <day>`.
   const dateChanges: DateChange[] = [];
   tokenized.forEach((toks, ln) => {
     if (toks[0]?.text !== 'moved' || toks[0].quoted) return;
@@ -423,12 +423,11 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     if (toks[b.next]?.text !== 'on') return bad('needs "on" and the day it was recorded');
     const on = parseWhen(toks, b.next + 1, refDay);
     if (typeof on === 'string') return bad(on);
-    let shared = false;
     for (const t of toks.slice(on.next)) {
-      if (t.text === 'shared') shared = true;
-      else return bad(`didn't understand "${t.text}"`);
+      // `shared` is left over from an older version, which tracked what had been communicated: ignored.
+      if (t.text !== 'shared') return bad(`didn't understand "${t.text}"`);
     }
-    dateChanges.push({ id, from: { start: a.start, end: a.end }, to: { start: b.start, end: b.end }, on: on.start, shared, line: ln });
+    dateChanges.push({ id, from: { start: a.start, end: a.end }, to: { start: b.start, end: b.end }, on: on.start, line: ln });
   });
 
   return {
