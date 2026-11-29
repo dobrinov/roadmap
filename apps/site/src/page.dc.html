@@ -800,7 +800,7 @@ function layout(groups, view, opts) {
       var dms = [];
       if (it.launch) {
         var top = W ? 5 + it.phases.length * 26 : 9, bh = W ? 21 : 26;
-        pos[it.launch.id] = { top: y + top, h: bh, l: pct(it.launch.at), px: 70 };
+        pos[it.launch.id] = { top: y + top, h: bh, l: pct(it.launch.at), px: 47 };
         dms.push(diamond(it.launch, top, bh, fmt(it.launch.at) + (it.launch.q ? '?' : '')));
       }
       // dependency links (elbow connectors drawn from plain positioned segments)
