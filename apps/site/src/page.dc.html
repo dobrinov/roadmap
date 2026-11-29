@@ -258,7 +258,7 @@ button{font-family:inherit;cursor:pointer}
                     <span style="{{ row.chip }}"></span>
                   </sc-if>
                   <sc-if value="{{ row.group }}" hint-placeholder-val="{{ false }}">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#A1A1AA" stroke-width="2.5" aria-hidden="true" style="flex-shrink: 0"><path d="m6 9 6 6 6-6"></path></svg>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#A1A1AA" stroke-width="2.5" aria-hidden="true" style="{{ row.chev }}"><path d="m6 9 6 6 6-6"></path></svg>
                   </sc-if>
                   <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ row.name }}</span>
                   <sc-if value="{{ row.file }}" hint-placeholder-val="{{ false }}">
@@ -626,13 +626,17 @@ var STEPS = [
   { key: 'claude', nav: 'Ask Claude', title: 'Or just say what changed', body: 'Type it the way you’d say it in Slack. Claude shows what would move on the chart. Nothing changes until you apply it.' },
   { key: 'health', nav: 'Plan health', title: 'Problems find you', body: 'Late blockers, clashing dependencies and broken rules are flagged. Claude suggests ways out, and each one is previewed on the chart before you apply it.' },
   { key: 'zoom', nav: 'Zoom', title: 'The right level of detail', body: 'Weeks puts every phase on its own row. Months shows one line per initiative. Quarters shows only goals and launches, for the leadership view.' },
-  { key: "company", nav: "Company", title: "Roll every team into one roadmap", body: "A company view combines several team plans into one high-level chart. Links between teams are drawn and checked, so a slip in Platform shows up in Shopping straight away. Any initiative opens its team’s plan." },
   { key: 'history', nav: 'History', title: 'Every change, with who and why', body: 'Each change is a revision you can revert to. The date log groups the moves you chose to log, ready to copy for stakeholders as text or a picture.' },
   { key: "present", nav: "Present", title: "Presentation mode", body: "Present the plan as slides with your logo and colours: what shipped, the plan at a glance, key dates and what moved. Choose exactly which stretch of time to show." },
   { key: 'file', nav: 'Plain text', title: 'Your plan is a text file', body: 'Every bar on the chart is one line in shop.roadmap. Click a line to find its bar. Lines you change are highlighted.' },
+  { key: "company", nav: "Company", title: "Roll every team into one roadmap", body: "A company view combines several team plans into one high-level chart. Links between teams are drawn and checked, so a slip in Platform shows up in Shopping straight away. Any initiative opens its team’s plan." },
   { key: 'install', nav: 'Install' }
 ];
 var LAST = STEPS.length - 1;
+// The tour starts with every goal collapsed and opens them one at a time as the steps need them.
+var OPEN = { intro: [], structure: [0], deps: [0], dates: [0], drag: [0], claude: [0], health: [0, 1] };
+// Steps that talk about dependencies show every link, not only on hover.
+var DEPS_STEPS = ['deps', 'drag', 'claude', 'health'];
 function idx(k) { for (var i = 0; i < STEPS.length; i++) if (STEPS[i].key === k) return i; return 0; }
 function ph(it, id) { return it.phases.filter(function (p) { return p.id === id; })[0]; }
 var FEATURES = STEPS.length - 2;
@@ -732,7 +736,8 @@ var KIND = {
 
 function layout(groups, view, opts) {
   var rows = [], pos = {}, y = 0;
-  groups.forEach(function (g) {
+  groups.forEach(function (g, gi) {
+    var shut = opts.open && opts.open.indexOf(gi) < 0;
     if (view === 'Q') {
       var h = 56;
       var dms = g.items.filter(function (it) { return it.launch; }).map(function (it, i) {
@@ -744,7 +749,16 @@ function layout(groups, view, opts) {
       y += h;
       return;
     }
-    rows.push({ group: true, name: g.name, h: 36, bars: [], ghosts: [], diamonds: [], links: [] });
+    // A collapsed goal keeps its header row and shows a summary: one span bar plus its launches.
+    var gs = [], gd = [];
+    if (shut) {
+      var s0 = Infinity, e0 = -Infinity;
+      g.items.forEach(function (it) { it.phases.forEach(function (p) { s0 = Math.min(s0, p.s); e0 = Math.max(e0, p.e); }); });
+      var sl = pct(s0), sw = Math.max(0.6, pct(e0) - sl);
+      gs = [{ id: 'goal-' + gi, l: sl, w: sw, top: 13, bh: 10, cls: 'bar', style: 'left:' + sl + '%;width:' + sw + '%;top:13px;height:10px;padding:0;background:#E4E4E7;border:0;border-radius:999px;', label: '', title: g.name + ': ' + fmt(s0) + ' – ' + fmt(e0), badge: '', badgeStyle: '' }];
+      gd = g.items.filter(function (it) { return it.launch; }).map(function (it) { return diamond(it.launch, 9, 18, fmt(it.launch.at) + (it.launch.q ? '?' : '')); });
+    }
+    rows.push({ group: true, name: g.name, h: 36, bars: gs, ghosts: [], diamonds: gd, links: [], shut: shut });
     y += 36;
     g.items.forEach(function (it) {
       var W = view === 'W';
@@ -821,7 +835,8 @@ function layout(groups, view, opts) {
         if (a2 && lx > a2.x2 + 0.5) connect(a2, { x1: lx - 0.9, y: 9 + 13 }, strong ? '#52525B' : '#A1A1AA');
       }
       pos['row:' + it.id] = { top: y, h: h, full: true };
-      rows.push({ group: false, name: it.name, blocked: !!it.blocked, h: h, bars: bars, ghosts: [], diamonds: dms, links: links });
+      if (shut) h = 0;
+      rows.push({ group: false, name: it.name, blocked: !!it.blocked, h: h, bars: bars, ghosts: [], diamonds: dms, links: links, shut: shut });
       y += h;
     });
   });
@@ -972,10 +987,10 @@ class Component extends DCLogic {
     var dl = this.deltas();
     var eff = dl ? this.withDeltas(st, dl) : st;
     var g = model(eff), iss = issues(g);
-    var L = layout(g, view, { dragOn: key === "drag", dragging: !!st.drag, onDown: this.onBarDown, depsFocus: key === "deps" || key === "drag" });
+    var L = layout(g, view, { dragOn: key === "drag", dragging: !!st.drag, onDown: this.onBarDown, depsFocus: DEPS_STEPS.indexOf(key) >= 0, open: OPEN[key] });
     if (dl) {
       var gc = model(st); issues(gc);
-      var Lc = layout(gc, view, {});
+      var Lc = layout(gc, view, { open: OPEN[key] });
       L.rows.forEach(function (r, i) {
         var rc = Lc.rows[i];
         r.bars.forEach(function (b, j) {
@@ -991,7 +1006,8 @@ class Component extends DCLogic {
     if (key === "company") { CL = companyLayout(st, g); L = { rows: CL.rows, pos: CL.pos }; }
     var rows = L.rows.map(function (r) {
       return Object.assign({}, r, {
-        style: 'display:flex;height:' + r.h + 'px;transition:height .45s ease;' + (r.group ? 'background:#FAFAFA;border-top:1px solid #F0F0F0;' : ''),
+        style: 'display:flex;height:' + r.h + 'px;transition:height .45s ease,opacity .3s ease;' + (r.group ? 'background:#FAFAFA;border-top:1px solid #F0F0F0;' : '') + (r.shut && !r.group ? 'overflow:hidden;opacity:0;' : ''),
+        chev: 'flex-shrink:0;transition:transform .3s ease;' + (r.shut ? 'transform:rotate(-90deg)' : ''),
         labStyle: 'width:var(--lw);flex-shrink:0;box-sizing:border-box;display:flex;align-items:center;gap:8px;min-width:0;padding:0 ' + (r.group ? '12px 0 14px' : '12px 0 34px') + ';font-size:' + (r.group || r.bold ? '13.5px;font-weight:600' : '13px;font-weight:400') + ';color:#18181B'
       });
     });
@@ -1006,8 +1022,10 @@ class Component extends DCLogic {
     if (key === 'health') t = L.pos['wallets-beta'] && (ph(g[0].items[0], "wallets-beta").clash ? L.pos['wallets-beta'] : L.pos['apple-review']);
     var ringStyle;
     if (t) {
-      var left = t.full ? '6px' : 'calc(var(--lw) + (100% - var(--lw)) * ' + (t.l / 100) + ' - 10px)';
-      var width = t.full ? 'calc(100% - 12px)' : t.px ? (t.px + 20) + 'px' : 'calc((100% - var(--lw)) * ' + (t.w / 100) + ' + 20px)';
+      // diamonds sit 8px left of their date, so their ring starts further left to leave the same padding
+      var ringPad = t.px ? 20 : 10;
+      var left = t.full ? '6px' : 'calc(var(--lw) + (100% - var(--lw)) * ' + (t.l / 100) + ' - ' + ringPad + 'px)';
+      var width = t.full ? 'calc(100% - 12px)' : t.px ? (t.px + 30) + 'px' : 'calc((100% - var(--lw)) * ' + (t.w / 100) + ' + 20px)';
       ringStyle = 'position:absolute;z-index:4;pointer-events:none;border-radius:10px;border:2px solid #18181B;box-shadow:0 0 0 4px rgba(255,255,255,.9),0 0 0 9999px rgba(250,250,249,.62);top:' + (34 + t.top - 7) + 'px;height:' + (t.h + 14) + 'px;left:' + left + ';width:' + width + ';opacity:1';
     } else {
       ringStyle = 'position:absolute;z-index:4;pointer-events:none;top:40%;left:50%;width:0;height:0;opacity:0';
