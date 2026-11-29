@@ -4,7 +4,7 @@ import {
   itemTitle, parse, parseIso, statusOf,
 } from '@gantt/core';
 import { Chart } from './Chart';
-import { computeLayout, isUndecidedVision, toggleGroup, type ViewState } from './layout';
+import { computeLayout, isUndecidedVision, setZoom, toggleGroupStepwise, type ViewState, type Zoom } from './layout';
 import type { Platform, Revision } from './platform';
 import type { Theme } from './theme';
 import { Icon } from './icons';
@@ -15,7 +15,11 @@ interface Slide {
   /** Shown in the top bar and on the dots' tooltips. */
   label: string;
   render: () => ReactNode;
+  /** The slide shows a chart, so the Weeks / Months / Quarters switch applies to it. */
+  chart?: boolean;
 }
+
+const ZOOMS: Array<[Zoom, string, string]> = [['week', 'Weeks', 'W'], ['month', 'Months', 'M'], ['quarter', 'Quarters', 'Q']];
 
 /** What a presentation shows, chosen before it starts. */
 export interface PresentOptions {
@@ -225,6 +229,8 @@ function roomHeight(el: HTMLElement): number {
  */
 function SlideChart({ doc, issues, theme, start, fitHeight }: { doc: Doc; issues: Issue[]; theme: Theme; start: ViewState; fitHeight?: boolean }) {
   const [view, setView] = useState(start);
+  // The presentation's Weeks / Months / Quarters switch changes the date scale of the chart on screen.
+  useEffect(() => { setView((v) => setZoom(v, start.zoom)); }, [start.zoom]);
   const [selected, setSelected] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<{ w: number; h: number } | null>(null);
@@ -256,7 +262,7 @@ function SlideChart({ doc, issues, theme, start, fitHeight }: { doc: Doc; issues
   return (
     <div className="slide-chart" ref={box} style={{ height: layout.height + CHART_CHROME }}>
       <Chart doc={doc} layout={layout} theme={theme} issues={issues} allDeps={false} readOnly scrollToToday={false}
-        selected={selected} onSelect={setSelected} onToggle={(id) => setView((v) => toggleGroup(v, id))} />
+        selected={selected} onSelect={setSelected} onToggle={(id) => setView((v) => toggleGroupStepwise(v, id))} />
     </div>
   );
 }
@@ -284,6 +290,8 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
     } as Doc;
   }, [fullDoc, hidden, showDone]);
   const [i, setI] = useState(0);
+  /** Chosen with the Weeks / Months / Quarters switch; until then each chart slide uses its own scale. */
+  const [zoom, setZoomPick] = useState<Zoom | null>(null);
 
   useEffect(() => {
     platform.setFullscreen(true);
@@ -318,9 +326,9 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
   // Company overview: one folded row per team, so every team fits on the slide.
   const teams = company && doc.sections?.length ? doc.sections.map((x, k) => ({ id: `team-${k + 1}`, title: x.title, visionIds: x.visionIds })) : undefined;
 
-  const chart = (onlyVision?: string, zoom: 'month' | 'quarter' = 'month') => (
+  const chart = (onlyVision?: string, scale: Zoom = 'month') => (
     <SlideChart doc={doc} issues={issues} theme={theme} fitHeight={!onlyVision} start={{
-      zoom, hiddenPhases: hidden, onlyVision, company, hideUndecided: true, window: win, showDone,
+      zoom: zoom ?? scale, hiddenPhases: hidden, onlyVision, company, hideUndecided: true, window: win, showDone,
       sections: onlyVision ? undefined : teams,
       collapsed: !onlyVision && teams ? Object.fromEntries(teams.map((t) => [`plan:${t.id}`, true])) : {},
     }} />
@@ -370,7 +378,7 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
       </div>
     ));
     if (options.overview && visions.length) {
-      s.push({ key: 'overview', label: 'Overview', render: () => <div className="slide">{head('At a glance', `${span} · ${teams ? `${teams.length} team${teams.length === 1 ? '' : 's'} · ` : ''}${goalsText}`)}{chart(undefined, 'quarter')}</div> });
+      s.push({ key: 'overview', label: 'Overview', chart: true, render: () => <div className="slide">{head('At a glance', `${span} · ${teams ? `${teams.length} team${teams.length === 1 ? '' : 's'} · ` : ''}${goalsText}`)}{chart(undefined, 'quarter')}</div> });
     }
     if (options.visions) {
       for (const v of visions) {
@@ -379,7 +387,7 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
         const committed = v.initiatives.filter(inWindow).length;
         const dates = items.length ? spanText(Math.max(from, Math.min(...items.map((x) => x.start))), Math.min(to, Math.max(...items.map((x) => x.end)))) : '';
         s.push({
-          key: v.id, label: planOf(v.id) ? `${planOf(v.id)} · ${v.title}` : v.title,
+          key: v.id, label: planOf(v.id) ? `${planOf(v.id)} · ${v.title}` : v.title, chart: true,
           render: () => (
             <div className="slide">
               {head(v.title, <>{planOf(v.id) && <span>{planOf(v.id)}</span>}<span className={`tone ${st.tone}`}>{st.text}</span>{dates && <span>{dates}</span>}<span>{committed} initiative{committed === 1 ? '' : 's'}</span></>)}
@@ -465,7 +473,7 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
       });
     }
     return s;
-  }, [doc, issues, theme, logo, baseline, options, shipped]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [doc, issues, theme, logo, baseline, options, shipped, zoom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -474,6 +482,10 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
       else if (e.key === 'ArrowLeft' || e.key === 'PageUp') setI((n) => Math.max(0, n - 1));
       else if (e.key === 'Home') setI(0);
       else if (e.key === 'End') setI(slides.length - 1);
+      else if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        const z = ZOOMS.find(([, , k]) => k.toLowerCase() === e.key.toLowerCase());
+        if (z) setZoomPick(z[0]);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -498,6 +510,13 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
           ))}
         </nav>
         <div className="present-right">
+          {slides[Math.min(i, slides.length - 1)]?.chart && (
+            <div className="segmented" role="group" aria-label="Zoom">
+              {ZOOMS.map(([z, name, key]) => (
+                <button key={z} aria-pressed={(zoom ?? (slides[Math.min(i, slides.length - 1)]!.key === 'overview' ? 'quarter' : 'month')) === z} onClick={() => setZoomPick(z)} title={`${name} (${key})`}>{name}</button>
+              ))}
+            </div>
+          )}
           <span className="present-title">{doc.title}</span>
           <button className="present-exit" onClick={onExit} title="Exit (Esc)"><Icon name="close" size={14} /> Exit</button>
         </div>

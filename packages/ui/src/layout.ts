@@ -187,6 +187,27 @@ export function toggleGroup(view: ViewState, visionId: string): ViewState {
   return { ...view, collapsed: { ...view.collapsed, [visionId]: !isCollapsed(view, visionId) } };
 }
 
+/** Every goal folded; the company view's plan headings keep what was set by hand. */
+export function collapseGoals(view: ViewState): ViewState {
+  return { ...view, collapseByDefault: true, collapsed: Object.fromEntries(Object.entries(view.collapsed).filter(([k]) => k.startsWith('plan:'))) };
+}
+
+/**
+ * Month view walks through goals one at a time: it starts with every goal folded, and opening one folds the one
+ * that was open. Folding, plan headings and the other zooms work as before.
+ */
+export function toggleGroupStepwise(view: ViewState, visionId: string): ViewState {
+  if (view.zoom !== 'month' || visionId.startsWith('plan:') || !isCollapsed(view, visionId)) return toggleGroup(view, visionId);
+  const v = collapseGoals(view);
+  return { ...v, collapsed: { ...v.collapsed, [visionId]: false } };
+}
+
+/** Switching to Month folds every goal, so the walk through them starts from the top. */
+export function setZoom(view: ViewState, zoom: Zoom): ViewState {
+  if (zoom === view.zoom) return view;
+  return zoom === 'month' ? collapseGoals({ ...view, zoom }) : { ...view, zoom };
+}
+
 /**
  * Expand or collapse every group, including ones that appear later. In the company view, Collapse all folds the
  * plans' headings too; Expand all keeps the ones folded by hand, unless everything else is open already.

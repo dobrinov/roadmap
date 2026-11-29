@@ -6,7 +6,7 @@ import {
 } from '@gantt/core';
 import { LogAsk } from './LogAsk';
 import { Chart } from './Chart';
-import { computeLayout, defaultView, screenScale, setAllGroups, toggleGroup, type ViewState, type Zoom } from './layout';
+import { collapseGoals, computeLayout, defaultView, screenScale, setAllGroups, setZoom, toggleGroupStepwise, type ViewState, type Zoom } from './layout';
 import type { PlanFile, Platform, SaveMeta, Settings } from './platform';
 import { applyTheme, themeFor } from './theme';
 import { Icon } from './icons';
@@ -187,7 +187,9 @@ function Workspace({ platform }: { platform: Platform }) {
     const saved = loadView(f.path);
     setAllDeps(!!saved.allDeps);
     setCompare(!spaceFile && !!saved.compare);
-    if (spaceFile) setView(withSaved({ zoom: 'month', collapsed: {}, collapseByDefault: true, hiddenPhases: {}, company: true }, saved));
+    // Month view always starts with every goal folded (see toggleGroupStepwise).
+    const start = (v: ViewState) => (v.zoom === 'month' ? collapseGoals(v) : v);
+    if (spaceFile) setView(start(withSaved({ zoom: 'month', collapsed: {}, collapseByDefault: true, hiddenPhases: {}, company: true }, saved)));
     else {
       const d = parse(f.text);
       const v = { ...defaultView(d), editable: true };
@@ -197,13 +199,13 @@ function Workspace({ platform }: { platform: Platform }) {
       // A new or small plan opens with everything showing.
       if (d.initiatives.length <= 6) v.collapseByDefault = false;
       // Drilling down keeps its focus; otherwise the saved view wins.
-      setView(focus ? { ...withSaved(v, { ...saved, collapsed: undefined, collapseByDefault: undefined }), collapsed: v.collapsed } : withSaved(v, saved));
+      setView(focus ? { ...withSaved(v, { ...saved, collapsed: undefined, collapseByDefault: undefined }), collapsed: v.collapsed } : start(withSaved(v, saved)));
     }
     setSelected(null);
     setSide(null);
     setModal(null);
     if (!spaceFile) platform.watch(f.path);
-    document.title = (isSpacePath(f.path) ? parseSpace(f.text).title : parse(f.text).title) ?? f.name.replace(/\.(plan|planspace|gantt|ganttspace)$/i, '');
+    document.title = (isSpacePath(f.path) ? parseSpace(f.text).title : parse(f.text).title) ?? f.name.replace(/\.(roadmap|plan|planspace|gantt|ganttspace)$/i, '');
   }, [platform]);
 
   const goHome = useCallback(() => {
@@ -452,7 +454,7 @@ function Workspace({ platform }: { platform: Platform }) {
         return;
       }
       const z: Record<string, Zoom> = { w: 'week', m: 'month', q: 'quarter' };
-      if (z[e.key]) setView((v) => ({ ...v, zoom: z[e.key]! }));
+      if (z[e.key]) setView((v) => setZoom(v, z[e.key]!));
       if (e.key === 'd') setView((v) => ({ ...v, showDone: !v.showDone }));
       if (e.key === 'p') setModal('present');
       if (e.key === '/') { const el = document.getElementById('ask-input'); if (el) { e.preventDefault(); el.focus(); } }
@@ -772,7 +774,7 @@ function Workspace({ platform }: { platform: Platform }) {
           )}
           <div className="segmented" role="group" aria-label="Zoom">
             {(['week', 'month', 'quarter'] as Zoom[]).map((z) => (
-              <button key={z} aria-pressed={view.zoom === z} onClick={() => setView({ ...view, zoom: z })} title={zoomNames[z][1]}>
+              <button key={z} aria-pressed={view.zoom === z} onClick={() => setView((v) => setZoom(v, z))} title={zoomNames[z][1]}>
                 <span className="hide-s">{zoomNames[z][0]}</span><span className="show-s">{z[0]!.toUpperCase()}</span>
               </button>
             ))}
@@ -820,7 +822,7 @@ function Workspace({ platform }: { platform: Platform }) {
           <Chart
             doc={doc} layout={layout} theme={theme} issues={issues} allDeps={allDeps}
             selected={selected} onSelect={select}
-            onToggle={(id) => setView((v) => toggleGroup(v, id))}
+            onToggle={(id) => setView((v) => toggleGroupStepwise(v, id))}
             onToggleAll={(collapse) => setView((v) => setAllGroups(v, collapse))}
             onOpenGroup={company ? (id) => { const t = id.startsWith('plan:') ? id.slice(5) : company.teamOfVision.get(id); if (t) openTeam(t); } : undefined}
             canOpenGroup={company ? (id) => id.startsWith('plan:') || company.teamOfVision.has(id) : undefined}
