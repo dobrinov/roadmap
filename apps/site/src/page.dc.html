@@ -307,7 +307,7 @@ button{font-family:inherit;cursor:pointer}
             <div class="panel" onWheel="{{ stop }}" style="position: absolute; top: 44px; right: 16px; width: 430px; bottom: 96px; background: #fff; border: 1px solid #E4E4E7; border-radius: 14px; box-shadow: 0 16px 40px -16px rgba(0,0,0,.25); display: flex; flex-direction: column; overflow: hidden; z-index: 6">
               <div style="display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid #F0F0F0">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#52525B" stroke-width="2" aria-hidden="true"><path d="M14 3H6v18h12V7z"></path><path d="M14 3v4h4"></path></svg>
-                <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500">shop.plan</span>
+                <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500">shop.roadmap</span>
                 <span style="flex: 1"></span>
                 <span style="font-size: 11.5px; color: #71717A">Click a line</span>
               </div>
@@ -456,7 +456,7 @@ button{font-family:inherit;cursor:pointer}
             <button class="btn pri sm" onClick="{{ send }}" style="align-self: flex-start" disabled="{{ sendDisabled }}">Send “{{ ask }}”</button>
           </sc-if>
           <sc-if value="{{ claudeThinking }}" hint-placeholder-val="{{ false }}">
-            <div style="font-size: 13px; color: #71717A">Claude is reading shop.plan…</div>
+            <div style="font-size: 13px; color: #71717A">Claude is reading shop.roadmap…</div>
           </sc-if>
           <sc-if value="{{ claudePreview }}" hint-placeholder-val="{{ false }}">
             <div style="border: 1px solid #E4E4E7; border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.5; display: flex; flex-direction: column; gap: 6px">
@@ -591,7 +591,7 @@ button{font-family:inherit;cursor:pointer}
           <div style="border: 1px solid #3F3F46; border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 8px">
             <div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #A1A1AA">02</div>
             <div style="font-size: 16px; font-weight: 600">Start a plan</div>
-            <div style="font-size: 14px; line-height: 1.5; color: #D4D4D8">Choose New plan and describe it in a sentence, or double-click any .plan file.</div>
+            <div style="font-size: 14px; line-height: 1.5; color: #D4D4D8">Choose New plan and describe it in a sentence, or double-click any .roadmap file.</div>
           </div>
           <div style="border: 1px solid #3F3F46; border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 8px">
             <div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #A1A1AA">03</div>
@@ -618,7 +618,6 @@ var TODAY = d(11, 27);
 
 var STEPS = [
   { key: 'intro', nav: 'Intro' },
-  { key: 'file', nav: 'Plain text', title: 'Your plan is a text file', body: 'Every bar on the chart is one line in shop.plan. Click a line to find its bar. Lines you change are highlighted.' },
   { key: 'structure', nav: 'One line', title: 'One line per initiative', body: 'Goals hold initiatives. Each initiative’s discovery, build, external waits, beta and launch share one row. Work that runs in parallel stacks into its own lane in the same row, like the Apple and Google reviews here.' },
   { key: 'deps', nav: 'Dependencies', title: 'See what waits on what', body: 'Lines show dependencies. Beta can’t start until both payment reviews are done. If one runs late, everything after it is flagged. Move a bar and a broken link turns red.' },
   { key: 'dates', nav: 'Agreed dates', title: 'Agreed dates and goals', body: 'A dashed diamond is a goal that can move. Mark a date as agreed by every stakeholder and it turns solid. Claude never moves an agreed date.' },
@@ -629,6 +628,7 @@ var STEPS = [
   { key: "company", nav: "Company", title: "Roll every team into one roadmap", body: "A company view combines several team plans into one high-level chart. Links between teams are drawn and checked, so a slip in Platform shows up in Shopping straight away. Any initiative opens its team’s plan." },
   { key: 'history', nav: 'History', title: 'Every change, with who and why', body: 'Each change is a revision you can revert to. The date log groups the moves you chose to log, ready to copy for stakeholders as text or a picture.' },
   { key: "present", nav: "Present", title: "Presentation mode", body: "Present the plan as slides with your logo and colours: what shipped, the plan at a glance, key dates and what moved. Choose exactly which stretch of time to show." },
+  { key: 'file', nav: 'Plain text', title: 'Your plan is a text file', body: 'Every bar on the chart is one line in shop.roadmap. Click a line to find its bar. Lines you change are highlighted.' },
   { key: 'install', nav: 'Install' }
 ];
 var LAST = STEPS.length - 1;
@@ -835,10 +835,10 @@ function diamond(ln, top, h, label) {
 }
 
 var TEAMS = [
-  { id: 'shop', name: 'Shopping', file: 'shop.plan', bg: '#DBEAFE', bd: '#3B82F6', fg: '#1E3A8A' },
-  { id: 'delivery', name: 'Delivery', file: 'delivery.plan', bg: '#CCFBF1', bd: '#14B8A6', fg: '#134E4A' },
-  { id: 'platform', name: 'Platform', file: 'platform.plan', bg: '#EDE9FE', bd: '#8B5CF6', fg: '#4C1D95' },
-  { id: 'data', name: 'Data and pricing', file: 'data.plan', bg: '#FEF3C7', bd: '#F59E0B', fg: '#78350F' }
+  { id: 'shop', name: 'Shopping', file: 'shop.roadmap', bg: '#DBEAFE', bd: '#3B82F6', fg: '#1E3A8A' },
+  { id: 'delivery', name: 'Delivery', file: 'delivery.roadmap', bg: '#CCFBF1', bd: '#14B8A6', fg: '#134E4A' },
+  { id: 'platform', name: 'Platform', file: 'platform.roadmap', bg: '#EDE9FE', bd: '#8B5CF6', fg: '#4C1D95' },
+  { id: 'data', name: 'Data and pricing', file: 'data.roadmap', bg: '#FEF3C7', bd: '#F59E0B', fg: '#78350F' }
 ];
 function companyModel(st, g) {
   var w = g[0].items[0], wb = ph(w, 'wallets-beta');
