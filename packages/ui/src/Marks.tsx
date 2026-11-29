@@ -187,7 +187,7 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
       const { fill: color, stroke } = pillColors(s.tone, theme);
       const sel = !!s.pickId && h.selected === s.pickId;
       return (
-        <g aria-label={s.tip} {...(s.pickId ? pick(s.pickId, s.x, s.top + s.h, s.top) : {})}>
+        <g aria-label={s.tip} {...(s.pickId ? pick(s.pickId, s.x, s.top + s.h, s.top) : h.onPick ? { 'data-pill': '', style: { cursor: 'pointer' } } : {})}>
           {!quiet && <title>{s.tip}</title>}
           {sel && <rect x={s.x - 3} y={s.top - 3} width={s.w + 6} height={s.h + 6} rx={9} fill="none" stroke={theme.text} strokeWidth="1.5" />}
           <rect x={s.x} y={s.top} width={s.w} height={s.h} rx={6} fill={color} stroke={stroke} strokeOpacity="0.6" />

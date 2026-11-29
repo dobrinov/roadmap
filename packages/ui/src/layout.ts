@@ -91,6 +91,7 @@ export interface Row {
 }
 
 export interface Spot {
+  id: string;
   /** Bars span x..x+w; launches have w = 0 at their centre. */
   x: number;
   w: number;
@@ -497,6 +498,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   };
 
   const spotsFor = (items: Item[]): Spot[] => items.filter(visible).map((it) => ({
+    id: it.id,
     x: isMs(it) ? X(it.start) + Math.round(ppd / 2) : X(it.start),
     // A late phase is still open, so it covers the days up to today.
     w: isMs(it) ? 0 : X((overdue.has(it.id) ? Math.max(it.end, today) : it.end) + 1) - X(it.start),

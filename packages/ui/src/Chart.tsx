@@ -210,7 +210,7 @@ export function Chart(props: ChartProps) {
    * Drag it up or down to put it on another line, or into another initiative. Agreed dates keep their dates.
    */
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!props.onMove || e.button !== 0 || layout.zoom === 'quarter') return;
+    if (!props.onMove || e.button !== 0) return;
     const el = (e.target as Element).closest('[data-drag]');
     if (!el) return;
     const id = el.getAttribute('data-drag')!;
@@ -318,7 +318,7 @@ export function Chart(props: ChartProps) {
   const handlers = {
     selected,
     related: shownRelated,
-    draggable: !!props.onMove && layout.zoom !== 'quarter',
+    draggable: !!props.onMove,
     onEnter: enter,
     onLeave: leave,
     onTip: (t: { text: string; when?: string; x: number; y: number; w: number } | null) => setBarTip(t && !busyRef.current && !selected ? t : null),
@@ -419,6 +419,9 @@ export function Chart(props: ChartProps) {
     const box = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - box.left;
     const y = e.clientY - box.top;
+    // The row under the pointer shades its swimlane, as hovering its name does.
+    const under = layout.rows.find((r) => r.kind !== 'add' && y >= r.y && y < r.y + r.h);
+    if ((under?.key ?? null) !== laneHover) setLaneHover(under?.key ?? null);
     const row = layout.rows.find((r) => r.spots && y >= r.y && y < r.y + r.h);
     if (!row?.spots) { if (peek) setPeek(null); return; }
     const launches = row.spots.filter((s) => s.launch && Math.abs(s.x - x) <= 9);
@@ -744,9 +747,23 @@ export function Chart(props: ChartProps) {
             {layout.todayX !== null && <div className="today-label" style={{ left: todayLabelLeft(layout.todayX, layout.width) }}>Today</div>}
           </div>
           <svg width={layout.width} height={layout.height + 8} className={`chart-svg${linkEditing && (hover || selected) ? ' linking' : ''}`} fontFamily={theme.font}
-            onMouseMove={onSvgMove} onMouseLeave={() => setPeek(null)} onPointerDown={onPointerDown} onDoubleClick={onSvgDoubleClick} onContextMenu={onSvgDoubleClick}
+            onMouseMove={onSvgMove} onMouseLeave={() => { setPeek(null); setLaneHover(null); }} onPointerDown={onPointerDown} onDoubleClick={onSvgDoubleClick} onContextMenu={onSvgDoubleClick}
             onClick={(e) => {
               if ((e.target as Element).closest('[role="button"]') || suppressClick.current) return;
+              // A summary bar (Quarters) stands for several timelines: a click opens the one under the pointer.
+              if ((e.target as Element).closest('[data-pill]')) {
+                const box = e.currentTarget.getBoundingClientRect();
+                const x = e.clientX - box.left;
+                const y = e.clientY - box.top;
+                const row = layout.rows.find((r) => r.spots && y >= r.y && y < r.y + r.h);
+                const hits = (row?.spots ?? []).filter((s) => !s.launch && x >= s.x && x < s.x + s.w).sort((a, b) => a.w - b.w);
+                if (row && hits[0]) {
+                  if (selected === hits[0].id) { props.onSelect(null); return; }
+                  setAnchor({ x, y: row.y + row.h / 2 + 11, top: row.y + row.h / 2 - 11 });
+                  props.onSelect(hits[0].id);
+                  return;
+                }
+              }
               if (selected) props.onSelect(null);
             }}>
             <MarkDefs layout={layout} theme={theme} />
