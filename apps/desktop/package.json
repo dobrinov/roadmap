@@ -98,7 +98,7 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "artifactName": "Roadmap-Setup.${ext}"
+      "artifactName": "Roadmap-Setup-${version}.${ext}"
     },
     "linux": {
       "target": [
@@ -116,7 +116,7 @@
       }
     ],
     "dmg": {
-      "artifactName": "Roadmap-mac.${ext}"
+      "artifactName": "Roadmap-${version}-mac.${ext}"
     }
   }
 }
