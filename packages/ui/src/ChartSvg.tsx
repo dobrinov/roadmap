@@ -1,7 +1,7 @@
 import type { Doc, Phase } from '@gantt/core';
 import { formatLong, docToday, phaseColors } from '@gantt/core';
 import { fitLabel, type Layout } from './layout';
-import { DepLines, Grid, MarkDefs, RowMarks } from './Marks';
+import { DepLines, Grid, MarkDefs, RowMarks, pillColors } from './Marks';
 import { type Theme, themedColors, toneColor } from './theme';
 
 export interface ChartSvgProps {
@@ -28,6 +28,21 @@ const PAD = 24;
 
 function legendItems(phases: Phase[], theme: Theme) {
   return phases.map((p) => ({ p, c: themedColors(phaseColors(p.color), theme) }));
+}
+
+/**
+ * Legend entries for colours that aren't phases, only when the picture uses them: health-tinted summary bars
+ * (company view, Q view) and work waiting on something blocked.
+ */
+function statusKey(layout: Layout, theme: Theme): Array<{ name: string; fill: string; stroke: string; dash?: string }> {
+  const segs = layout.rows.flatMap((r) => r.segs);
+  const tones = new Set(segs.flatMap((s) => (s.kind === 'pill' ? [s.tone] : [])));
+  const out: Array<{ name: string; fill: string; stroke: string; dash?: string }> = [];
+  if (tones.has('ok')) out.push({ name: 'On track', ...pillColors('ok', theme) });
+  if (tones.has('watch')) out.push({ name: 'Needs watching', ...pillColors('watch', theme) });
+  if (tones.has('risk')) out.push({ name: 'At risk', ...pillColors('risk', theme) });
+  if (segs.some((s) => (s.kind === 'bar' || s.kind === 'ms') && s.waiting)) out.push({ name: 'Waiting on blocked work', fill: theme.surface, stroke: theme.risk, dash: '4 2.5' });
+  return out;
 }
 
 /** A self-contained SVG of the whole plan (used for SVG/PNG export, embeds and slides). */
@@ -99,6 +114,16 @@ export function ChartSvg(props: ChartSvgProps) {
                   ? <rect x={3} y={2} width={9} height={9} transform="rotate(45 7.5 6.5)" fill={c.fill} />
                   : <rect x={0} y={1} width={22} height={11} rx={3} fill={p.style === 'hatched' ? c.soft : c.fill} stroke={c.border} strokeDasharray={p.style === 'dashed' ? '3 2' : undefined} />}
                 <text x={w + 8} y={11}>{p.name}</text>
+              </g>
+            );
+          })}
+          {statusKey(layout, theme).map((s) => {
+            const x = lx - PAD;
+            lx += 32 + s.name.length * 6.4 + 18;
+            return (
+              <g key={s.name} transform={`translate(${x},0)`}>
+                <rect x={0} y={1} width={22} height={11} rx={3} fill={s.fill} stroke={s.stroke} strokeWidth={s.dash ? 1.5 : 1} strokeDasharray={s.dash} />
+                <text x={30} y={11}>{s.name}</text>
               </g>
             );
           })}

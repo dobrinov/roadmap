@@ -68,7 +68,7 @@ describe('parse', () => {
     expect(may!.window).toBeUndefined();
     expect(nz!.title).toBe('NZ launch');
     expect(nz!.blocked?.reason).toBe('why');
-    expect(initiativeStatus(d, gift!, []).text).toMatch(/^Planned for Apr 1 – Jun 30/);
+    expect(initiativeStatus(d, gift!, []).text).toMatch(/^Planned for Apr 1 2027 – Jun 30 2027/);
     expect(computeIssues(d).find((i) => i.kind === 'window')?.title).toBe('NZ launch runs outside its timeframe');
   });
 

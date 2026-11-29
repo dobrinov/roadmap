@@ -1,9 +1,10 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { Viewer } from '@gantt/ui/src/Viewer';
 import css from '@gantt/ui/src/styles.css?inline';
+import type { SharedView } from '@gantt/ui/src/export';
 
 declare global {
-  interface Window { __GANTT__?: { text: string; logo?: string | null; theme?: 'light' | 'dark'; company?: boolean } }
+  interface Window { __GANTT__?: { text: string; logo?: string | null; theme?: 'light' | 'dark'; company?: boolean; view?: SharedView; deps?: boolean } }
 }
 
 function injectCss(target: Document | ShadowRoot) {
@@ -18,7 +19,7 @@ const data = window.__GANTT__;
 const host = document.getElementById('gantt-root');
 if (data && host) {
   injectCss(document);
-  createRoot(host).render(<Viewer text={data.text} logo={data.logo} mode={data.theme ?? 'light'} company={!!data.company} />);
+  createRoot(host).render(<Viewer text={data.text} logo={data.logo} mode={data.theme ?? 'light'} company={!!data.company} view={data.view} allDeps={!!data.deps} />);
 }
 
 // 2) Embed: <plan-chart src="roadmap.plan"></plan-chart> (or the plan text inside the tag).

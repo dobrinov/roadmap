@@ -1,3 +1,4 @@
+import type { Status } from '@gantt/core';
 import type { Layout, Row, Seg } from './layout';
 import { type Theme, themedColors } from './theme';
 
@@ -64,6 +65,14 @@ function roundedBar(x: number, y: number, w: number, h: number, r: number, ends:
   return `M${x + rl} ${y}H${x + w - rr}${rr ? `Q${x + w} ${y} ${x + w} ${y + rr}V${y + h - rr}Q${x + w} ${y + h} ${x + w - rr} ${y + h}` : `V${y + h}`}H${x + rl}${rl ? `Q${x} ${y + h} ${x} ${y + h - rl}V${y + rl}Q${x} ${y} ${x + rl} ${y}` : `V${y}`}Z`;
 }
 
+/** A summary bar's colours for its health: red at risk, amber to watch, green on track, grey when done or undecided. */
+export function pillColors(tone: Status['tone'], theme: Theme): { fill: string; stroke: string } {
+  if (tone === 'risk') return { fill: theme.riskSoft, stroke: theme.risk };
+  if (tone === 'watch') return { fill: theme.watchSoft, stroke: theme.watch };
+  if (tone === 'ok') return { fill: theme.okSoft, stroke: theme.ok };
+  return { fill: theme.line, stroke: 'transparent' };
+}
+
 /** A mark with its phase colours adjusted for a dark page. */
 function themedSeg(s: Seg, theme: Theme): Seg {
   return theme.dark && 'colors' in s && s.colors ? { ...s, colors: themedColors(s.colors, theme) } as Seg : s;
@@ -87,6 +96,10 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
       const sel = !s.compact && !!h.selected && s.itemIds.includes(h.selected);
       const r = s.compact ? 3 : 5;
       const fill = s.style === 'hatched' ? `url(#hatch-${safeId(s.colors.border)})` : s.soft ? `url(#soft-${safeId(s.colors.fill)})` : s.colors.fill;
+      // Waiting on blocked work: its own colour inside a red dashed outline (the blocked work itself is filled red).
+      const stroke = s.waiting ? theme.risk : s.colors.border;
+      const dash = s.waiting ? '4 2.5' : s.style === 'dashed' ? '4 3' : undefined;
+      const strokeW = s.waiting ? 2 : 1.5;
       const picked = s.compact ? {} : pick(s.itemIds[0]!, s.x, s.top + s.h, s.top);
       const full = s.full;
       const handlers = full && h.onTip ? {
@@ -108,10 +121,10 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
             : s.ends && (!s.ends.l || !s.ends.r)
               // Touching its neighbour: that side is square and sits on the shared edge, so the two borders become one.
               ? <path d={roundedBar(s.x + (s.ends.l ? 0.75 : 0), s.top + 0.75, Math.max(1, s.w - (s.ends.l ? 0.75 : 0) - (s.ends.r ? 0.75 : 0)), s.h - 1.5, r, s.ends)}
-                  fill={fill} stroke={s.colors.border} strokeWidth="1.5" strokeDasharray={s.style === 'dashed' ? '4 3' : undefined} />
+                  fill={fill} stroke={stroke} strokeWidth={strokeW} strokeDasharray={dash} />
               : <rect
                   x={s.x + 0.75} y={s.top + 0.75} width={Math.max(1, s.w - 1.5)} height={s.h - 1.5} rx={r}
-                  fill={fill} stroke={s.colors.border} strokeWidth="1.5" strokeDasharray={s.style === 'dashed' ? '4 3' : undefined}
+                  fill={fill} stroke={stroke} strokeWidth={strokeW} strokeDasharray={dash}
                 />}
           {s.label && (
             <text x={s.label === '…' ? s.x + s.w / 2 : s.x + 8} textAnchor={s.label === '…' ? 'middle' : undefined} y={s.top + s.h / 2 + 4 * k} fontSize={11 * k} fontWeight="500" fill={s.colors.text} style={{ pointerEvents: 'none' }}
@@ -137,14 +150,16 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
       const sel = h.selected === s.itemId;
       const half = s.size / 2;
       return (
-        <g {...pick(s.itemId, s.cx - half, s.cy + half, s.cy - half)} {...(h.draggable ? { 'data-drag': s.itemId, style: { cursor: 'grab' } } : {})} opacity={s.done ? 0.6 : 1} aria-label={s.tip}>
+        // The grey diamonds of a folded group stand for work you can't see, so they can't be dragged.
+        <g {...pick(s.itemId, s.cx - half, s.cy + half, s.cy - half)} {...(h.draggable && !s.neutral ? { 'data-drag': s.itemId, style: { cursor: 'grab' } } : {})} opacity={s.done ? 0.6 : 1} aria-label={s.tip}>
           {!quiet && <title>{s.tip}</title>}
           {sel && <rect x={s.cx - half - 3} y={s.cy - half - 3} width={s.size + 6} height={s.size + 6} transform={`rotate(45 ${s.cx} ${s.cy})`} fill="none" stroke={theme.text} strokeWidth="1.5" rx="2" />}
           <rect
             x={s.cx - half} y={s.cy - half} width={s.size} height={s.size} rx="2" transform={`rotate(45 ${s.cx} ${s.cy})`}
             // Fixed (agreed) dates are solid; goals that may move have a dashed outline, and a tentative one is hollow.
-            fill={s.neutral ? (s.fixed ? theme.muted : theme.surface) : s.fixed ? s.colors.border : s.tentative ? theme.surface : s.colors.soft} stroke={s.neutral ? theme.muted : s.colors.border}
-            strokeWidth="1.5" strokeDasharray={s.fixed ? undefined : '2.5 2'}
+            // A launch waiting on blocked work gets a red outline.
+            fill={s.neutral ? (s.fixed ? theme.muted : theme.surface) : s.fixed ? s.colors.border : s.tentative ? theme.surface : s.colors.soft} stroke={s.neutral ? theme.muted : s.waiting ? theme.risk : s.colors.border}
+            strokeWidth={s.waiting ? 2 : 1.5} strokeDasharray={s.fixed ? undefined : '2.5 2'}
           />
           {s.showLabel && (
             <text x={s.cx + half + 7 * k} y={s.cy + 4 * k} fontSize={11 * k} fontWeight="500" fill={s.colors.text}>
@@ -168,9 +183,8 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
       );
     }
     case 'pill': {
-      // A summary bar is always neutral: problems show as the dot by the name, and in plan health.
-      const color = theme.line;
-      const stroke = 'transparent';
+      // A summary bar is tinted by the worst health of the work under it, so problems show without opening it.
+      const { fill: color, stroke } = pillColors(s.tone, theme);
       const sel = !!s.pickId && h.selected === s.pickId;
       return (
         <g aria-label={s.tip} {...(s.pickId ? pick(s.pickId, s.x, s.top + s.h, s.top) : {})}>
@@ -185,7 +199,7 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
         <g aria-label={s.tip}>
           {!quiet && <title>{s.tip}</title>}
           {s.variant === 'track'
-            ? <rect x={s.x} y={s.top} width={s.w} height={s.h} rx="7" fill={theme.grid} stroke={theme.line} strokeWidth="1" />
+            ? <rect className="track" x={s.x} y={s.top} width={s.w} height={s.h} rx="7" fill={theme.grid} stroke={theme.line} strokeWidth="1" />
             : s.variant === 'window'
               ? <rect x={s.x + 0.75} y={s.top + 0.75} width={s.w - 1.5} height={s.h - 1.5} rx="5" fill={theme.raised} stroke={theme.faint} strokeWidth="1.5" />
               : <rect x={s.x + 0.75} y={s.top + 0.75} width={s.w - 1.5} height={s.h - 1.5} rx="5" fill="none" stroke={theme.faint} strokeWidth="1.5" strokeDasharray="1.5 3" strokeLinecap="round" />}

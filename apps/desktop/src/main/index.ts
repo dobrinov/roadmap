@@ -204,11 +204,18 @@ function registerIpc() {
     shell.showItemInFolder(r.filePath);
     return true;
   });
-  ipcMain.handle('export:viewer', () => {
-    const candidates = [join(process.resourcesPath, 'viewer.js'), join(app.getAppPath(), '../viewer/dist/viewer.js'), join(__dirname, '../../../viewer/dist/viewer.js')];
-    const found = candidates.find((p) => existsSync(p));
-    if (!found) throw new Error('The viewer bundle is missing. Run: pnpm --filter @gantt/viewer build');
-    return readFileSync(found, 'utf8');
+  // The viewer for HTML and embed exports comes from the renderer build (viewerPlugin), so it always matches the app:
+  // in development the dev server builds it from the current source; a built app carries it in out/renderer.
+  ipcMain.handle('export:viewer', async () => {
+    const dev = process.env.ELECTRON_RENDERER_URL;
+    if (dev) {
+      const res = await fetch(new URL('/viewer.js', dev));
+      if (!res.ok) throw new Error(`The viewer for HTML exports could not be built: ${await res.text()}`);
+      return res.text();
+    }
+    const built = join(__dirname, '../renderer/viewer.js');
+    if (!existsSync(built)) throw new Error('The viewer for HTML exports is missing from this build. Run: pnpm --filter @gantt/desktop build');
+    return readFileSync(built, 'utf8');
   });
 
   ipcMain.handle('settings:get', () => publicSettings());

@@ -1,7 +1,7 @@
 import { uiPhaseColors } from '../theme';
 import { useEffect, useState } from 'react';
 import {
-  type Doc, type LaneMode, type PhaseStyle, COLOR_NAMES, MONTHS, MONTHS_LONG, addPhase, dayFromYMD, docRange, rangeLine, removePhase, setBufferRule, setPhase, upsertDirective, ymd,
+  type Doc, type LaneMode, type PhaseStyle, COLOR_NAMES, MONTHS, MONTHS_LONG, addPhase, dayFromYMD, docRange, parse, removePhase, setBufferRule, setPhase, setRange as setPlanRange, upsertDirective, ymd,
 } from '@gantt/core';
 import type { Platform, Settings } from '../platform';
 import { Icon } from '../icons';
@@ -115,7 +115,10 @@ const fromMonth = (v: string) => { const [y, m] = v.split('-').map(Number); retu
 
 function TimelinePane({ doc, text, onPlanChange }: { doc: Doc; text: string; onPlanChange: (t: string, m: string) => void }) {
   const r = docRange(doc);
-  const setRange = (s: number, e: number) => onPlanChange(upsertDirective(text, ['range'], rangeLine(s, e)), `The chart shows ${MONTHS[ymd(s).month0]} ${ymd(s).year} to ${MONTHS[ymd(e).month0]} ${ymd(e).year}`);
+  // setPlanRange writes the line unquoted and writes years into dates that would otherwise read as another year,
+  // so changing what the chart shows never moves work.
+  const current = () => (doc.text === text ? doc : parse(text, { today: doc.today }));
+  const setRange = (s: number, e: number) => onPlanChange(setPlanRange(current(), { start: s, end: e }), `The chart shows ${MONTHS[ymd(s).month0]} ${ymd(s).year} to ${MONTHS[ymd(e).month0]} ${ymd(e).year}`);
   const lanes: Array<[LaneMode, string, string, Array<[number, number, number]>]> = [
     ['auto', 'Auto', 'One line, extra lanes only where phases overlap', [[0, 40, 0], [44, 90, 0], [60, 85, 1]]],
     ['one', 'One line', 'Everything on one line, even when phases overlap', [[0, 40, 0], [44, 90, 0], [60, 85, 0]]],
@@ -127,7 +130,7 @@ function TimelinePane({ doc, text, onPlanChange }: { doc: Doc; text: string; onP
       <p className="lead">What the chart shows and how it lays work out.</p>
       <Row title="Dates shown" hint={doc.range ? 'Fixed months. Work outside them is cut off at the edges.' : 'From the first piece of work to the last. The chart opens on today.'}>
         <div className="segmented">
-          <button aria-pressed={!doc.range} onClick={() => doc.range && onPlanChange(upsertDirective(text, ['range'], null), 'The chart now fits the whole plan')}>Fit the plan</button>
+          <button aria-pressed={!doc.range} onClick={() => doc.range && onPlanChange(setPlanRange(current(), null), 'The chart now fits the whole plan')}>Fit the plan</button>
           <button aria-pressed={!!doc.range} onClick={() => !doc.range && setRange(r.start, r.end)}>Fixed months</button>
         </div>
       </Row>

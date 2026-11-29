@@ -1,18 +1,29 @@
-import { type Day, formatShort } from './dates';
+import { type Day, formatDay, formatShort } from './dates';
 import { docToday } from './parse';
 import type { Doc, Initiative, Item } from './types';
 
-export type Severity = 'error' | 'warning' | 'info' | 'note';
+/** `accepted`: a buffer or dependency warning someone accepted in the file; shown greyed out, never counted. */
+export type Severity = 'error' | 'warning' | 'info' | 'note' | 'accepted';
 
 export interface Issue {
   id: string;
   severity: Severity;
-  kind: 'diagnostic' | 'overdue' | 'stale' | 'dependency' | 'buffer' | 'missing-phase' | 'blocked' | 'window';
+  kind: 'diagnostic' | 'overdue' | 'stale' | 'dependency' | 'cycle' | 'buffer' | 'missing-phase' | 'blocked' | 'window';
   title: string;
   detail: string;
   itemId?: string;
   initiativeId?: string;
   line?: number;
+  /** An agreed (`fixed`) date that what comes before it can no longer meet. These come first wherever issues are listed. */
+  agreed?: boolean;
+  /** How late, or how far short, in days: issues of the same severity are listed with the most first. */
+  days?: number;
+  /** The reason given with `accepted "reason"`, when severity is 'accepted'. */
+  accepted?: string;
+  /** Company view: the same problem told to the team that causes it (the id of the issue it repeats; not counted twice). */
+  causeOf?: string;
+  /** A dependency problem: the item whose dates cause it (for an agreed date, the start of the chain). */
+  causeItemId?: string;
 }
 
 /**
@@ -81,8 +92,11 @@ export function blockedItems(doc: Doc): Map<string, BlockedBy> {
 }
 
 export function computeIssues(doc: Doc, today: Day = docToday(doc)): Issue[] {
+  // Messages name the year whenever it isn't this one ("ends Nov 12 2027"), so a date in the wrong year shows.
+  const formatShort = (d: Day) => formatDay(d, today);
   const issues: Issue[] = [];
   const held = blockedItems(doc);
+  const name = namer(doc);
   // Phases that run outside the timeframe written on their initiative's heading.
   for (const ini of doc.initiatives) {
     if (!ini.window) continue;
@@ -122,13 +136,13 @@ export function computeIssues(doc: Doc, today: Day = docToday(doc)): Issue[] {
     if (!late) continue;
     const deps = dependentsOf(doc, it.id).filter((d) => !d.done);
     const days = today - it.end;
-    const title = itemTitle(doc, it);
+    const title = name(it);
     // Blocking: an external wait, or something still waiting to start on it.
     const blocking = deps.filter((d) => d.start >= today);
     if (blocking.length > 0 || phase?.anywhere) {
       issues.push({
         // Late is a warning (amber); red is kept for blocked work and broken commitments.
-        id: `overdue-${it.id}`, severity: 'warning', kind: 'overdue', itemId: it.id, initiativeId: it.initiativeId, line: it.line,
+        id: `overdue-${it.id}`, severity: 'warning', kind: 'overdue', itemId: it.id, initiativeId: it.initiativeId, line: it.line, days,
         title: `${title} is ${days} day${days === 1 ? '' : 's'} late`,
         detail: deps.length
           ? `Due ${formatShort(it.end)} and still open. ${deps.map((d) => itemTitle(doc, d)).join(', ')} depend${deps.length === 1 ? 's' : ''} on it.`
@@ -143,57 +157,209 @@ export function computeIssues(doc: Doc, today: Day = docToday(doc)): Issue[] {
     }
   }
 
+  const loops = dependencyLoops(doc);
+  const inLoop = new Set(loops.flat().map((it) => it.id));
+  for (const loop of loops) {
+    const first = loop[0]!;
+    const path = [...loop, first].map(name).join(' → ');
+    issues.push({
+      id: `cycle-${first.id}`, severity: 'error', kind: 'cycle', itemId: first.id, initiativeId: first.initiativeId, line: first.line,
+      title: `Dependencies go round in a circle: ${path}`,
+      detail: loop.length === 1
+        ? `${name(first)} waits on itself. Take its own id out of its after list.`
+        : 'Each one waits on the next, so none of them can start. Remove one of the after links to break the circle.',
+    });
+  }
+
   for (const t of doc.items) {
     if (t.done) continue;
     for (const ref of t.after) {
       const s = doc.itemById.get(ref);
-      if (!s || s.done) continue;
-      const clash = isMilestone(doc, s) ? t.start < s.start : t.start <= s.end;
-      if (clash) {
+      if (!s || (inLoop.has(s.id) && inLoop.has(t.id))) continue;
+      const days = earliestAfter(doc, s, t) - t.start;
+      if (days <= 0) continue;
+      if (s.done) {
+        // Done, but its dates still overlap: either it finished early and its dates are stale, or the plan is impossible.
         issues.push({
-          id: `dep-${s.id}-${t.id}`, severity: 'error', kind: 'dependency', itemId: t.id, initiativeId: t.initiativeId, line: t.line,
-          title: t.fixed
-            ? `Agreed date at risk: ${itemTitle(doc, t)}`
-            : `${itemTitle(doc, t)} starts before ${itemTitle(doc, s)} finishes`,
-          detail: `Starts ${formatShort(t.start)}, but ${itemTitle(doc, s)} ends ${formatShort(s.end)}.`,
+          id: `dep-${s.id}-${t.id}`, severity: 'warning', kind: 'dependency', causeItemId: s.id, itemId: t.id, initiativeId: t.initiativeId, line: t.line, days,
+          title: `${name(s)} is marked done, but its dates overlap ${name(t)}`,
+          detail: `${name(s)} ${endsText(doc, s)}, after ${name(t)} ${startsText(doc, t)}. If it finished early, change its dates to when it did.`,
+        });
+      } else if (!t.fixed) {
+        // Agreed dates are reported once below, with the cause of the slip, however far up the chain it is.
+        issues.push({
+          id: `dep-${s.id}-${t.id}`, severity: 'error', kind: 'dependency', causeItemId: s.id, itemId: t.id, initiativeId: t.initiativeId, line: t.line, days,
+          title: `${name(t)} ${isMilestone(doc, t) ? 'is' : 'starts'} before ${name(s)} ${isMilestone(doc, s) ? '' : 'finishes'}`.trim(),
+          detail: `${capital(startsText(doc, t))}, but ${name(s)} ${endsText(doc, s)}.`,
         });
       }
     }
   }
 
+  const { start: projected, driver } = projectStarts(doc, inLoop);
+  for (const t of doc.items) {
+    if (!t.fixed || t.done) continue;
+    const earliest = projected.get(t.id) ?? t.start;
+    if (earliest <= t.start) continue;
+    // Walk back along what pushed it, to the item whose own dates cause the slip.
+    const chain = [t];
+    for (let cur = driver.get(t.id); cur && !chain.includes(cur); cur = driver.get(cur.id)) chain.unshift(cur);
+    const cause = chain[0]!;
+    issues.push({
+      id: `risk-${t.id}`, severity: 'error', kind: 'dependency', agreed: true, causeItemId: cause.id, itemId: t.id, initiativeId: t.initiativeId, line: t.line,
+      days: earliest - t.start,
+      title: `Agreed date at risk: ${name(t)}`,
+      detail: `Agreed for ${formatShort(t.start)}, but it can't happen before ${formatShort(earliest)}, because ${name(cause)} ${endsText(doc, cause)}`
+        + `${chain.length > 2 ? ` (${chain.map(name).join(' → ')})` : ''}.`,
+    });
+  }
+
   for (const rule of doc.rules) {
     if (rule.kind !== 'buffer') continue;
     for (const it of doc.items) {
-      if (it.phase !== rule.phase || it.done) continue;
+      if (it.phase !== rule.phase || it.done || (rule.team && !it.id.startsWith(`${rule.team}--`))) continue;
       const preds = predecessors(doc, it);
       if (preds.length === 0) continue;
       const last = Math.max(...preds.map((p) => p.end));
-      const gap = it.start - last - 1;
+      // Days from the end of what comes before to this one: May 11 to May 25 is 14 days, two weeks.
+      const gap = it.start - last;
       if (gap < rule.days) {
         const ini = doc.initiatives.find((i) => i.id === it.initiativeId);
         issues.push({
           id: `buffer-${it.id}`, severity: 'warning', kind: 'buffer', itemId: it.id, initiativeId: it.initiativeId, line: it.line,
-          title: `${itemTitle(doc, it)} is too close to what comes before`,
-          detail: `${gap < 0 ? 'No' : `${gap} day${gap === 1 ? '' : 's'} of`} buffer${ini ? ` in ${ini.title}` : ''}; your rule asks for ${rule.days / 7 >= 1 && rule.days % 7 === 0 ? `${rule.days / 7} week${rule.days === 7 ? '' : 's'}` : `${rule.days} days`}.`,
+          days: rule.days - gap,
+          title: `${name(it)} is too close to what comes before`,
+          detail: `${gap <= 0 ? 'No' : `${gap} day${gap === 1 ? '' : 's'} of`} buffer${ini ? ` in ${ini.title}` : ''}; your rule asks for ${rule.days / 7 >= 1 && rule.days % 7 === 0 ? `${rule.days / 7} week${rule.days === 7 ? '' : 's'}` : `${rule.days} days`}.`,
         });
       }
     }
   }
 
   for (const ini of doc.initiatives) {
-    if (ini.maybe || ini.items.length === 0) continue;
+    // Undecided, empty and finished initiatives need nothing more; `no ga` on the heading says this one never has one.
+    if (ini.maybe || ini.items.length === 0 || ini.items.every((it) => it.done)) continue;
     for (const ph of doc.phases) {
-      if (!ph.required) continue;
+      if (!ph.required || ini.skips?.includes(ph.id)) continue;
       if (!ini.items.some((it) => it.phase === ph.id)) {
         issues.push({
           id: `missing-${ini.id}-${ph.id}`, severity: 'note', kind: 'missing-phase', initiativeId: ini.id, line: ini.line,
-          title: `${ini.title} has no ${ph.name.toLowerCase()}`, detail: `${ph.name} is a required phase in this process.`,
+          title: `${ini.title} has no ${ph.name}`,
+          detail: `${ph.name} is a required phase in this process. If this initiative never has one, add "no ${ph.id}" to its heading.`,
         });
       }
     }
   }
-  return issues;
+  return sortIssues(issues.map((i) => acceptIssue(doc, i)));
 }
+
+/** Buffer and dependency warnings on an item marked `accepted "reason"` stay listed, greyed, but stop counting. */
+function acceptIssue(doc: Doc, issue: Issue): Issue {
+  const it = issue.itemId ? doc.itemById.get(issue.itemId) : undefined;
+  if (!it?.accepted || (issue.kind !== 'buffer' && issue.kind !== 'dependency')) return issue;
+  return { ...issue, severity: 'accepted', accepted: it.accepted, detail: `${issue.detail} Accepted: ${it.accepted}` };
+}
+
+const RANK: Record<Severity, number> = { error: 1, warning: 2, info: 3, note: 4, accepted: 5 };
+
+/**
+ * Most serious first, the same everywhere issues are listed: agreed dates at risk, then errors, then warnings, then
+ * open items and notes, then accepted ones. Within each, the most days late first; ties keep the order they were found in.
+ */
+export function sortIssues(issues: Issue[]): Issue[] {
+  const rank = (i: Issue) => (i.agreed && i.severity === 'error' ? 0 : RANK[i.severity]);
+  return [...issues].sort((a, b) => rank(a) - rank(b) || (b.days ?? -1) - (a.days ?? -1));
+}
+
+/** The first day `t` can be, given what `s` is planned to do: the same day after a milestone, the day after a bar. */
+export function earliestAfter(doc: Doc, s: Item, t: Item, sStart = s.start, sEnd = s.end): Day {
+  if (isMilestone(doc, s)) return sStart;
+  // A milestone can be on the day the bar before it ends (a gate the day a build finishes); a bar starts the day after.
+  return isMilestone(doc, t) ? sEnd : sEnd + 1;
+}
+
+/**
+ * The earliest start of every open item, following `after` links all the way up the chain from planned dates, and,
+ * for each item that something pushes later, the item that pushes it. Done items push nothing; loops are left out.
+ */
+function projectStarts(doc: Doc, inLoop: Set<string>): { start: Map<string, Day>; driver: Map<string, Item> } {
+  const start = new Map<string, Day>();
+  const driver = new Map<string, Item>();
+  const visit = (it: Item): Day => {
+    const known = start.get(it.id);
+    if (known !== undefined) return known;
+    let best = it.start;
+    start.set(it.id, best);
+    if (!it.done && !inLoop.has(it.id)) {
+      for (const ref of it.after) {
+        const s = doc.itemById.get(ref);
+        if (!s || s.done || inLoop.has(s.id)) continue;
+        const sStart = visit(s);
+        const at = earliestAfter(doc, s, it, sStart, s.end + (sStart - s.start));
+        if (at > best) { best = at; driver.set(it.id, s); }
+      }
+    }
+    start.set(it.id, best);
+    return best;
+  };
+  for (const it of doc.items) visit(it);
+  return { start, driver };
+}
+
+/** Each circle of `after` links within the plan, as the items in order (a waits on b, which waits on a…). */
+export function dependencyLoops(doc: Doc): Item[][] {
+  const preds = (it: Item) => it.after.map((id) => doc.itemById.get(id)).filter((x): x is Item => !!x);
+  const state = new Map<string, 'open' | 'done'>();
+  const stack: Item[] = [];
+  const loops: Item[][] = [];
+  const seen = new Set<string>();
+  const visit = (it: Item) => {
+    state.set(it.id, 'open');
+    stack.push(it);
+    for (const p of preds(it)) {
+      if (state.get(p.id) === 'open') {
+        // Back to something still on the path: the path from there is a circle. Read it in "waits on" order.
+        const loop = stack.slice(stack.indexOf(p));
+        const key = loop.map((x) => x.id).sort().join(' ');
+        if (!seen.has(key)) { seen.add(key); loops.push(loop); }
+      } else if (!state.has(p.id)) visit(p);
+    }
+    stack.pop();
+    state.set(it.id, 'done');
+  };
+  for (const it of doc.items) if (!state.has(it.id)) visit(it);
+  return loops;
+}
+
+/**
+ * Names items in problem messages. An item's title is usually enough, but unlabelled phases of one initiative share
+ * it ("Cards Checkpoint" three times), so those get their dates too, and their id if the dates match as well.
+ */
+function namer(doc: Doc): (it: Item) => string {
+  const count = new Map<string, number>();
+  const bump = (k: string) => count.set(k, (count.get(k) ?? 0) + 1);
+  const when = (it: Item) => (isEvent(doc, it) ? formatShort(it.start) : `${formatShort(it.start)} – ${formatShort(it.end)}`);
+  for (const it of doc.items) { bump(itemTitle(doc, it)); bump(`${itemTitle(doc, it)} (${when(it)})`); }
+  return (it) => {
+    const title = itemTitle(doc, it);
+    if ((count.get(title) ?? 0) < 2) return title;
+    const dated = `${title} (${when(it)})`;
+    return (count.get(dated) ?? 0) < 2 || !it.explicitId ? dated : `${title} (${when(it)}, ${it.id})`;
+  };
+}
+
+/** "starts Mar 3" for a bar, "is on Mar 3" for a milestone. */
+function startsText(doc: Doc, it: Item): string {
+  const day = (d: Day) => formatDay(d, docToday(doc));
+  return isMilestone(doc, it) ? `is on ${day(it.start)}` : `starts ${day(it.start)}`;
+}
+
+/** "ends Mar 3" for a bar, "is on Mar 3" for a milestone. */
+function endsText(doc: Doc, it: Item): string {
+  const day = (d: Day) => formatDay(d, docToday(doc));
+  return isMilestone(doc, it) ? `is on ${day(it.start)}` : `ends ${day(it.end)}`;
+}
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Explicit `after` items, or else the previous item in the same initiative. */
 export function predecessors(doc: Doc, it: Item): Item[] {
@@ -214,6 +380,7 @@ export interface Status {
 
 /** A one-line status for a set of items (an initiative or a vision). */
 export function statusOf(doc: Doc, items: Item[], issues: Issue[], today: Day = docToday(doc)): Status {
+  const formatShort = (d: Day) => formatDay(d, today);
   const ids = new Set(items.map((i) => i.id));
   const held = blockedItems(doc);
   const own = items.map((i) => held.get(i.id)).find((b) => b?.direct);
@@ -234,12 +401,13 @@ export function statusOf(doc: Doc, items: Item[], issues: Issue[], today: Day = 
 }
 
 export function initiativeStatus(doc: Doc, ini: Initiative, issues: Issue[], today?: Day): Status {
+  const formatShort = (d: Day) => formatDay(d, today ?? docToday(doc));
   if (ini.maybe) return { tone: 'maybe', text: ini.maybe.text ? `Undecided · maybe ${ini.maybe.text}` : 'Undecided' };
   if (ini.window && ini.items.length === 0) return { tone: 'ok', text: `Planned for ${formatShort(ini.window.start)} – ${formatShort(ini.window.end)}, no phases yet` };
   return statusOf(doc, ini.items, issues, today);
 }
 
-/** Issues that count toward "N issues" (notes are informational only). */
+/** Issues that count toward "N issues" (notes are informational only, and accepted warnings have been dealt with). */
 export function countable(issues: Issue[]): Issue[] {
-  return issues.filter((i) => i.severity !== 'note');
+  return issues.filter((i) => i.severity !== 'note' && i.severity !== 'accepted');
 }

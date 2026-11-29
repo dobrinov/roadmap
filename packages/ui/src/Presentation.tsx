@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  type Day, type Doc, type Issue, addMonths, isEvent, countable, docRange, describeChanges, describeDateChange, docToday, formatIso, formatLong, formatShort,
+  type Day, type Doc, type Issue, addMonths, docRange, docToday, formatIso, formatLong, formatShort,
   itemTitle, parse, parseIso, statusOf,
 } from '@gantt/core';
 import { Chart } from './Chart';
@@ -8,6 +8,7 @@ import { computeLayout, isUndecidedVision, toggleGroup, type ViewState } from '.
 import type { Platform, Revision } from './platform';
 import type { Theme } from './theme';
 import { Icon } from './icons';
+import { PAGE_ROWS, RISK_ROWS, baselineRows, delivered, goalCount, keyDates, netMoves, paginate, pageTitle, rankRisks, spanText, teamOf } from './slides';
 
 interface Slide {
   key: string;
@@ -133,8 +134,8 @@ function PresentSetup({ doc, hasBaseline, last, onStart, onCancel }: {
   }, [onCancel]);
 
   const checks: Array<{ key: keyof PresentOptions; label: string; hint: string; disabled?: boolean }> = [
-    { key: 'overview', label: 'Overview', hint: 'Every vision on one chart' },
-    { key: 'visions', label: 'A slide per vision', hint: 'Its initiatives and phases' },
+    { key: 'overview', label: 'Overview', hint: 'Every goal on one chart' },
+    { key: 'visions', label: 'A slide per goal', hint: 'Its initiatives and phases' },
     { key: 'launches', label: 'Key dates ahead', hint: 'Launches, reviews and other one-day events' },
     { key: 'risks', label: 'Risks and blockers', hint: 'Late work and broken rules' },
     { key: 'dateChanges', label: 'Date changes', hint: changesInWindow ? `${changesInWindow} logged date change${changesInWindow === 1 ? '' : 's'} (logged in this window)` : 'No logged date changes in this window', disabled: !changesInWindow },
@@ -208,11 +209,43 @@ function PresentSetup({ doc, hasBaseline, last, onStart, onCancel }: {
   );
 }
 
-/** A live chart on a slide: hover for details and linked work, click for the full card, open and close groups. */
-function SlideChart({ doc, issues, theme, start }: { doc: Doc; issues: Issue[]; theme: Theme; start: ViewState }) {
+/** The month header and borders around a chart's rows. */
+const CHART_CHROME = 52;
+
+/** Room left for a slide's chart under the title, as the stylesheet sets it (`max-height` on `.slide-chart`). */
+function roomHeight(el: HTMLElement): number {
+  const h = parseFloat(getComputedStyle(el).maxHeight);
+  return Number.isFinite(h) ? h : window.innerHeight - 300;
+}
+
+/**
+ * A live chart on a slide: hover for details and linked work, click for the full card, open and close groups.
+ * The timeline is fitted to the slide's width so the whole window shows, with no work cut off at the right edge.
+ * With `fitHeight`, rows shrink (down to half size) so every row fits on the slide too.
+ */
+function SlideChart({ doc, issues, theme, start, fitHeight }: { doc: Doc; issues: Issue[]; theme: Theme; start: ViewState; fitHeight?: boolean }) {
   const [view, setView] = useState(start);
   const [selected, setSelected] = useState<string | null>(null);
-  const layout = useMemo(() => computeLayout(doc, view, issues), [doc, view, issues]);
+  const box = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    // The timeline's own width: the slide less the names column (and a scrollbar, when there is one).
+    const measure = () => setRoom({ w: Math.floor(el.querySelector('.chart-scroll')?.clientWidth ?? 0), h: roomHeight(el) });
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    const scroll = el.querySelector('.chart-scroll');
+    if (scroll) ro.observe(scroll);
+    return () => ro.disconnect();
+  }, []);
+  const layout = useMemo(() => {
+    const fitWidth = room && room.w > 0 ? room.w : undefined;
+    const base = computeLayout(doc, { ...view, fitWidth }, issues);
+    if (!fitHeight || !room || base.height + CHART_CHROME <= room.h) return base;
+    const scale = Math.max(0.5, Math.min(1, (room.h - CHART_CHROME) / base.height));
+    return computeLayout(doc, { ...view, fitWidth, scale }, issues);
+  }, [doc, view, issues, room, fitHeight]);
   // Esc closes an open card before it ends the presentation.
   useEffect(() => {
     if (!selected) return;
@@ -221,7 +254,7 @@ function SlideChart({ doc, issues, theme, start }: { doc: Doc; issues: Issue[]; 
     return () => window.removeEventListener('keydown', onKey, true);
   }, [selected]);
   return (
-    <div className="slide-chart" style={{ height: layout.height + 52 }}>
+    <div className="slide-chart" ref={box} style={{ height: layout.height + CHART_CHROME }}>
       <Chart doc={doc} layout={layout} theme={theme} issues={issues} allDeps={false} readOnly scrollToToday={false}
         selected={selected} onSelect={setSelected} onToggle={(id) => setView((v) => toggleGroup(v, id))} />
     </div>
@@ -262,41 +295,45 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
   const { from, to, since, until } = presentWindow(options, today, last);
   const win = { start: from, end: to };
   // Date changes logged since the window starts.
-  const moves = options.dateChanges ? fullDoc.dateChanges.filter((c) => c.on >= from).map((c) => describeDateChange(fullDoc, c)) : [];
-  // Events: anything that happens on one day (a launch, a review, a decision).
-  const launches = doc.items
-    .filter((it) => isEvent(doc, it) && it.start >= today && it.start <= to)
-    .sort((a, b) => a.start - b.start);
-  const shipped = useMemo(() => {
-    if (!since) return [];
-    // "What we delivered" is asked for in the setup, so finished work counts here even when the roadmap hides it.
-    const rows: Array<{ id: string; when: Day; what: string }> = fullDoc.items
-      .filter((it) => !hidden[it.phase] && isEvent(fullDoc, it) && it.start < today && it.start >= from)
-      .map((it) => ({ id: it.id, when: it.start, what: itemTitle(fullDoc, it) }));
-    // Finished initiatives without a key date of their own still count.
-    for (const ini of fullDoc.initiatives) {
-      if (ini.maybe || !ini.items.length || !ini.items.every((it) => it.done) || ini.items.some((it) => isEvent(fullDoc, it))) continue;
-      const end = Math.max(...ini.items.map((it) => it.end));
-      if (end >= from && end < today) rows.push({ id: `#${ini.id}`, when: end, what: ini.title });
-    }
-    return rows.sort((a, b) => b.when - a.when);
-  }, [fullDoc, hidden, since, from, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One row per item that moved, agreed dates and the biggest moves first.
+  const moves = options.dateChanges ? netMoves(fullDoc, fullDoc.dateChanges, from) : [];
+  // Events still ahead: anything that happens on one day (a launch, a review, a decision).
+  const launches = keyDates(doc, today, to);
+  // The soonest one, whatever the list's order.
+  const nextDate = launches.reduce<typeof launches[number] | undefined>((a, b) => (!a || b.start < a.start ? b : a), undefined);
+  // "What we delivered" is asked for in the setup, so finished work counts here even when the roadmap hides it.
+  const shipped = useMemo(() => (since ? delivered(fullDoc, from, hidden) : []), [fullDoc, hidden, since, from]); // eslint-disable-line react-hooks/exhaustive-deps
   // Problems with work the roadmap doesn't show (a hidden phase, a hidden finished initiative) are left out too.
-  const risks = countable(issues).filter((x) => (x.severity === 'error' || x.severity === 'warning') && (!x.itemId || doc.itemById.has(x.itemId)));
+  const risks = rankRisks(doc, issues, today);
   const inWindow = (ini: Doc['initiatives'][number]) => !ini.maybe && (ini.items.some((it) => it.end >= from && it.start <= to)
     || (!!ini.window && ini.window.end >= from && ini.window.start <= to));
   const visions = doc.visions.filter((v) => !isUndecidedVision(v) && v.initiatives.some(inWindow));
+  const goals = goalCount(visions);
+  const goalsText = `${goals} goal${goals === 1 ? '' : 's'}`;
   const undecided = doc.initiatives.filter((ini) => ini.maybe);
   /** Company view: the plan a goal comes from. */
   const planOf = (visionId: string) => doc.sections?.find((x) => x.visionIds.includes(visionId))?.title;
   const range = docRange(doc);
-  const span = `${formatShort(Math.max(from, range.start))} – ${formatShort(Math.min(to, range.end))}`;
+  const span = spanText(Math.max(from, range.start), Math.min(to, range.end));
+  // Company overview: one folded row per team, so every team fits on the slide.
+  const teams = company && doc.sections?.length ? doc.sections.map((x, k) => ({ id: `team-${k + 1}`, title: x.title, visionIds: x.visionIds })) : undefined;
 
   const chart = (onlyVision?: string, zoom: 'month' | 'quarter' = 'month') => (
-    <SlideChart doc={doc} issues={issues} theme={theme} start={{
-      zoom, collapsed: {}, hiddenPhases: hidden, onlyVision, company, hideUndecided: true, window: win, showDone, minWidth: 900,
+    <SlideChart doc={doc} issues={issues} theme={theme} fitHeight={!onlyVision} start={{
+      zoom, hiddenPhases: hidden, onlyVision, company, hideUndecided: true, window: win, showDone,
+      sections: onlyVision ? undefined : teams,
+      collapsed: !onlyVision && teams ? Object.fromEntries(teams.map((t) => [`plan:${t.id}`, true])) : {},
     }} />
   );
+  /** A list too long for one slide goes on as many as it takes, each titled "(2 of 3)", so nothing is cut. */
+  const listSlides = <T,>(s: Slide[], key: string, label: string, rows: T[], size: number, render: (page: T[], title: (t: string) => string) => ReactNode) => {
+    const pages = paginate(rows, size);
+    pages.forEach((page, k) => s.push({
+      key: k ? `${key}-${k + 1}` : key,
+      label: pageTitle(label, k, pages.length),
+      render: () => render(page, (t) => pageTitle(t, k, pages.length)),
+    }));
+  };
 
   const slides: Slide[] = useMemo(() => {
     const s: Slide[] = [];
@@ -310,42 +347,37 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
           <p className="muted">{[doc.brand.name, `As of ${formatLong(today)}`].filter(Boolean).join(' · ')}</p>
           <div className="stats">
             {since && <div><b>{shipped.length}</b><span>shipped {since}</span></div>}
-            <div><b>{visions.length}</b><span>vision{visions.length === 1 ? '' : 's'}</span></div>
+            {teams && <div><b>{teams.length}</b><span>team{teams.length === 1 ? '' : 's'}</span></div>}
+            <div><b>{goals}</b><span>goal{goals === 1 ? '' : 's'}</span></div>
             <div><b>{launches.length}</b><span>key date{launches.length === 1 ? '' : 's'} {until}</span></div>
             {options.risks && <div className={risks.length ? 'risk' : undefined}><b>{risks.length}</b><span>risk{risks.length === 1 ? '' : 's'}</span></div>}
           </div>
         </div>
       ),
     });
-    if (shipped.length) {
-      s.push({
-        key: 'shipped',
-        label: 'Shipped',
-        render: () => (
-          <div className="slide">
-            {head('What we delivered', since.charAt(0).toUpperCase() + since.slice(1))}
-            <div className="slide-list">
-              {shipped.slice(0, 8).map((r) => (
-                <div key={r.id} className="slide-row">
-                  <span className="when">{formatShort(r.when)}</span>
-                  <span className="what">{r.what}</span>
-                  <span className="tag"><Icon name="check" size={12} /> Done</span>
-                </div>
-              ))}
+    listSlides(s, 'shipped', 'Shipped', shipped, PAGE_ROWS, (page, title) => (
+      <div className="slide">
+        {head(title('What we delivered'), `${shipped.length} finished ${since}`)}
+        <div className="slide-list">
+          {page.map((r) => (
+            <div key={r.id} className="slide-row">
+              <span className="when">{formatShort(r.when)}</span>
+              <span className="what">{r.what}{r.team && <small>{r.team}</small>}</span>
+              <span className="tag"><Icon name="check" size={12} /> Done</span>
             </div>
-          </div>
-        ),
-      });
-    }
+          ))}
+        </div>
+      </div>
+    ));
     if (options.overview && visions.length) {
-      s.push({ key: 'overview', label: 'Overview', render: () => <div className="slide">{head('At a glance', `${span} · ${visions.length} vision${visions.length === 1 ? '' : 's'}`)}{chart(undefined, 'quarter')}</div> });
+      s.push({ key: 'overview', label: 'Overview', render: () => <div className="slide">{head('At a glance', `${span} · ${teams ? `${teams.length} team${teams.length === 1 ? '' : 's'} · ` : ''}${goalsText}`)}{chart(undefined, 'quarter')}</div> });
     }
     if (options.visions) {
       for (const v of visions) {
         const items = v.initiatives.filter(inWindow).flatMap((ini) => ini.items);
         const st = statusOf(doc, items, issues, today);
         const committed = v.initiatives.filter(inWindow).length;
-        const dates = items.length ? `${formatShort(Math.max(from, Math.min(...items.map((x) => x.start))))} – ${formatShort(Math.min(to, Math.max(...items.map((x) => x.end))))}` : '';
+        const dates = items.length ? spanText(Math.max(from, Math.min(...items.map((x) => x.start))), Math.min(to, Math.max(...items.map((x) => x.end)))) : '';
         s.push({
           key: v.id, label: planOf(v.id) ? `${planOf(v.id)} · ${v.title}` : v.title,
           render: () => (
@@ -357,83 +389,64 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
         });
       }
     }
-    if (options.launches && launches.length) {
-      s.push({
-        key: 'launches',
-        label: 'Key dates',
-        render: () => (
-          <div className="slide">
-            {head('Key dates ahead', `Next: ${itemTitle(doc, launches[0]!)} on ${formatLong(launches[0]!.start)}`)}
-            <div className="slide-list">
-              {launches.slice(0, 8).map((l) => (
-                <div key={l.id} className="slide-row">
-                  <span className="when">{formatShort(l.start)}{l.tentative ? '?' : ''}</span>
-                  <span className="what">{itemTitle(doc, l)}</span>
-                  <span className="tag">{l.fixed ? 'Agreed by all stakeholders' : l.tentative ? 'Tentative' : 'Goal'}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        ),
-      });
-    }
-    if (options.risks && risks.length) {
-      s.push({
-        key: 'risks',
-        label: 'Risks',
-        render: () => (
-          <div className="slide">
-            {head('Risks and blockers', `${risks.length} thing${risks.length === 1 ? '' : 's'} to watch`)}
-            <div className="slide-list">
-              {risks.slice(0, 6).map((r) => (
-                <div key={r.id} className="slide-row">
-                  <span className="dot" style={{ background: r.severity === 'error' ? theme.risk : theme.watch }} />
-                  <span className="what">{r.title}<small>{r.detail}</small></span>
-                </div>
-              ))}
-            </div>
-          </div>
-        ),
-      });
-    }
-    if (moves.length) {
-      s.push({
-        key: 'date-changes',
-        label: 'Date changes',
-        render: () => (
-          <div className="slide">
-            {head('Dates that moved', `${moves.length} date${moves.length === 1 ? '' : 's'} changed${since ? ` ${since}` : ''}`)}
-            <div className="slide-list">
-              {moves.slice(0, 8).map((m) => (
-                <div key={m.change.line} className="slide-row">
-                  <span className="what">{m.title}</span>
-                  <s>{m.from}</s><b>{m.to}</b>
-                  <span className={`tag${m.days > 0 ? ' later' : m.days < 0 ? ' earlier' : ''}`}>{m.shift}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        ),
-      });
-    }
-    if (options.changes && baseline) {
-      const changes = describeChanges(parse(baseline.text), doc);
-      if (changes.length) {
-        s.push({
-          key: 'changes',
-          label: 'Changes',
-          render: () => (
-            <div className="slide">
-              {head(`What changed since “${baseline.baseline}”`)}
-              <div className="slide-list">
-                {changes.slice(0, 8).map((c, k) => (
-                  <div key={k} className="slide-row"><span className="what">{c.what}</span><s>{c.from}</s><b>{c.to}</b></div>
-                ))}
+    if (options.launches && nextDate) {
+      const count = `${launches.length} key date${launches.length === 1 ? '' : 's'} ${until}`;
+      listSlides(s, 'launches', 'Key dates', launches, PAGE_ROWS, (page, title) => (
+        <div className="slide">
+          {head(title('Key dates ahead'), `${count} · Next: ${itemTitle(doc, nextDate)} on ${formatLong(nextDate.start)}`)}
+          <div className="slide-list">
+            {page.map((l) => (
+              <div key={l.id} className="slide-row">
+                <span className="when">{formatShort(l.start)}{l.tentative ? '?' : ''}</span>
+                <span className="what">{itemTitle(doc, l)}{company && teamOf(doc, l) && <small>{teamOf(doc, l)}</small>}</span>
+                <span className="tag">{l.fixed ? 'Agreed by all stakeholders' : l.tentative ? 'Tentative' : 'Goal'}</span>
               </div>
+            ))}
+          </div>
+        </div>
+      ));
+    }
+    if (options.risks) {
+      listSlides(s, 'risks', 'Risks', risks, RISK_ROWS, (page, title) => (
+        <div className="slide">
+          {head(title('Risks and blockers'), `${risks.length} thing${risks.length === 1 ? '' : 's'} to watch`)}
+          <div className="slide-list">
+            {page.map((r) => (
+              <div key={r.id} className="slide-row">
+                <span className="dot" style={{ background: r.severity === 'error' ? theme.risk : theme.watch }} />
+                <span className="what">{r.title}<small>{r.detail}</small></span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ));
+    }
+    listSlides(s, 'date-changes', 'Date changes', moves, PAGE_ROWS, (page, title) => (
+      <div className="slide">
+        {head(title('Dates that moved'), `${moves.length} date${moves.length === 1 ? '' : 's'} changed${since ? ` ${since}` : ''}`)}
+        <div className="slide-list">
+          {page.map((m) => (
+            <div key={m.change.id} className="slide-row">
+              <span className="what">{m.title}{m.reason && <small>{m.reason}</small>}</span>
+              <s>{m.from}</s><b>{m.to}</b>
+              <span className={`tag${m.tone === 'same' ? '' : ` ${m.tone}`}`}>{m.shift}</span>
             </div>
-          ),
-        });
-      }
+          ))}
+        </div>
+      </div>
+    ));
+    if (options.changes && baseline) {
+      const changes = baselineRows(parse(baseline.text), doc);
+      listSlides(s, 'changes', 'Changes', changes, PAGE_ROWS, (page, title) => (
+        <div className="slide">
+          {head(title(`What changed since “${baseline.baseline}”`), `${changes.length} change${changes.length === 1 ? '' : 's'}`)}
+          <div className="slide-list">
+            {page.map((c) => (
+              <div key={c.key} className="slide-row"><span className="what">{c.what}</span><s>{c.from}</s><b>{c.to}</b></div>
+            ))}
+          </div>
+        </div>
+      ));
     }
     if (options.undecided && undecided.length) {
       s.push({

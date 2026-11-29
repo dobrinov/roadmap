@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  type Company, type Day, type Doc, type TeamRef, addInitiative, addVision, buildCompany, deleteInitiative, deleteItem, deleteVision, setItemLabel, renameVision, renameInitiative, moveVision, moveVisionBy, moveInitiative, moveInitiativeBy, moveItem, moveItemBy, setItemLane, setItemDates, addDependency, removeDependency, waitsOn, computeIssues, countable, formatShort, insertItem,
+  type Company, type Day, type Doc, type TeamRef, addInitiative, addVision, buildCompany, deleteInitiative, deleteItem, deleteVision, setItemLabel, renameVision, renameInitiative, moveVision, moveVisionBy, moveInitiative, moveInitiativeBy, moveItem, moveItemBy, setItemLane, setItemDates, addDependency, removeDependency, waitsOn, companyIssues, computeIssues, formatShort, insertItem,
   isSpacePath, itemTitle, parse, parseSpace, openBefore, replaceLines, setBlocked, setDone, setDoneWithBefore, setFixed, shiftItem,
-  splitCompanyId, teamIdFor, type DateMove, describeDateChange, findDateMoves, logDateChanges, mergeDateMoves,
+  splitCompanyId, teamIdFor, type DateMove, type DateMoveNote, describeDateChange, findDateMoves, findNewItems, logDateChanges, mergeDateMoves, whatWaitsOn,
 } from '@gantt/core';
+import { LogAsk } from './LogAsk';
 import { Chart } from './Chart';
 import { computeLayout, defaultView, screenScale, setAllGroups, toggleGroup, type ViewState, type Zoom } from './layout';
 import type { PlanFile, Platform, SaveMeta, Settings } from './platform';
 import { applyTheme, themeFor } from './theme';
 import { Icon } from './icons';
 import { CommentBox } from './CommentBox';
+import { deleteNote } from './PhaseActions';
 import { ItemToolbar } from './ItemToolbar';
 import { PlanTitle } from './PlanTitle';
 import { AskBar, type Proposal } from './AskBar';
@@ -21,6 +23,7 @@ import { IssuesPanel } from './panels/IssuesPanel';
 import { HistoryPanel } from './panels/HistoryPanel';
 import { DateLog } from './panels/DateLog';
 import { ExportDialog } from './panels/ExportDialog';
+import { healthIssues, healthOf } from './health';
 import { CustomiseDialog, type CustomiseTab } from './panels/CustomiseDialog';
 import { NewPlanDialog } from './panels/NewPlanDialog';
 import { CompanyPanel } from './panels/CompanyPanel';
@@ -84,6 +87,8 @@ function Workspace({ platform }: { platform: Platform }) {
   const [toast, setToast] = useState<Toast | null>(null);
   /** Dates that just moved: the person is asked whether to log them to share. */
   const [toLog, setToLog] = useState<{ path: string; moves: DateMove[] } | null>(null);
+  /** Phases made in this session ("path\nid"): setting their first dates isn't a change to log. */
+  const created = useRef(new Set<string>());
   /** Adds newly moved dates to the question (one per phase; a phase moved back drops out). */
   const askToLog = useCallback((path: string, moves: DateMove[], open = true) => {
     setToLog((p) => {
@@ -115,7 +120,16 @@ function Workspace({ platform }: { platform: Platform }) {
     return buildCompany(space, teams.map((t) => ({ ref: t.ref, doc: t.file ? parse(t.file.text) : null, error: t.error })));
   }, [space, teams]);
   const doc: Doc | null = useMemo(() => (company ? company.doc : file ? parse(text) : null), [company, file, text]);
-  const issues = useMemo(() => (doc ? computeIssues(doc) : []), [doc]);
+  /** The other teams' plans, when this plan was opened from the company view: what in them waits on this plan's work. */
+  const otherPlans = useMemo(() => teams.flatMap((t) => (t.file ? [{ team: t.ref.id, name: t.ref.name, path: t.file.path, doc: parse(t.file.text) }] : [])), [teams]);
+  const waitersOf = useCallback((id: string) => {
+    if (!doc || company) return [];
+    const self = otherPlans.find((p) => p.path === file?.path)?.team;
+    return whatWaitsOn(doc, id, otherPlans, self);
+  }, [doc, company, otherPlans, file?.path]);
+  /** A Delete key press on something others wait on: it is deleted only if pressed again soon after. */
+  const pendingDelete = useRef<{ id: string; at: number } | null>(null);
+  const issues = useMemo(() => (company ? companyIssues(company) : doc ? computeIssues(doc) : []), [company, doc]);
   const theme = useMemo(() => themeFor({ ...settings?.brand, ...doc?.brand }, settings?.theme ?? 'system', prefersDark), [doc?.brand, settings, prefersDark]);
   /** Company view: each plan's goals together, under the plan's name. */
   const sections = useMemo(() => company?.plans.map((p) => ({ id: p.team, title: p.name, visionIds: p.visionIds })), [company]);
@@ -254,8 +268,11 @@ function Workspace({ platform }: { platform: Platform }) {
   /** Every change goes through here: it's saved to its file and recorded in that file's history. */
   const saveTo = useCallback(async (path: string, next: string, prev: string, meta: SaveMeta, undoable = true) => {
     if (next === prev) return;
-    // Dates that moved: ask whether to log them.
-    askToLog(path, findDateMoves(prev, next));
+    // Dates that moved: ask whether to log them. Not after a History revert (going back to an old version isn't
+    // news), and not for a phase made in this session, whose dates are still being set.
+    for (const id of findNewItems(prev, next)) created.current.add(`${path}\n${id}`);
+    const moves = findDateMoves(prev, next).filter((m) => !created.current.has(`${path}\n${m.id}`));
+    askToLog(path, moves, meta.source !== 'revert');
     if (path === fileRef.current?.path) setText(next);
     else setTeams((ts) => ts.map((t) => (t.file?.path === path ? { ...t, file: { ...t.file, text: next } } : t)));
     setProposal(null);
@@ -421,6 +438,16 @@ function Workspace({ platform }: { platform: Platform }) {
       // Backspace / Delete removes what's selected (⌘Z brings it back).
       if ((e.key === 'Backspace' || e.key === 'Delete') && selected && file && !isSpacePath(file.path)) {
         e.preventDefault();
+        // Something waits on it: say what first, and delete only when pressed again.
+        const it = doc.itemById.get(selected);
+        const waiting = it ? waitersOf(it.id) : [];
+        const p = pendingDelete.current;
+        if (it && waiting.length && !(p && p.id === it.id && Date.now() - p.at < 8000)) {
+          pendingDelete.current = { id: it.id, at: Date.now() };
+          setToast({ message: `Delete ${itemTitle(doc, it)}?${deleteNote(waiting)} Press ${e.key} again to delete it.` });
+          return;
+        }
+        pendingDelete.current = null;
         removeSelected(selected);
         return;
       }
@@ -432,7 +459,7 @@ function Workspace({ platform }: { platform: Platform }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [doc, file, commit, modal, proposal, selected, side, undo, redo, toast, removeSelected, view.zoom]);
+  }, [doc, file, commit, modal, proposal, selected, side, undo, redo, toast, removeSelected, view.zoom, waitersOf]);
 
   /** Company view → a team's plan, optionally focused on one initiative. */
   const openTeam = useCallback((teamId: string, initiativeId?: string) => {
@@ -458,11 +485,12 @@ function Workspace({ platform }: { platform: Platform }) {
     );
   }
 
-  // The company view only counts what needs attention; "still open" notes belong to each team.
-  const counted = countable(issues).filter((i) => !company || i.severity === 'error' || i.severity === 'warning');
-  const attention = counted.filter((i) => i.severity === 'error' || i.severity === 'warning');
+  // One count everywhere (health.ts): errors and warnings; "still open" notes and logged date changes never count.
+  // A clash between teams is shown to both teams, but counted once.
+  const attention = healthIssues(issues).filter((i) => !i.causeOf);
   const problems = company?.problems.length ?? 0;
-  const errors = counted.filter((i) => i.severity === 'error').length + problems;
+  const problemErrors = company?.problems.filter((p) => p.severity !== 'warning').length ?? 0;
+  const errors = healthOf(attention, problemErrors, problems - problemErrors).errors;
   const teamName = (id: string) => company?.teamNames.get(id) ?? id;
   const zoomNames: Record<Zoom, [string, string]> = company
     ? { week: ['Weeks', 'Every initiative with its phases (W)'], month: ['Months', 'One bar per initiative (M)'], quarter: ['Quarters', 'Teams and launches (Q)'] }
@@ -536,6 +564,16 @@ function Workspace({ platform }: { platform: Platform }) {
     const t = sp && teams.find((x) => x.ref.id === sp.team);
     if (!sp || !t?.file) return null;
     return itemActions({ doc: parse(t.file.text), path: t.file.path, text: t.file.text, localId: sp.id, teamId: sp.team });
+  };
+
+  /** The company date log takes a line out of the company plan: take it out of the team's plan it came from. */
+  const removeCompanyDateChange = (next: string, message: string) => {
+    if (!company) return;
+    const was = company.text.split('\n');
+    const now = next.split('\n');
+    const o = company.dateChangeOrigin.get(was.findIndex((l, i) => l !== now[i]));
+    const f = o && teams.find((x) => x.ref.id === o.team)?.file;
+    if (o && f) void saveTo(f.path, replaceLines(f.text, new Map([[o.line, null]])), f.text, { author: 'you', source: 'chart', message: `${teamName(o.team)}: ${message}` });
   };
 
   const addTeams = async () => {
@@ -690,13 +728,13 @@ function Workspace({ platform }: { platform: Platform }) {
   const showInspector = !company && !!selected && !side && !doc?.itemById.has(selected);
   const doneCount = layout.doneLanes;
   /** Answers the "log this?" question. */
-  const answerLog = async (log: boolean) => {
+  const answerLog = async (log: boolean, note?: DateMoveNote) => {
     const ask = toLog;
     setToLog(null);
     if (!ask || !log) return;
     const cur = currentText(ask.path);
     if (cur === undefined) return;
-    const next = logDateChanges(cur, ask.moves);
+    const next = logDateChanges(cur, ask.moves, undefined, note);
     const n = ask.moves.length;
     if (next !== cur) await saveTo(ask.path, next, cur, { author: 'you', source: 'chart', message: `Logged ${n} date change${n === 1 ? '' : 's'}` });
   };
@@ -789,7 +827,7 @@ function Workspace({ platform }: { platform: Platform }) {
             openGroupLabel="Open the plan"
             renderPopoverActions={company ? companyActions : (id: string) => {
               const it = doc.itemById.get(id);
-              return it ? <PhaseActions key={it.id} doc={doc} it={it} commit={(t, m) => change(t, m, () => it.id)} onDelete={() => { removeSelected(it.id); setSelected(null); }} /> : null;
+              return it ? <PhaseActions key={it.id} doc={doc} it={it} waiting={waitersOf(it.id)} commit={(t, m) => change(t, m, () => it.id)} onDelete={() => { removeSelected(it.id); setSelected(null); }} /> : null;
             }}
             {...(company ? {} : {
               cards: false,
@@ -816,7 +854,12 @@ function Workspace({ platform }: { platform: Platform }) {
         )}
         {side === 'company' && company && (
           <CompanyPanel company={company} issues={issues} teams={teams.map((t) => ({ ref: t.ref, name: teamName(t.ref.id), loaded: !!t.file, error: t.error }))}
-            onSelect={setSelected} onOpenTeam={openTeam} onAddTeams={addTeams} onRemoveTeam={removeTeam} onClose={() => setSide(null)} />
+            onSelect={setSelected} onOpenTeam={openTeam} onAddTeams={addTeams} onRemoveTeam={removeTeam} onClose={() => setSide(null)}
+            dateLog={<DateLog doc={doc} theme={theme} platform={platform} commit={removeCompanyDateChange} onSelect={(id) => {
+              setSelected(id);
+              const v = doc.itemById.get(id)?.visionId;
+              if (v) setView((x) => (x.collapsed[v] === false ? x : { ...x, collapsed: { ...x.collapsed, [v]: false } }));
+            }} />} />
         )}
         {side === 'history' && !company && (
           <HistoryPanel platform={platform} path={file.path} current={text} onRevert={commit} onClose={() => setSide(null)} compare={compare} onCompare={setCompare}
@@ -831,7 +874,7 @@ function Workspace({ platform }: { platform: Platform }) {
       </div>
 
       {modal === 'share' && (
-        <ExportDialog doc={doc} file={file} view={view} theme={theme} logo={logo} platform={platform} onClose={() => setModal(null)} onPresent={() => setModal('present')} />
+        <ExportDialog doc={doc} file={file} view={{ ...view, sections }} allDeps={allDeps} theme={theme} logo={logo} platform={platform} onClose={() => setModal(null)} onPresent={() => setModal('present')} />
       )}
       {modal === 'customise' && settings && (
         <CustomiseDialog platform={platform} settings={settings} onSettings={setSettings} doc={doc} text={text} path={file.path} fileName={file.name} tab={customiseTab}
@@ -845,24 +888,7 @@ function Workspace({ platform }: { platform: Platform }) {
         <Presentation doc={doc} issues={issues} theme={theme} logo={logo} platform={platform} path={file.path} company={!!company} view={view} onExit={() => setModal(null)} />
       )}
 
-      {logAsk && logAsk.length > 0 && (
-        <div className="log-ask" role="dialog" aria-label="Log date change">
-          <div className="log-ask-text">
-            <b>{logAsk.length === 1 ? `${logAsk[0]!.title} moved` : `${logAsk.length} dates moved`}</b>
-            <ul>
-              {logAsk.slice(0, 4).map((v) => (
-                <li key={v.change.id}>{logAsk.length > 1 && <>{v.title}: </>}<s>{v.from}</s> → {v.to} <span className={`rv-shift${v.days > 0 ? ' later' : v.days < 0 ? ' earlier' : ''}`}>{v.shift}</span></li>
-              ))}
-              {logAsk.length > 4 && <li className="faint">and {logAsk.length - 4} more</li>}
-            </ul>
-            <span className="muted">Log {logAsk.length === 1 ? 'it' : 'them'}? Logged changes are in History › Date log.</span>
-          </div>
-          <div className="log-ask-actions">
-            <button className="small" onClick={() => void answerLog(false)}>Don’t log</button>
-            <button className="small primary" onClick={() => void answerLog(true)}>Log {logAsk.length === 1 ? 'it' : 'them'}</button>
-          </div>
-        </div>
-      )}
+      {logAsk && logAsk.length > 0 && <LogAsk key={toLog?.path} moves={logAsk} onAnswer={(log, note) => void answerLog(log, note)} />}
       {toast && (
         <div className="toast" role="status" onMouseEnter={() => setToastHeld(true)} onMouseLeave={() => setToastHeld(false)}>
           <span>{toast.message}</span>

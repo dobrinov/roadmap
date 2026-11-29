@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import react from '@vitejs/plugin-react';
+import { viewerPlugin } from '../viewer/bundle';
 
 export default defineConfig({
   main: {
@@ -14,7 +15,8 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
-    plugins: [react()],
+    // viewerPlugin: the viewer for HTML and embed exports, built from the current source (served in dev, written to out/renderer).
+    plugins: [react(), viewerPlugin()],
     build: { rollupOptions: { input: resolve(__dirname, 'src/renderer/index.html') } },
   },
 });

@@ -18,7 +18,7 @@ Timelines that live in plain-text files. Comment on the chart, and Claude update
 - **Presentation mode**, with your logo and colours. Choose exactly which stretch of time to show, such as everything since you last presented and the next six weeks.
 - **A log of date changes.** When a phase's dates move, you're asked whether to log the change. **History › Date log** lists what you logged, grouped by day, so you can see what moved and when, and copy one change or a whole day as text or a picture for stakeholders. Presentations can include a "Dates that moved" slide.
 - **Fits the screen.** On big monitors the chart scales up so timelines stay easy to read.
-- **Export** to interactive HTML, an embeddable `<plan-chart>` script, SVG and PNG.
+- **Export** to interactive HTML, an embeddable `<plan-chart>` script, SVG and PNG. The HTML opens with your zoom and open rows, and leaves out `// comments` (and, if you like, the date log) so it's safe to send outside the team.
 - **Undecided** ideas, with or without a rough window.
 - **Company view.** A `.planspace` file rolls several team plans into one high-level roadmap, each plan's goals grouped under its name. Links between teams (`after platform:au-region`) are drawn and checked, and any initiative opens its team's plan.
 - **Updates.** New versions download in the background, a banner offers "Restart to update", and "What's new" shows the changelog.
@@ -91,7 +91,7 @@ packages/ui       React UI: chart, popovers, panels, presentation, export, theme
 packages/agent    Claude integration: turns a comment or a problem into file edits, using a small set of tools.
 apps/desktop      Electron shell: files, file watching, history, keychain, menus, installers, auto-update.
 apps/web          The same UI in a browser. The starting point for the hosted version.
-apps/viewer       A standalone read-only viewer, bundled into HTML exports and the embed script.
+apps/viewer       A standalone read-only viewer, bundled into HTML exports and the embed script. The web and desktop apps build it from the current source (`apps/viewer/bundle.ts`), never from a saved copy.
 ```
 
 ### Design decisions

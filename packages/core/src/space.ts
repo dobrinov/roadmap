@@ -1,6 +1,8 @@
-import { type Day, MONTHS, endOfMonth, formatIso, ymd } from './dates';
+import { type Day, MONTHS, endOfMonth, formatIso, formatLong, ymd } from './dates';
 import { parse, tokenize } from './parse';
-import type { Brand, Diagnostic, Doc, Initiative, Item, Phase } from './types';
+import { type Issue, computeIssues, itemTitle, predecessors, sortIssues } from './checks';
+import { dateChangeLine } from './changes';
+import type { Brand, Diagnostic, Doc, Initiative, Item, Phase, Rule } from './types';
 
 /**
  * A company view: a `.planspace` file that lists several team plans.
@@ -9,6 +11,7 @@ import type { Brand, Diagnostic, Doc, Initiative, Item, Phase } from './types';
  *   today 2026-11-27
  *   team payments  payments-h2.plan  "Payments"
  *   team platform  platform.plan
+ *   rule buffer 2w before ga             // optional: a rule for every team
  *
  * Team plans refer to each other with `after <team>:<id>`, where <id> is an
  * item id or an initiative (## heading) id in that team's plan.
@@ -28,11 +31,15 @@ export interface Space {
   range?: { start: Day; end: Day };
   yearStart: number;
   brand: Brand;
+  /** Rules for every team's work, on top of each team's own. */
+  rules: Rule[];
   teams: TeamRef[];
   diagnostics: Diagnostic[];
 }
 
 const TEAM_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/i;
+/** Lines a space shares with plans, read by the plan parser. */
+const SHARED = ['plan', 'gantt', 'today', 'range', 'year', 'brand', 'rule'];
 
 export function isSpacePath(path: string): boolean {
   return /\.(plan|gantt)space$/i.test(path);
@@ -47,17 +54,18 @@ export function parseSpace(text: string, opts: { today?: Day } = {}): Space {
     const head = tokenize(l)[0];
     if (!head || head.quoted) return l;
     if (head.text === 'space') return l.replace('space', 'plan');
-    if (['plan', 'gantt', 'today', 'range', 'year', 'brand'].includes(head.text) || l.trim().startsWith('//')) return l;
+    if (SHARED.includes(head.text) || l.trim().startsWith('//')) return l;
     return '';
   });
   const base = parse(shared.join('\n'), opts);
-  diagnostics.push(...base.diagnostics);
+  // A space has no phases of its own: whether a rule's phase exists is checked against the teams' plans.
+  diagnostics.push(...base.diagnostics.filter((d) => !d.message.startsWith('rule: unknown phase')));
 
   lines.forEach((l, ln) => {
     const toks = tokenize(l);
     const head = toks[0];
     if (!head || head.quoted) return;
-    if (['space', 'plan', 'gantt', 'today', 'range', 'year', 'brand'].includes(head.text)) return;
+    if (head.text === 'space' || SHARED.includes(head.text)) return;
     if (head.text !== 'team') {
       diagnostics.push({ line: ln, severity: 'error', message: `Expected "team <id> <file>", got "${head.text}"` });
       return;
@@ -80,7 +88,7 @@ export function parseSpace(text: string, opts: { today?: Day } = {}): Space {
     teams.push({ id, path, name, line: ln });
   });
 
-  return { title: base.title, today: base.today, range: base.range, yearStart: base.yearStart, brand: base.brand, teams, diagnostics };
+  return { title: base.title, today: base.today, range: base.range, yearStart: base.yearStart, brand: base.brand, rules: base.rules, teams, diagnostics };
 }
 
 /** Text for a new .planspace file. */
@@ -114,6 +122,8 @@ export interface TeamPlan {
 export interface CompanyProblem {
   team?: string;
   message: string;
+  /** Worth knowing but nothing is broken (e.g. two different "today"s). Unset: an error. */
+  severity?: 'warning';
 }
 
 export interface Company {
@@ -130,6 +140,8 @@ export interface Company {
   teamNames: Map<string, string>;
   /** Company initiative id → the team and the initiative id in its own plan. */
   initiativeOrigin: Map<string, { team: string; id: string }>;
+  /** Line of a logged date change in `doc` → the team and the line of that change in the team's plan. */
+  dateChangeOrigin: Map<number, { team: string; line: number }>;
   problems: CompanyProblem[];
 }
 
@@ -160,6 +172,7 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
   out.push(`plan "${q(space.title ?? 'Company')}"`);
   const today = opts.today ?? space.today ?? teams.find((t) => t.doc?.today !== undefined)?.doc?.today;
   if (today !== undefined) out.push(`today ${formatIso(today)}`);
+  if (opts.today === undefined) problems.push(...todayProblems(space, teams));
   if (space.range) out.push(`range ${formatIso(space.range.start)} .. ${formatIso(space.range.end)}`);
   // The company's year, else the first team's that sets one.
   const yearStart = space.yearStart || teams.find((t) => t.doc?.yearStart)?.doc?.yearStart || 0;
@@ -175,6 +188,7 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
   const phaseKey = (p: Phase) => `${p.id}|${p.color}|${p.style}|${p.anywhere}`;
   const canonical = new Map<string, string>();
   const phaseIdOf = new Map<string, string>(); // "<team>|<phase>" → company phase id
+  const phaseLine = new Map<string, { at: number; required: boolean; text: string }>();
   for (const t of teams) {
     for (const p of t.doc?.phases ?? []) {
       let id = canonical.get(phaseKey(p));
@@ -182,12 +196,16 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
         id = [...canonical.values()].includes(p.id) ? `${t.ref.id}${SEP}${p.id}` : p.id;
         canonical.set(phaseKey(p), id);
         const flags = [p.style, p.anywhere ? 'anywhere' : ''].filter(Boolean).join(' ');
-        out.push(`phase ${id} "${q(p.name)}" ${p.color} ${flags} optional`);
-      }
+        phaseLine.set(id, { at: out.length, required: p.required, text: `phase ${id} "${q(p.name)}" ${p.color} ${flags}` });
+        out.push('');
+      } else if (p.required) phaseLine.get(id)!.required = true;
       phaseIdOf.set(`${t.ref.id}|${p.id}`, id);
     }
   }
-  out.push('');
+  // Required if any team that shares the phase requires it (so What to show reads like the plans). Missing-phase
+  // notes stay with each team: companyIssues leaves them out.
+  for (const l of phaseLine.values()) out[l.at] = `${l.text} ${l.required ? 'required' : 'optional'}`;
+  out.push(...companyRules(space, teams, phaseIdOf, problems), '');
 
   const byTeam = new Map(teams.map((t) => [t.ref.id, t] as const));
   const lastItem = (items: Item[]) => items.reduce<Item | undefined>((a, x) => (!a || x.end >= a.end ? x : a), undefined);
@@ -261,14 +279,24 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
         if (after.length) parts.push(`after ${after.join(' ')}`);
         if (it.done) parts.push('done');
         if (it.fixed) parts.push('fixed');
+        if (it.accepted) parts.push(`accepted "${q(it.accepted)}"`);
         out.push(parts.join(' '));
       }
     }
     out.push('');
   }
 
+  // Each team's date log, under the company's: the company view's date log and "Dates that moved" slide.
+  const changeAt = new Map<number, { team: string; line: number }>();
+  for (const t of teams) {
+    for (const c of t.doc?.dateChanges ?? []) {
+      changeAt.set(out.length, { team: t.ref.id, line: c.line });
+      out.push(dateChangeLine({ ...c, id: `${t.ref.id}${SEP}${c.id}` }));
+    }
+  }
+
   const text = out.join('\n');
-  const doc = parse(text, { today });
+  const doc = parse(text, { today, dateWarnings: false });
   for (const d of doc.diagnostics) problems.push({ message: `Company view, line ${d.line + 1}: ${d.message} (${doc.lines[d.line]?.trim()})` });
   doc.diagnostics = [];
 
@@ -287,5 +315,84 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
     if (!p) { p = { team: g.team, name: teamNames.get(g.team) ?? g.team, visionIds: [] }; plans.push(p); }
     p.visionIds.push(v.id);
   }
-  return { doc, text, teams, teamOfVision, plans, teamNames, initiativeOrigin, problems };
+  const dateChangeOrigin = new Map<number, { team: string; line: number }>();
+  for (const c of doc.dateChanges) { const o = changeAt.get(c.line); if (o) dateChangeOrigin.set(c.line, o); }
+  return { doc, text, teams, teamOfVision, plans, teamNames, initiativeOrigin, dateChangeOrigin, problems };
+}
+
+/**
+ * The company's rules: each team's own, and the space's (for every team), as `rule … for <team>` lines so each
+ * applies to that team's work only. Links between teams are resolved in the company plan, so a buffer before one
+ * team's launch counts the other team's work it waits on.
+ */
+function companyRules(space: Space, teams: TeamPlan[], phaseIdOf: Map<string, string>, problems: CompanyProblem[]): string[] {
+  const days = new Map<string, number>(); // "<team> <company phase>" → the longest buffer asked for
+  for (const r of space.rules) {
+    if (!teams.some((t) => phaseIdOf.has(`${t.ref.id}|${r.phase}`))) {
+      problems.push({ message: `The .planspace file, line ${r.line + 1}: rule: no team plan has a phase "${r.phase}"`, severity: 'warning' });
+    }
+  }
+  for (const t of teams) {
+    for (const r of [...space.rules, ...(t.doc?.rules ?? [])]) {
+      const phase = phaseIdOf.get(`${t.ref.id}|${r.phase}`);
+      if (!phase || r.kind !== 'buffer') continue;
+      const key = `${t.ref.id} ${phase}`;
+      days.set(key, Math.max(days.get(key) ?? 0, r.days));
+    }
+  }
+  return [...days].map(([key, d]) => {
+    const [team, phase] = key.split(' ');
+    return `rule buffer ${d}d before ${phase} for ${team}`;
+  });
+}
+
+/**
+ * The company view has one "today". It is the planspace's, else the first plan's that sets one; say so when a plan
+ * says otherwise, or its lateness and Today line won't match what that team sees.
+ */
+function todayProblems(space: Space, teams: TeamPlan[]): CompanyProblem[] {
+  const first = teams.find((t) => t.doc?.today !== undefined);
+  const today = space.today ?? first?.doc?.today;
+  if (today === undefined) return [];
+  const from = space.today !== undefined ? 'the company view’s today line' : `${first!.ref.name ?? first!.doc!.title ?? first!.ref.id}’s plan`;
+  return teams.filter((t) => t.doc?.today !== undefined && t.doc.today !== today).map((t) => ({
+    team: t.ref.id, severity: 'warning' as const,
+    message: `${t.ref.path} says today is ${formatLong(t.doc!.today!)}, but the company view uses ${formatLong(today)} (from ${from}). Make the two today lines match, or remove the plan's.`,
+  }));
+}
+
+/**
+ * Issues in the company view. A clash between two teams is told to both: the team that waits sees it on its work,
+ * and the team whose work it waits on sees "… puts <launch> (<team>) at risk" on theirs. Missing-phase notes are
+ * left to each team's plan (the company's phases are the teams' put together).
+ */
+export function companyIssues(company: Company, today?: Day): Issue[] {
+  const doc = company.doc;
+  const issues = computeIssues(doc, today).filter((i) => i.kind !== 'missing-phase');
+  const team = (id: string) => splitCompanyId(id)?.team;
+  const named = (it: Item) => `${itemTitle(doc, it)} (${company.teamNames.get(team(it.id) ?? '') ?? team(it.id)})`;
+  const mirrors: Issue[] = [];
+  for (const i of issues) {
+    const t = i.itemId ? doc.itemById.get(i.itemId) : undefined;
+    if (!t || (i.kind !== 'dependency' && i.kind !== 'buffer')) continue;
+    for (const s of causesOf(doc, i, t)) {
+      if (team(s.id) === team(t.id)) continue;
+      mirrors.push({
+        ...i, id: `${i.id}-cause`, itemId: s.id, initiativeId: s.initiativeId, line: s.line, causeOf: i.id,
+        title: i.kind === 'dependency' ? `${itemTitle(doc, s)} puts ${named(t)} at risk` : `${itemTitle(doc, s)} leaves too little buffer before ${named(t)}`,
+      });
+    }
+  }
+  return sortIssues([...issues, ...mirrors]);
+}
+
+/** The work a dependency or buffer issue on `t` comes from: the clashing item, or the latest of what comes before. */
+function causesOf(doc: Doc, i: Issue, t: Item): Item[] {
+  if (i.kind === 'dependency') {
+    const s = i.causeItemId ? doc.itemById.get(i.causeItemId) : undefined;
+    return s && s.id !== t.id ? [s] : [];
+  }
+  const preds = predecessors(doc, t);
+  const last = Math.max(...preds.map((p) => p.end));
+  return preds.filter((p) => p.end === last);
 }

@@ -262,8 +262,9 @@ export function createBrowserPlatform(): Platform {
       return true;
     },
     async viewerScript() {
-      const res = await fetch('/viewer.js');
-      if (!res.ok) throw new Error('Build the viewer first: pnpm --filter @gantt/viewer build');
+      // Served by viewerPlugin (apps/viewer/bundle.ts) from the current source; never reuse a cached old copy.
+      const res = await fetch('/viewer.js', { cache: 'no-cache' });
+      if (!res.ok) throw new Error(`The viewer for HTML exports is missing: ${await res.text()}`);
       return res.text();
     },
     async getSettings(): Promise<Settings> {

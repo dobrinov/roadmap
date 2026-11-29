@@ -4,10 +4,12 @@
  */
 import type { Day } from './dates';
 import { MONTHS, ymd } from './dates';
-import { formatDateFor, formatWhen, replaceLines, rewriteHeading, shiftItem } from './edit';
+import { alignItemLine, alignPhaseLine } from './align';
+import { earliestAfter, itemTitle } from './checks';
+import { formatRangeFor, formatWhen, keepDates, replaceLines, rewriteHeading, shiftItem, upsertDirective } from './edit';
 import { headingFlags, parse, slugify, tokenize } from './parse';
 import { phaseLine } from './templates';
-import type { Doc, Item, Phase, PhaseStyle } from './types';
+import type { Doc, Initiative, Item, Phase, PhaseStyle } from './types';
 
 const HEADER_WORDS = ['plan', 'gantt', 'range', 'today', 'year', 'lanes', 'brand', 'rule'];
 
@@ -18,6 +20,29 @@ export function freshId(doc: Doc, base: string): string {
   let id = b;
   for (let n = 2; taken.has(id); n++) id = `${b}-${n}`;
   return id;
+}
+
+/** Words that say nothing about which initiative it is. */
+const PLAIN_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'is', 'it', 'new', 'of', 'on', 'or', 'our', 'the', 'to', 'up', 'v1', 'v2', 'via', 'with']);
+
+/**
+ * The word of an initiative's title that best tells it apart: one no other initiative uses (or the fewest do),
+ * the longest of those, and never a phase's name ("launch" in "Partner launch" says nothing next to a launch phase).
+ */
+export function distinctiveWord(doc: Doc, ini: Initiative): string {
+  const phaseWords = new Set(doc.phases.flatMap((p) => [p.id, ...slugify(p.name).split('-')]));
+  const words = (t: string) => slugify(t).split('-').filter((w) => w.length > 1 && !PLAIN_WORDS.has(w) && !/^\d+$/.test(w));
+  const mine = [...new Set(words(ini.title))].filter((w) => !phaseWords.has(w));
+  if (!mine.length) return slugify(ini.title).split('-')[0] ?? '';
+  const others = doc.initiatives.filter((i) => i.id !== ini.id).map((i) => new Set(words(i.title)));
+  const shared = (w: string) => others.filter((o) => o.has(w)).length;
+  return mine.map((w, at) => ({ w, at })).sort((a, b) => shared(a.w) - shared(b.w) || b.w.length - a.w.length || a.at - b.at)[0]!.w.slice(0, 24);
+}
+
+/** A short id for a new phase of an initiative: the phase and one distinctive word (`build-handelsregister`). */
+export function autoId(doc: Doc, ini: Initiative | undefined, phaseId: string): string {
+  const word = ini ? distinctiveWord(doc, ini) : '';
+  return freshId(doc, word ? `${phaseId} ${word}` : phaseId);
 }
 
 function itemOf(doc: Doc, id: string): Item {
@@ -48,9 +73,12 @@ function rewriteTail(doc: Doc, it: Item, patch: { id?: string; label?: string | 
   const parts = [
     id, label !== undefined ? `"${label.replace(/"/g, "'")}"` : undefined, by ? `by ${/\s/.test(by.trim()) ? `"${by.trim().replace(/"/g, "'")}"` : by.trim()}` : undefined,
     lane ? `lane ${lane}` : undefined, after.length ? `after ${after.join(' ')}` : undefined, it.done ? 'done' : undefined, it.fixed ? 'fixed' : undefined,
+    it.accepted ? `accepted "${it.accepted.replace(/"/g, "'")}"` : undefined,
   ].filter(Boolean);
   const comment = c >= 0 ? `  ${line.slice(c)}` : '';
-  return `${line.slice(0, end)}${parts.length ? gap + parts.join('  ') : ''}${comment}`;
+  const next = `${line.slice(0, end)}${parts.length ? gap + parts.join('  ') : ''}${comment}`;
+  // The dates don't move within the line, so its date span still holds.
+  return alignItemLine(doc, it.line, next, it.whenSpan, it.initiativeId);
 }
 
 function setTail(doc: Doc, id: string, patch: Parameters<typeof rewriteTail>[2]): string {
@@ -121,7 +149,7 @@ export function ensureExplicitId(doc: Doc, id: string): { text: string; id: stri
   const it = itemOf(doc, id);
   if (it.explicitId) return { text: doc.text, id };
   const ini = doc.initiatives.find((i) => i.id === it.initiativeId);
-  const next = freshId(doc, `${ini?.title ?? ''} ${it.phase}`);
+  const next = autoId(doc, ini, it.phase);
   return { text: setTail(doc, id, { id: next }), id: next };
 }
 
@@ -190,7 +218,7 @@ export interface NewItem {
   after?: string[];
 }
 
-/** Adds a phase to an initiative, after its last line. Returns the new item's id. */
+/** Adds a phase to an initiative, in date order among its phases (before the first that starts later). Returns the new item's id. */
 export function insertItem(doc: Doc, initiativeId: string, spec: NewItem): { text: string; id: string } {
   let d = doc;
   let text = doc.text;
@@ -205,14 +233,17 @@ export function insertItem(doc: Doc, initiativeId: string, spec: NewItem): { tex
   if (!ini) throw new Error(`No initiative with id "${initiativeId}"`);
   const ph = d.phaseById.get(spec.phase);
   if (!ph) throw new Error(`No phase "${spec.phase}"`);
-  const id = freshId(d, `${ini.title.split(/\s+/).slice(0, 3).join(' ')} ${ph.id}`);
+  const id = autoId(d, ini, ph.id);
   const single = ph.style === 'milestone' || spec.start === spec.end;
   const when = formatWhen(d, { phase: ph.id, form: single ? 'single' : 'range', softEnd: false, tentative: false }, spec.start, single ? spec.start : spec.end);
   const parts = [pad(ph.id, 10) + pad(when, 20) + id];
   if (spec.label) parts.push(`"${spec.label.replace(/"/g, "'")}"`);
   if (after.length) parts.push(`after ${after.join(' ')}`);
-  const line = parts.join('  ');
-  const at = ini.items.length ? Math.max(...ini.items.map((i) => i.line)) + 1 : ini.line + 1;
+  const whenAt = pad(ph.id, 10).length;
+  // Without columns to follow, the padding above is the layout; otherwise it lines up with its initiative.
+  const line = alignItemLine(d, -1, parts.join('  '), [whenAt, whenAt + when.length], ini.id);
+  const later = ini.items.filter((i) => i.start > spec.start).sort((a, b) => a.line - b.line)[0];
+  const at = later ? later.line : ini.items.length ? Math.max(...ini.items.map((i) => i.line)) + 1 : ini.line + 1;
   const lines = text.split(/\r?\n/);
   lines.splice(at, 0, line);
   return { text: lines.join('\n'), id };
@@ -224,11 +255,29 @@ export function deleteItem(doc: Doc, id: string): string {
   return it.explicitId ? dropRefs(text, new Set([id])) : text;
 }
 
-/** The lines a heading owns: from the heading to just before the next heading of the same or a higher level. */
+const isLogLine = (l: string) => /^\s*\/\/\s*Log of date changes/.test(l) || (tokenize(l)[0]?.text === 'moved' && !tokenize(l)[0]!.quoted);
+
+/**
+ * Where the log of date changes starts (its `// Log of date changes` line or its first `moved` line), or the
+ * number of lines when there is none. Only a log at the end of the file counts: `moved` lines elsewhere stay
+ * with whatever is around them. New goals, initiatives and phases go before it, so the log stays last.
+ */
+export function dateLogStart(lines: string[]): number {
+  let i = lines.length;
+  while (i > 0 && (!lines[i - 1]!.trim() || /^\s*\/\//.test(lines[i - 1]!) || isLogLine(lines[i - 1]!))) i--;
+  for (let k = i; k < lines.length; k++) if (isLogLine(lines[k]!)) return k;
+  return lines.length;
+}
+
+/**
+ * The lines a heading owns: from the heading to just before the next heading of the same or a higher level,
+ * or before the date log at the end of the file.
+ */
 function blockOf(doc: Doc, line: number, level: 1 | 2): [number, number] {
   const isStop = (l: string) => (level === 1 ? /^\s*#\s/.test(l) : /^\s*#{1,2}\s/.test(l));
-  let end = doc.lines.length - 1;
-  for (let i = line + 1; i < doc.lines.length; i++) if (isStop(doc.lines[i]!)) { end = i - 1; break; }
+  const log = dateLogStart(doc.lines);
+  let end = (log > line ? log : doc.lines.length) - 1;
+  for (let i = line + 1; i <= end; i++) if (isStop(doc.lines[i]!)) { end = i - 1; break; }
   while (end > line && !doc.lines[end]!.trim()) end--;
   return [line, end];
 }
@@ -283,10 +332,8 @@ export function moveVision(doc: Doc, visionId: string, beforeId: string | null):
   // Last: after the last goal (Undecided is drawn at the bottom wherever it is in the file).
   const last = order[order.length - 1];
   const at = last ? blockOf(d, last.line, 1)[1] + 1 : d.visions.find((x) => x.id === und?.id)?.line;
-  if (at === undefined) {
-    while (lines.length && !lines[lines.length - 1]!.trim()) lines.pop();
-    lines.push('', ...moved, '');
-  } else lines.splice(at, 0, '', ...moved);
+  if (at === undefined) return insertAtEnd(lines, moved).text;
+  lines.splice(at, 0, '', ...moved);
   return lines.join('\n');
 }
 
@@ -313,9 +360,17 @@ export function addVision(doc: Doc, title: string): { text: string; line: number
     lines.splice(undecided.line, 0, heading, '');
     return { text: lines.join('\n'), line: undecided.line };
   }
-  while (lines.length && !lines[lines.length - 1]!.trim()) lines.pop();
-  lines.push('', heading, '');
-  return { text: lines.join('\n'), line: lines.length - 2 };
+  return insertAtEnd(lines, [heading]);
+}
+
+/** Adds lines at the end of the plan: after the last goal, before the date log if there is one. */
+function insertAtEnd(lines: string[], add: string[]): { text: string; line: number } {
+  const log = dateLogStart(lines);
+  let from = log;
+  while (from > 0 && !lines[from - 1]!.trim()) from--;
+  // A blank line before and one after (which also keeps it apart from the log).
+  lines.splice(from, log - from, '', ...add, '');
+  return { text: lines.join('\n'), line: from + 1 };
 }
 
 export function renameVision(doc: Doc, visionId: string, title: string): string {
@@ -336,16 +391,14 @@ export function renameInitiative(doc: Doc, initiativeId: string, title: string):
 
 function baseOf(doc: Doc, line: number): string {
   const m = /^\s*##\s+(.*?)(\s*\/\/.*)?$/.exec(doc.lines[line]!)!;
-  return headingFlags(m[1]!).base;
+  return headingFlags(m[1]!, doc.phaseById).base;
 }
-
-const monthDay = (doc: Doc, d: Day) => formatDateFor(doc, d);
 
 /** Sets (or clears, with null) an initiative's planned timeframe. An undecided initiative becomes committed. */
 export function setInitiativeWindow(doc: Doc, initiativeId: string, win: { start: Day; end: Day } | null): string {
   const ini = doc.initiatives.find((i) => i.id === initiativeId);
   if (!ini) throw new Error(`No initiative with id "${initiativeId}"`);
-  const base = win ? `${ini.title}  ${monthDay(doc, win.start)} .. ${monthDay(doc, Math.max(win.start, win.end))}` : ini.title;
+  const base = win ? `${ini.title}  ${formatRangeFor(doc, win.start, Math.max(win.start, win.end))}` : ini.title;
   return rewriteHeading(doc, ini.line, { base });
 }
 
@@ -427,18 +480,38 @@ export function setPhase(doc: Doc, phaseId: string, patch: PhasePatch): string {
   if (!ph || ph.line < 0) throw new Error(`No phase "${phaseId}"`);
   const line = d.lines[ph.line]!;
   const c = commentAt(line);
-  const next = phaseLine({ ...ph, ...patch, name: (patch.name ?? ph.name).replace(/"/g, "'").trim() || ph.name });
-  return replaceLines(d.text, new Map([[ph.line, `${next}${c >= 0 ? `  ${line.slice(c)}` : ''}`]]));
+  const name = (patch.name ?? ph.name).replace(/"/g, "'").trim() || ph.name;
+  // Until work uses it, a phase's id follows its name, so "New phase" renamed to "Design QA" isn't left as `new-phase`.
+  // Once work uses it, the id stays: every line of that work names it.
+  const renamed = name !== ph.name && !d.items.some((i) => i.phase === ph.id);
+  const id = renamed ? phaseIdFor(d, name, ph.id) : ph.id;
+  const next = alignPhaseLine(d, ph.line, phaseLine({ ...ph, ...patch, id, name }));
+  const repl = new Map<number, string | null>([[ph.line, `${next}${c >= 0 ? `  ${line.slice(c)}` : ''}`]]);
+  if (id !== ph.id) for (const r of d.rules) repl.set(r.line, renameWord(d.lines[r.line]!, ph.id, id));
+  return replaceLines(d.text, repl);
+}
+
+/** An id for a phase called `name` that no other phase uses (`except` is the phase being renamed). */
+function phaseIdFor(doc: Doc, name: string, except?: string): string {
+  const taken = new Set(doc.phases.map((p) => p.id).filter((p) => p !== except));
+  const base = slugify(name).slice(0, 16).replace(/-+$/, '') || 'phase';
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}${n}`;
+  return id;
+}
+
+/** In a rule line (`rule buffer 2w before launch`), replaces the phase `from` with `to`. */
+function renameWord(line: string, from: string, to: string): string {
+  let out = line;
+  for (const t of tokenize(line).slice(3).reverse()) if (!t.quoted && t.text === from) out = out.slice(0, t.start) + to + out.slice(t.end);
+  return out;
 }
 
 /** Adds a phase to the process, before its first milestone (launches usually come last). Returns its id. */
 export function addPhase(doc: Doc, spec: { name: string; color: string; style?: PhaseStyle; required?: boolean; anywhere?: boolean }): { text: string; id: string } {
   const d = doc.phases.some((p) => p.line >= 0) ? doc : parse(materializeProcess(doc));
-  const taken = new Set(d.phases.map((p) => p.id));
-  const base = slugify(spec.name).slice(0, 16) || 'phase';
-  let id = base;
-  for (let n = 2; taken.has(id); n++) id = `${base}${n}`;
-  const line = phaseLine({ id, name: spec.name, color: spec.color, style: spec.style ?? 'solid', required: !!spec.required, anywhere: !!spec.anywhere });
+  const id = phaseIdFor(d, spec.name);
+  const line = alignPhaseLine(d, -1, phaseLine({ id, name: spec.name, color: spec.color, style: spec.style ?? 'solid', required: !!spec.required, anywhere: !!spec.anywhere }));
   const ms = d.phases.find((p) => p.style === 'milestone' && p.line >= 0);
   const at = ms ? ms.line : Math.max(...d.phases.map((p) => p.line)) + 1;
   const lines = d.lines.slice();
@@ -469,8 +542,42 @@ export function setBufferRule(doc: Doc, rule: { days: number; phase: string } | 
   return lines.join('\n');
 }
 
-/** `range Aug 2026 .. Mar 2027` for the given days (whole months). */
+/** `Aug 2026 .. Mar 2027` for the given days (whole months): the value of a `range` line, never quoted. */
 export function rangeLine(start: Day, end: Day): string {
   const s = ymd(start), e = ymd(end);
   return `${MONTHS[s.month0]} ${s.year} .. ${MONTHS[e.month0]} ${e.year}`;
+}
+
+/**
+ * Sets the months the chart shows (`range Dec 2026 .. Dec 2027`), or removes the line with null so the chart fits
+ * the plan. The range also decides which year a date written without one falls in, so any line that would now
+ * read as another year gets its year written out: changing the range never moves work.
+ */
+export function setRange(doc: Doc, range: { start: Day; end: Day } | null): string {
+  const text = upsertDirective(doc.text, ['range'], range ? rangeLine(range.start, range.end) : null);
+  return keepDates(doc, text);
+}
+
+/** Something that waits on a phase: its name, and the team whose plan it is in (none for this plan). */
+export interface Dependant { title: string; team?: string }
+
+/**
+ * What waits on `id`, so deleting it would cut those links: work in this plan, and work in other teams' plans that
+ * waits on `<team>:<id>` (when those plans are known, as after opening this plan from the company view).
+ */
+export function whatWaitsOn(doc: Doc, id: string, others: Array<{ team: string; name?: string; doc: Doc }> = [], team?: string): Dependant[] {
+  const it = doc.itemById.get(id);
+  if (!it?.explicitId) return [];
+  const here = doc.items.filter((x) => x.after.includes(id)).map((x) => ({ title: itemTitle(doc, x) }));
+  const ref = team ? `${team}:${id}` : null;
+  const there = ref ? others.filter((o) => o.team !== team).flatMap((o) => o.doc.items.filter((x) => x.after.includes(ref)).map((x) => ({ title: itemTitle(o.doc, x), team: o.name ?? o.team }))) : [];
+  return [...here, ...there];
+}
+
+/** How many days too early `id` would start if it waited on `onId` (0 when it can already be where it is). */
+export function linkClash(doc: Doc, id: string, onId: string): number {
+  const it = doc.itemById.get(id);
+  const on = doc.itemById.get(onId);
+  if (!it || !on) return 0;
+  return Math.max(0, earliestAfter(doc, on, it) - it.start);
 }

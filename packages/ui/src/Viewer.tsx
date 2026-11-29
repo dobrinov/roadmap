@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { computeIssues, countable, parse } from '@gantt/core';
+import { computeIssues, parse } from '@gantt/core';
 import { Chart } from './Chart';
 import { computeLayout, defaultView, setAllGroups, toggleGroup, type ViewState, type Zoom } from './layout';
 import { DoneToggle, KeyBar } from './KeyBar';
@@ -7,6 +7,7 @@ import { Presentation } from './Presentation';
 import type { Platform } from './platform';
 import { applyTheme, themeFor } from './theme';
 import { Icon } from './icons';
+import { healthIssues, healthLabel, healthOf } from './health';
 
 const noopPlatform = {
   history: async () => [],
@@ -16,20 +17,27 @@ const noopPlatform = {
   },
 } as unknown as Platform;
 
-/** Read-only chart for exported HTML files and the embed script. */
-export function Viewer({ text, logo, mode = 'light', company = false }: { text: string; logo?: string | null; mode?: 'light' | 'dark'; company?: boolean }) {
+/**
+ * Read-only chart for exported HTML files and the embed script. An HTML export passes the view it was made from
+ * (zoom, open rows, filters, dependency lines), so it opens the way it looked in the app.
+ */
+export function Viewer({ text, logo, mode = 'light', company = false, view: initialView, allDeps: initialDeps = false }: {
+  text: string; logo?: string | null; mode?: 'light' | 'dark'; company?: boolean; view?: Partial<ViewState>; allDeps?: boolean;
+}) {
   const doc = useMemo(() => parse(text), [text]);
   const issues = useMemo(() => computeIssues(doc), [doc]);
-  const [view, setView] = useState<ViewState>(() => ({ ...defaultView(doc), company }));
+  // Never editable: an export has no "Add initiative" rows, whatever view it came from.
+  const [view, setView] = useState<ViewState>(() => ({ ...defaultView(doc), ...initialView, company, editable: false }));
   const [selected, setSelected] = useState<string | null>(null);
   const [showKey, setShowKey] = useState(false);
-  const [allDeps, setAllDeps] = useState(false);
+  const [allDeps, setAllDeps] = useState(initialDeps);
   const [present, setPresent] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const theme = useMemo(() => themeFor(doc.brand, mode), [doc.brand, mode]);
   const layout = useMemo(() => computeLayout(doc, view, issues), [doc, view, issues]);
   useEffect(() => { if (root.current) applyTheme(theme, root.current); }, [theme]);
-  const counted = countable(issues);
+  const counted = healthIssues(issues);
+  const health = healthOf(counted);
 
   return (
     <div className="app viewer" ref={root}>
@@ -40,7 +48,7 @@ export function Viewer({ text, logo, mode = 'light', company = false }: { text: 
           {doc.brand.name && <span className="faint small">{doc.brand.name}</span>}
         </div>
         <div className="actions">
-          {counted.length > 0 && <span className="issues-pill static watch" title={counted.map((i) => i.title).join('\n')}><span className="dot" />{counted.length} issue{counted.length === 1 ? '' : 's'}</span>}
+          {health.total > 0 && <span className={`issues-pill static ${health.errors ? 'risk' : 'watch'}`} title={counted.map((i) => i.title).join('\n')}><span className="dot" />{healthLabel(health)}</span>}
           <DoneToggle view={view} hidden={layout.doneLanes} onView={setView} />
           <div className="segmented" role="group" aria-label="Zoom">
             {(['week', 'month', 'quarter'] as Zoom[]).map((z) => (

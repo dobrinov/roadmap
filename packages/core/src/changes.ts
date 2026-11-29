@@ -3,13 +3,14 @@ import { docToday, parse } from './parse';
 import { replaceLines } from './edit';
 import { ensureExplicitId } from './authoring';
 import { isEvent, itemTitle } from './checks';
-import type { DateChange, Doc, Item } from './types';
+import type { DateChange, DateSpan, Doc, Item } from './types';
 
 /**
  * The log of date changes.
  *
  * When a phase's dates change, the app asks whether to log it. Each logged change is a `moved` line at the end of
- * the file: what moved, from when, to when, and the day it was logged. Delete a line to take it out of the log.
+ * the file: what moved, from when, to when, the day it was logged, the phase's name then and, optionally, why it
+ * moved. Delete a line to take it out of the log.
  */
 
 const HEADER = '// Log of date changes. Delete a line to take it out.';
@@ -21,19 +22,40 @@ function fullDate(day: Day): string {
   return `${MONTHS[month0]} ${date} ${year}`;
 }
 
-function span(r: { start: Day; end: Day }): string {
-  return r.start === r.end ? fullDate(r.start) : `${fullDate(r.start)} .. ${fullDate(r.end)}`;
+/** Dates as the phase line had them, `~` soft end and `?` tentative included, so the log says what was promised. */
+function span(r: DateSpan): string {
+  const q = r.tentative ? '?' : '';
+  return r.start === r.end ? `${fullDate(r.start)}${q}` : `${fullDate(r.start)} .. ${r.softEnd ? '~' : ''}${fullDate(r.end)}${q}`;
 }
 
-export function dateChangeLine(c: Pick<DateChange, 'id' | 'from' | 'to' | 'on'>): string {
-  return `moved ${c.id}  ${span(c.from)}  to  ${span(c.to)}  on ${fullDate(c.on)}`;
+/** Text inside `"…"` can't hold a straight quote or a line break. */
+const quotable = (s: string) => s.replace(/"/g, '\'').replace(/\s+/g, ' ').trim();
+
+export function dateChangeLine(c: Pick<DateChange, 'id' | 'from' | 'to' | 'on' | 'reason' | 'rescope' | 'name'>): string {
+  const extra = [
+    c.rescope ? 'rescope' : '',
+    c.name ? `as "${quotable(c.name)}"` : '',
+    c.reason && quotable(c.reason) ? `because "${quotable(c.reason)}"` : '',
+  ].filter(Boolean);
+  return [`moved ${c.id}  ${span(c.from)}  to  ${span(c.to)}  on ${fullDate(c.on)}`, ...extra].join('  ');
 }
 
 /** A phase whose dates changed in an edit (not logged yet). */
 export interface DateMove {
   id: string;
-  from: { start: Day; end: Day };
-  to: { start: Day; end: Day };
+  from: DateSpan;
+  to: DateSpan;
+}
+
+/** What a person adds when logging: why it moved, and whether the work itself changed. */
+export interface DateMoveNote {
+  reason?: string;
+  rescope?: boolean;
+}
+
+/** An item's dates with the marks that matter in a log (only when set, so plain dates compare simply). */
+function spanOf(it: Item): DateSpan {
+  return { start: it.start, end: it.end, ...(it.softEnd ? { softEnd: true } : {}), ...(it.tentative ? { tentative: true } : {}) };
 }
 
 /** Pairs each phase after an edit with what it was before (by id, else the same phase on the same dates). */
@@ -62,9 +84,15 @@ export function findDateMoves(beforeText: string, afterText: string): DateMove[]
   const out: DateMove[] = [];
   for (const [it, was] of matchItems(before, after)) {
     if (!was || (it.start === was.start && it.end === was.end)) continue;
-    out.push({ id: it.id, from: { start: was.start, end: was.end }, to: { start: it.start, end: it.end } });
+    out.push({ id: it.id, from: spanOf(was), to: spanOf(it) });
   }
   return out;
+}
+
+/** The phases an edit added, so a phase made moments ago isn't asked about while its dates are being set. */
+export function findNewItems(beforeText: string, afterText: string): string[] {
+  if (beforeText === afterText) return [];
+  return [...matchItems(parse(beforeText), parse(afterText))].filter(([, was]) => !was).map(([it]) => it.id);
 }
 
 /** Moves waiting for an answer, plus newer ones: one per phase, from where it first was to where it is now. */
@@ -75,11 +103,17 @@ export function mergeDateMoves(earlier: DateMove[], later: DateMove[]): DateMove
     if (prev) prev.to = m.to;
     else out.push({ ...m });
   }
-  return out.filter((m) => m.from.start !== m.to.start || m.from.end !== m.to.end);
+  return out.filter((m) => !sameDates(m.from, m.to));
 }
 
-/** Adds moves to the log, each as its own dated line. Returns the new text. */
-export function logDateChanges(text0: string, moves: DateMove[], today?: Day): string {
+const sameDates = (a: DateSpan, b: DateSpan) => a.start === b.start && a.end === b.end;
+
+/**
+ * Adds moves to the log, each as its own dated line with the phase's name now and the optional note. A phase already
+ * logged that same day keeps a single line, from where it was first to where it is now, so a day of adjusting reads
+ * as one change (and a phase moved back drops out). Returns the new text.
+ */
+export function logDateChanges(text0: string, moves: DateMove[], today?: Day, note: DateMoveNote = {}): string {
   let text = text0;
   for (const m of moves) {
     let doc = parse(text);
@@ -87,11 +121,30 @@ export function logDateChanges(text0: string, moves: DateMove[], today?: Day): s
     const on = today ?? docToday(doc);
     const e = ensureExplicitId(doc, m.id);
     if (e.text !== text) { text = e.text; doc = parse(text); }
-    const line = dateChangeLine({ id: e.id, from: m.from, to: m.to, on });
+    const fresh: Omit<DateChange, 'line'> = {
+      id: e.id, from: m.from, to: m.to, on, name: itemTitle(doc, doc.itemById.get(e.id)!),
+      ...(note.reason?.trim() ? { reason: note.reason.trim() } : {}), ...(note.rescope ? { rescope: true } : {}),
+    };
+    const last = [...doc.dateChanges].reverse().find((c) => c.id === e.id);
+    if (last && last.on === on) {
+      const both = netted(last, fresh);
+      text = replaceLines(text, new Map([[last.line, sameDates(both.from, both.to) ? null : dateChangeLine(both)]]));
+      continue;
+    }
+    const line = dateChangeLine(fresh);
     const trimmed = text.replace(/\s+$/, '');
     text = doc.dateChanges.length || text.includes(HEADER) || text.includes(OLD_HEADER) ? `${trimmed}\n${line}\n` : `${trimmed}\n\n${HEADER}\n${line}\n`;
   }
   return text;
+}
+
+/** Two same-day changes to one phase as one: where it was first (and its name then), the latest dates, either note. */
+function netted(first: DateChange, next: Omit<DateChange, 'line'>): Omit<DateChange, 'line'> {
+  const reason = next.reason ?? first.reason;
+  return {
+    id: next.id, from: first.from, to: next.to, on: next.on, name: first.name ?? next.name,
+    ...(reason ? { reason } : {}), ...(first.rescope || next.rescope ? { rescope: true } : {}),
+  };
 }
 
 /** Takes a change out of the log (deletes its line). */
@@ -101,14 +154,23 @@ export function removeDateChange(doc: Doc, line: number): string {
 
 export interface DateChangeView<C extends DateChange | DateMove = DateChange> {
   change: C;
+  /** The name it had when it was logged; "Old name (now New name)" after a rename. */
   title: string;
   milestone: boolean;
   from: string;
   to: string;
-  /** "2 weeks later", "3 days earlier", "same end, starts 1 week later"… */
+  /** "2 weeks later", "Same start, ends 3 days earlier", "Re-scoped, 1 week earlier"… */
   shift: string;
   /** Days the end moved (positive = later). */
   days: number;
+  /**
+   * How it reads at a glance: `later` (a slip), `earlier` (the whole phase moved earlier: good news) or `same`
+   * (no slip, but not progress either: a shorter phase, a new start, or a re-scope).
+   */
+  tone: 'later' | 'earlier' | 'same';
+  /** Why it moved, if someone said. */
+  reason?: string;
+  rescope: boolean;
 }
 
 const amount = (n: number) => {
@@ -116,19 +178,49 @@ const amount = (n: number) => {
   return a % 7 === 0 ? `${a / 7} week${a === 7 ? '' : 's'}` : `${a} day${a === 1 ? '' : 's'}`;
 };
 
+const way = (n: number) => `${amount(n)} ${n > 0 ? 'later' : 'earlier'}`;
+
 const short = (day: Day) => { const { month0, date } = ymd(day); return `${MONTHS[month0]} ${date}`; };
 
-/** How a change reads to people: names, dates and how far it moved. */
+/** How far a phase moved, by both ends: a shorter phase isn't "earlier", and a new start is said. */
+function shiftOf(startDays: number, endDays: number, milestone: boolean): string {
+  if (milestone || startDays === endDays) return endDays === 0 ? 'Same dates' : way(endDays);
+  if (endDays === 0) return `Same end, starts ${way(startDays)}`;
+  if (startDays === 0) return `Same start, ends ${way(endDays)}`;
+  return `Starts ${way(startDays)}, ends ${way(endDays)}`;
+}
+
+/** A slip is a later end. Good news is a phase that moved earlier without getting shorter, and never a re-scope. */
+function toneOf(startDays: number, endDays: number, rescope: boolean): DateChangeView['tone'] {
+  if (endDays > 0) return 'later';
+  if (rescope || endDays === 0 || startDays > endDays) return 'same';
+  return 'earlier';
+}
+
+/** How a change reads to people: names, dates, how far it moved and why. */
 export function describeDateChange<C extends DateChange | DateMove>(doc: Doc, c: C): DateChangeView<C> {
   const it = doc.itemById.get(c.id);
   const milestone = it ? isEvent(doc, it) : c.from.start === c.from.end && c.to.start === c.to.end;
-  const fmt = (r: { start: Day; end: Day }) => (milestone || r.start === r.end ? short(r.start) : `${short(r.start)} – ${short(r.end)}`);
+  const fmt = (r: DateSpan) => {
+    const q = r.tentative ? '?' : '';
+    return milestone || r.start === r.end ? `${short(r.start)}${q}` : `${short(r.start)} – ${r.softEnd ? '~' : ''}${short(r.end)}${q}`;
+  };
+  // Moves waiting for an answer have no note or name yet.
+  const logged: Partial<DateChange> = 'on' in c ? c : {};
   const days = c.to.end - c.from.end;
   const startDays = c.to.start - c.from.start;
-  const shift = days === 0
-    ? (startDays === 0 ? 'Same dates' : `Same end, starts ${amount(startDays)} ${startDays > 0 ? 'later' : 'earlier'}`)
-    : `${amount(days)} ${days > 0 ? 'later' : 'earlier'}`;
-  return { change: c, title: it ? itemTitle(doc, it) : c.id, milestone, from: fmt(c.from), to: fmt(c.to), shift, days };
+  const rescope = !!logged.rescope;
+  const plain = shiftOf(startDays, days, milestone);
+  const shift = rescope ? `Re-scoped, ${plain[0]!.toLowerCase()}${plain.slice(1)}` : plain;
+  const now = it ? itemTitle(doc, it) : undefined;
+  // Company view: name the plan too ("UK launch GA (Growth)"), as changes from every team are listed together.
+  const plan = it && doc.sections.find((x) => x.visionIds.includes(it.visionId))?.title;
+  const name = logged.name && now && logged.name !== now ? `${logged.name} (now ${now})` : logged.name ?? now ?? c.id;
+  const title = it && plan ? `${name} (${plan})` : name;
+  return {
+    change: c, title, milestone, from: fmt(c.from), to: fmt(c.to), shift, days,
+    tone: toneOf(startDays, days, rescope), reason: logged.reason, rescope,
+  };
 }
 
 /** The changes as plain text, ready to paste into a message. */
@@ -141,7 +233,7 @@ export function dateChangesText(doc: Doc, changes: DateChange[], heading = `${do
   return (heading ? [heading, '', ...list] : list).join('\n');
 }
 
-/** One change as a line of text: "Beta: Nov 30 – Jan 8 → Dec 14 – Jan 22 (2 weeks later)". */
+/** One change as a line of text: "Beta: Nov 30 – Jan 8 → Dec 14 – Jan 22 (2 weeks later) — Apple asked for more". */
 export function dateChangeText(v: DateChangeView<DateChange | DateMove>): string {
-  return `${v.title}: ${v.from} → ${v.to} (${v.shift})`;
+  return `${v.title}: ${v.from} → ${v.to} (${v.shift})${v.reason ? ` — ${v.reason}` : ''}`;
 }

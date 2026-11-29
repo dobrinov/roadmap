@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Doc } from '@gantt/core';
-import { embedSnippet, exportHtml, exportSvg, svgToPng } from '../export';
+import { type ExportPrefs, embedSnippet, exportHtml, exportSvg, loadExportPrefs, saveExportPrefs, sharedView, svgToPng } from '../export';
 import type { ViewState } from '../layout';
 import type { ExportKind, PlanFile, Platform } from '../platform';
 import { type Theme, darkTheme, lightTheme } from '../theme';
@@ -14,16 +14,21 @@ const FORMATS: Array<{ kind: ExportKind; name: string; desc: string }> = [
 ];
 
 /** Share: present it, or export it as a file. */
-export function ExportDialog({ doc, file, view, theme, logo, platform, onClose, onPresent, initialTab = 'present' }: {
-  doc: Doc; file: PlanFile; view: ViewState; theme: Theme; logo: string | null; platform: Platform; onClose: () => void;
+export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, platform, onClose, onPresent, initialTab = 'present' }: {
+  doc: Doc; file: PlanFile; view: ViewState;
+  /** Whether the app shows every dependency line: the export starts the same way. */
+  allDeps?: boolean;
+  theme: Theme; logo: string | null; platform: Platform; onClose: () => void;
   onPresent: () => void; initialTab?: 'present' | 'export';
 }) {
   const [tab, setTab] = useState<'present' | 'export'>(initialTab);
-  const [kind, setKind] = useState<ExportKind>('html');
-  const [look, setLook] = useState<'app' | 'light' | 'dark' | 'transparent'>('app');
-  const [deps, setDeps] = useState(true);
-  const [today, setToday] = useState(true);
-  const [legend, setLegend] = useState(true);
+  // The last format and options chosen come back next time.
+  const [prefs, setPrefs] = useState<ExportPrefs>(loadExportPrefs);
+  const set = (patch: Partial<ExportPrefs>) => setPrefs((p) => { const next = { ...p, ...patch }; saveExportPrefs(next); return next; });
+  const { look, today, legend } = prefs;
+  // The embed isn't offered for the company view; fall back to HTML there.
+  const kind: ExportKind = view.company && prefs.kind === 'js' ? 'html' : prefs.kind;
+  const [deps, setDeps] = useState(allDeps);
   const [showOpts, setShowOpts] = useState(false);
   const [status, setStatus] = useState('');
 
@@ -43,7 +48,10 @@ export function ExportDialog({ doc, file, view, theme, logo, platform, onClose, 
       else if (kind === 'png') ok = await platform.saveExport(`${base}.png`, 'png', await svgToPng(svg, 2));
       else if (kind === 'html') {
         const viewer = await platform.viewerScript();
-        ok = await platform.saveExport(`${base}.html`, 'html', exportHtml({ text: doc.text, title: doc.title ?? base, viewer, logo, theme: exportTheme.dark ? 'dark' : 'light', company: view.company }));
+        ok = await platform.saveExport(`${base}.html`, 'html', exportHtml({
+          text: doc.text, title: doc.title ?? base, viewer, logo, theme: exportTheme.dark ? 'dark' : 'light', company: view.company,
+          view: sharedView(view), deps, leaveOut: { comments: !prefs.comments, dateLog: !prefs.dateLog },
+        }));
       } else if (kind === 'js') {
         ok = await platform.saveExport('plan-embed.js', 'js', await platform.viewerScript());
       }
@@ -74,7 +82,7 @@ export function ExportDialog({ doc, file, view, theme, logo, platform, onClose, 
         )}
         {tab === 'export' && (<>
         <div className="segmented wide" role="radiogroup" aria-label="Format">
-          {formats.map((f) => <button key={f.kind} role="radio" aria-checked={kind === f.kind} aria-pressed={kind === f.kind} onClick={() => { setKind(f.kind); setStatus(''); }}>{f.name}</button>)}
+          {formats.map((f) => <button key={f.kind} role="radio" aria-checked={kind === f.kind} aria-pressed={kind === f.kind} onClick={() => { set({ kind: f.kind }); setStatus(''); }}>{f.name}</button>)}
         </div>
         <p className="muted small">{current.desc}</p>
         <div className="export-preview" dangerouslySetInnerHTML={{ __html: svg.replace(/^<\?xml[^>]*>/, '') }} />
@@ -88,16 +96,25 @@ export function ExportDialog({ doc, file, view, theme, logo, platform, onClose, 
                 <div className="row gap">
                   <span className="faint small opt-label">Look</span>
                   {(['app', 'light', 'dark', 'transparent'] as const).map((l) => (
-                    <button key={l} className={`chip-btn${look === l ? ' on' : ''}`} onClick={() => setLook(l)}>{l === 'app' ? 'As in the app' : l[0]!.toUpperCase() + l.slice(1)}</button>
+                    <button key={l} className={`chip-btn${look === l ? ' on' : ''}`} onClick={() => set({ look: l })}>{l === 'app' ? 'As in the app' : l[0]!.toUpperCase() + l.slice(1)}</button>
                   ))}
                 </div>
                 <div className="row gap">
                   <span className="faint small opt-label">Include</span>
                   <label><input type="checkbox" checked={deps} onChange={(e) => setDeps(e.target.checked)} /> Dependencies</label>
-                  <label><input type="checkbox" checked={today} onChange={(e) => setToday(e.target.checked)} /> Today line</label>
-                  <label><input type="checkbox" checked={legend} onChange={(e) => setLegend(e.target.checked)} /> Legend</label>
+                  {kind !== 'html' && <label><input type="checkbox" checked={today} onChange={(e) => set({ today: e.target.checked })} /> Today line</label>}
+                  {kind !== 'html' && <label><input type="checkbox" checked={legend} onChange={(e) => set({ legend: e.target.checked })} /> Legend</label>}
                 </div>
-                <p className="faint small">Uses your current zoom and expanded rows.</p>
+                {kind === 'html' && (
+                  <div className="row gap">
+                    <span className="faint small opt-label">Plan text</span>
+                    <label><input type="checkbox" checked={prefs.comments} onChange={(e) => set({ comments: e.target.checked })} /> Comments</label>
+                    <label><input type="checkbox" checked={prefs.dateLog} onChange={(e) => set({ dateLog: e.target.checked })} /> Date log</label>
+                  </div>
+                )}
+                <p className="faint small">{kind === 'html'
+                  ? 'Opens with your current zoom and expanded rows. The file carries the plan\'s text: leave out comments and the date log if they are only for your team.'
+                  : 'Uses your current zoom and expanded rows.'}</p>
               </div>
             )}
           </>

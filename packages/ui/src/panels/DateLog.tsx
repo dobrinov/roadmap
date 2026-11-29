@@ -68,8 +68,9 @@ export function DateLog({ doc, theme, platform, commit, onSelect }: {
                   <span className="rv-title">{v.title}</span>
                   <span className="dl-when">
                     <s>{v.from}</s> → <b>{v.to}</b>
-                    <span className={`rv-shift${v.days > 0 ? ' later' : v.days < 0 ? ' earlier' : ''}`}>{v.shift}</span>
+                    <span className={`rv-shift ${v.tone}`}>{v.shift}</span>
                   </span>
+                  {v.reason && <span className="dl-why">{v.reason}</span>}
                 </button>
                 <span className="dl-acts">
                 <button className="icon-btn small rv-x" aria-label={`Copy: ${v.title}`} data-tip="Copy as text" onClick={() => void copyText(dateChangeText(v))}>

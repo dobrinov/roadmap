@@ -1,6 +1,6 @@
 import {
-  type Day, addMonths, dayFromYMD, endOfMonth, inferYear, isMonthToken, monthIndex,
-  parseDuration, parseIso, todayDay,
+  type Day, type YearWindow, addMonths, dayFromYMD, endOfMonth, formatDay, formatLong, formatMonthYear, formatShort,
+  isMonthToken, monthIndex, parseDuration, parseIso, resolveYear, todayDay, windowAround, yearWindow, ymd,
 } from './dates';
 import { DEFAULT_PROCESS } from './process';
 import {
@@ -38,7 +38,7 @@ export function tokenize(line: string): Token[] {
   return out;
 }
 
-export const KEYWORDS = new Set(['after', 'by', 'done', 'maybe', 'fixed', 'lane', 'draft']);
+export const KEYWORDS = new Set(['after', 'by', 'done', 'maybe', 'fixed', 'lane', 'draft', 'accepted']);
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/i;
 const REF_RE = /^[a-z0-9][a-z0-9-]*(:[a-z0-9][a-z0-9-]*)?$/i;
 const STYLES: PhaseStyle[] = ['solid', 'dashed', 'hatched', 'milestone'];
@@ -47,17 +47,19 @@ export function slugify(s: string): string {
   return s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'item';
 }
 
+/** A date as written: the year is left out when the line doesn't give one. */
 interface DateHit {
-  day: Day;
-  /** For month-only dates: last day of that month. */
-  endDay: Day;
-  monthOnly: boolean;
+  month0: number;
+  /** Left out for a whole month ("Nov"). */
+  date?: number;
+  /** Left out when the date is written without a year. */
+  year?: number;
   soft: boolean;
   tentative: boolean;
   next: number;
 }
 
-function parseDateAt(tokens: Token[], i: number, ref: Day): DateHit | null {
+function parseDateAt(tokens: Token[], i: number): DateHit | null {
   const tok = tokens[i];
   if (!tok || tok.quoted) return null;
   let text = tok.text;
@@ -66,38 +68,48 @@ function parseDateAt(tokens: Token[], i: number, ref: Day): DateHit | null {
   let tentative = false;
   const iso = parseIso(text.replace(/\?$/, ''));
   if (iso !== null) {
-    tentative = text.endsWith('?');
-    return { day: iso, endDay: iso, monthOnly: false, soft, tentative, next: i + 1 };
+    const { year, month0, date } = ymd(iso);
+    return { month0, date, year, soft, tentative: text.endsWith('?'), next: i + 1 };
   }
   const bareMonth = text.replace(/\?$/, '');
   if (!isMonthToken(bareMonth)) return null;
   if (text.endsWith('?')) tentative = true;
-  const m0 = monthIndex(bareMonth);
-  const dayTok = tokens[i + 1];
-  if (dayTok && !dayTok.quoted && /^\d{1,2}\??$/.test(dayTok.text)) {
-    const date = parseInt(dayTok.text, 10);
-    if (dayTok.text.endsWith('?')) tentative = true;
-    let next = i + 2;
-    let year = inferYear(m0, ref);
-    const yearTok = tokens[next];
-    if (yearTok && !yearTok.quoted && /^\d{4}\??$/.test(yearTok.text)) {
-      year = parseInt(yearTok.text, 10);
-      if (yearTok.text.endsWith('?')) tentative = true;
-      next++;
-    }
-    const day = dayFromYMD(year, m0, date);
-    return { day, endDay: day, monthOnly: false, soft, tentative, next };
-  }
+  const month0 = monthIndex(bareMonth);
   let next = i + 1;
-  let year = inferYear(m0, ref);
+  let date: number | undefined;
+  const dayTok = tokens[next];
+  if (dayTok && !dayTok.quoted && /^\d{1,2}\??$/.test(dayTok.text)) {
+    date = parseInt(dayTok.text, 10);
+    if (dayTok.text.endsWith('?')) tentative = true;
+    next++;
+  }
+  let year: number | undefined;
   const yearTok = tokens[next];
   if (yearTok && !yearTok.quoted && /^\d{4}\??$/.test(yearTok.text)) {
     year = parseInt(yearTok.text, 10);
     if (yearTok.text.endsWith('?')) tentative = true;
     next++;
   }
-  const day = dayFromYMD(year, m0, 1);
-  return { day, endDay: endOfMonth(day), monthOnly: true, soft, tentative, next };
+  return { month0, date, year, soft, tentative, next };
+}
+
+/** The first and last day a date covers in a given year (a whole month covers the month). */
+function daysOf(h: DateHit, year: number): { first: Day; last: Day } {
+  const first = dayFromYMD(year, h.month0, h.date ?? 1);
+  return { first, last: h.date === undefined ? endOfMonth(first) : first };
+}
+
+/**
+ * The years of a "from .. to" pair. A yearless end follows its start (the first time it comes round on or after
+ * it, so "Nov 9 .. Feb 2" crosses the new year); a yearless start before a written end year comes just before
+ * that end ("Nov .. Dec 2027" is Nov 2027). Only a start with neither falls back to the window.
+ * The same month written backwards ("Nov 9 .. Nov 2") stays in one year: that is a typo, not a year-long bar.
+ */
+export function rangeYears(a: { month0: number; date?: number; year?: number }, b: { month0: number; year?: number }, win: YearWindow): [number, number] {
+  if (a.year !== undefined && b.year !== undefined) return [a.year, b.year];
+  if (b.year !== undefined) return [a.month0 > b.month0 ? b.year - 1 : b.year, b.year];
+  const ya = a.year ?? resolveYear(a.month0, a.date, win);
+  return [ya, b.month0 < a.month0 ? ya + 1 : ya];
 }
 
 export interface WhenHit {
@@ -108,39 +120,85 @@ export interface WhenHit {
   form: WhenForm;
   next: number;
   span: [number, number];
+  /** Something worth a warning that still gave a usable date (an end before its start is read as one day). */
+  warning?: string;
 }
 
-export function parseWhen(tokens: Token[], i: number, ref: Day): WhenHit | string {
-  const a = parseDateAt(tokens, i, ref);
+/**
+ * Reads one date typed into a field ("Dec 11", "Dec 11 2027", "2027-12-11", "Dec"), placing a yearless date
+ * exactly where the parser would place it in this plan. For an end, pass its start as `from`: a yearless end
+ * then lands on or after the start, as it would after ".." in the file, and a whole month means its last day.
+ * Returns null for anything else, rather than guessing from part of it.
+ */
+export function readDate(win: YearWindow, text: string, from?: Day): Day | null {
+  const toks = tokenize(text.trim());
+  const h = parseDateAt(toks, 0);
+  if (!h) return null;
+  if (h.next !== toks.length) {
+    // A whole "Mar 1 .. Apr 2" or "Mar 1 +2w" typed into a start field: its start.
+    const t = toks[h.next]!.text;
+    if (t !== '..' && !/^\+\d+[dwm]$/.test(t)) return null;
+    const w = parseWhen(toks, 0, win);
+    return typeof w === 'string' ? null : w.start;
+  }
+  if (from === undefined) return daysOf(h, h.year ?? resolveYear(h.month0, h.date, win)).first;
+  const f = ymd(from);
+  const [, year] = rangeYears({ month0: f.month0, date: f.date, year: f.year }, h, win);
+  return daysOf(h, year).last;
+}
+
+/**
+ * Reads a date, range or duration at token `i`. `win` places dates written without a year
+ * (see `resolveYear`); a range's end is placed relative to its start.
+ */
+export function parseWhen(tokens: Token[], i: number, win: YearWindow): WhenHit | string {
+  const a = parseDateAt(tokens, i);
   if (!a) return 'Expected a date like "Nov 9", "2026-11-09" or "Nov 9 .. Dec 7"';
   const spanStart = tokens[i]!.start;
   const sep = tokens[a.next];
   if (sep && !sep.quoted && sep.text === '..') {
-    const b = parseDateAt(tokens, a.next + 1, a.day);
+    const b = parseDateAt(tokens, a.next + 1);
     if (!b) return 'Expected an end date after ".."';
-    const end = b.monthOnly ? b.endDay : b.day;
-    if (end < a.day) return 'The end date is before the start date';
+    const [ya, yb] = rangeYears(a, b, win);
+    const start = daysOf(a, ya).first;
+    let end = daysOf(b, yb).last;
+    let warning: string | undefined;
+    if (end < start) {
+      warning = `The end (${formatLong(end)}) is before the start (${formatLong(start)}), so it is read as one day`;
+      end = start;
+    }
     return {
-      start: a.day, end, softEnd: b.soft, tentative: a.tentative || b.tentative, form: 'range',
-      next: b.next, span: [spanStart, tokens[b.next - 1]!.end],
+      start, end, softEnd: b.soft, tentative: a.tentative || b.tentative, form: 'range',
+      next: b.next, span: [spanStart, tokens[b.next - 1]!.end], warning,
     };
   }
+  const { first, last } = daysOf(a, a.year ?? resolveYear(a.month0, a.date, win));
   if (sep && !sep.quoted && /^\+\d+[dwm]$/.test(sep.text)) {
     const len = parseDuration(sep.text.slice(1))!;
     return {
-      start: a.day, end: a.day + Math.max(1, len) - 1, softEnd: false, tentative: a.tentative, form: 'duration',
+      start: first, end: first + Math.max(1, len) - 1, softEnd: false, tentative: a.tentative, form: 'duration',
       next: a.next + 1, span: [spanStart, sep.end],
     };
   }
   return {
-    start: a.day, end: a.monthOnly ? a.endDay : a.day, softEnd: false, tentative: a.tentative,
-    form: a.monthOnly ? 'range' : 'single', next: a.next, span: [spanStart, tokens[a.next - 1]!.end],
+    start: first, end: last, softEnd: false, tentative: a.tentative,
+    form: a.date === undefined ? 'range' : 'single', next: a.next, span: [spanStart, tokens[a.next - 1]!.end],
   };
+}
+
+/** The dates of a `moved` line, keeping `~` and `?` only when they're there. */
+function loggedSpan(w: WhenHit): DateChange['from'] {
+  return { start: w.start, end: w.end, ...(w.softEnd ? { softEnd: true } : {}), ...(w.tentative ? { tentative: true } : {}) };
 }
 
 export interface ParseOptions {
   /** Overrides "today" (otherwise the file's `today` line, then the system clock). */
   today?: Day;
+  /**
+   * Warn about dates that look wrong (outside the range, done in the future). On by default; the company view
+   * turns it off because each team's plan already reports its own.
+   */
+  dateWarnings?: boolean;
 }
 
 export function parse(text: string, opts: ParseOptions = {}): Doc {
@@ -173,13 +231,18 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
         title = arg(1);
         break;
       case 'range': {
-        const w = parseWhen(toks, 1, systemToday);
+        // Older versions of the app wrote `range "Dec 2026 .. Mar 2028"`: read the quoted text as the dates.
+        const rt = toks[1]?.quoted ? tokenize(toks[1].text) : toks.slice(1);
+        const w = parseWhen(rt, 0, windowAround(systemToday));
         if (typeof w === 'string') diag(ln, `range: ${w}`);
-        else range = { start: w.start, end: w.end };
+        else {
+          if (w.warning) diag(ln, `range: ${w.warning}`, 'warning');
+          range = { start: w.start, end: w.end };
+        }
         break;
       }
       case 'today': {
-        const w = parseWhen(toks, 1, systemToday);
+        const w = parseWhen(toks, 1, windowAround(systemToday));
         if (typeof w === 'string') diag(ln, `today: ${w}`);
         else today = w.start;
         break;
@@ -213,7 +276,8 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
         if (arg(1) === 'buffer' && arg(3) === 'before' && arg(4)) {
           const days = parseDuration(arg(2) ?? '');
           if (days === null) diag(ln, 'rule buffer needs a duration like 2w');
-          else rules.push({ kind: 'buffer', days, phase: arg(4)!, line: ln });
+          // `for <team>`: the company view keeps each team's rules to that team's work.
+          else rules.push({ kind: 'buffer', days, phase: arg(4)!, line: ln, ...(arg(5) === 'for' && arg(6) ? { team: arg(6) } : {}) });
         } else diag(ln, 'Unknown rule. Try: rule buffer 2w before ga', 'warning');
         break;
       }
@@ -250,7 +314,10 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
   });
   if (phases.length === 0) DEFAULT_PROCESS.phases.forEach((p) => phases.push({ ...p, line: -1 }));
   const phaseById = new Map(phases.map((p) => [p.id, p] as const));
-  const refDay = range ? range.start : (today ?? systemToday) - 120;
+  // Every date written without a year is placed in this one window, so single dates, range ends and maybe
+  // windows all agree (see `resolveYear`).
+  const effectiveToday = opts.today ?? today ?? systemToday;
+  const win = yearWindow(range, effectiveToday);
 
   // Pass 2 — headings and items.
   const visions: Vision[] = [];
@@ -300,9 +367,9 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
         initiative = undefined;
       } else {
         const v = ensureVision(ln);
-        const flags = headingFlags(titleText);
+        const flags = headingFlags(titleText, phaseById);
         titleText = flags.base;
-        const { blocked, lanes: iniLanes } = flags;
+        const { blocked, lanes: iniLanes, skips } = flags;
         let maybe: MaybeWindow | undefined;
         const mm = /^(.*?)\s+maybe(?:\s+(.*))?$/.exec(titleText);
         if (mm) {
@@ -310,9 +377,12 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
           const winText = (mm[2] ?? '').trim();
           maybe = { text: winText };
           if (winText) {
-            const w = parseWhen(tokenize(winText), 0, refDay);
+            const w = parseWhen(tokenize(winText), 0, win);
             if (typeof w === 'string') diag(ln, `maybe: ${w}`, 'warning');
-            else { maybe.start = w.start; maybe.end = w.end; }
+            else {
+              if (w.warning) diag(ln, `maybe: ${w.warning}`, 'warning');
+              maybe.start = w.start; maybe.end = w.end;
+            }
           }
         }
         // A committed timeframe at the end of the heading: "## NZ launch  Jan .. Mar 2027" (a range, so a title
@@ -322,14 +392,15 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
           const toks = tokenize(titleText);
           const dots = toks.map((t) => t.text).lastIndexOf('..');
           for (let s = Math.max(1, dots - 3); dots > 0 && s < dots; s++) {
-            const w = parseWhen(toks, s, refDay);
+            const w = parseWhen(toks, s, win);
             if (typeof w === 'string' || w.next !== toks.length) continue;
-            window = { start: w.start, end: w.end, text: titleText.slice(toks[s]!.start).trim() };
+            if (w.warning) diag(ln, w.warning, 'warning');
+            window ={ start: w.start, end: w.end, text: titleText.slice(toks[s]!.start).trim() };
             titleText = titleText.slice(0, toks[s]!.start).trim();
             break;
           }
         }
-        initiative = { id: headingId(slugify(titleText)), title: titleText, line: ln, visionId: v.id, items: [], maybe, blocked, lanes: iniLanes, window };
+        initiative = { id: headingId(slugify(titleText)), title: titleText, line: ln, visionId: v.id, items: [], maybe, blocked, lanes: iniLanes, window, skips };
         v.initiatives.push(initiative);
         initiatives.push(initiative);
       }
@@ -348,8 +419,9 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
       diag(ln, `"${head.text}" is not a phase. Known phases: ${phases.map((p) => p.id).join(', ')}`);
       return;
     }
-    const w = parseWhen(toks, 1, refDay);
+    const w = parseWhen(toks, 1, win);
     if (typeof w === 'string') { diag(ln, w); return; }
+    if (w.warning) diag(ln, w.warning, 'warning');
     const ini = ensureInitiative(ln);
     let id: string | undefined;
     let label: string | undefined;
@@ -358,9 +430,15 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     const after: string[] = [];
     let done = false;
     let fixed = false;
+    let accepted: string | undefined;
     for (let k = w.next; k < toks.length; k++) {
       const t = toks[k]!;
-      if (t.quoted) {
+      if (t.text === 'accepted' && !t.quoted) {
+        // The reason is required: an accepted warning with no why is just a hidden one.
+        const why = toks[k + 1];
+        if (!why?.quoted || !why.text.trim()) diag(ln, 'accepted needs a reason in quotes, e.g. accepted "Legal agreed to one week of buffer"');
+        else { accepted = why.text.trim(); k++; }
+      } else if (t.quoted) {
         if (label === undefined) label = t.text;
         else diag(ln, 'Only one "label" per line');
       } else if (t.text === 'by') {
@@ -389,6 +467,10 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
         diag(ln, `Didn't understand "${t.text}"`);
       }
     }
+    // A milestone is one day. Keeping the start of a range without a word hides that the rest of it was dropped.
+    if (phase.style === 'milestone' && w.end !== w.start) {
+      diag(ln, `${phase.name} is a milestone, so it takes one date. Only ${formatShort(w.start)} is used; for a window, use a bar phase`, 'warning');
+    }
     let explicitId = true;
     if (id === undefined) {
       explicitId = false;
@@ -399,7 +481,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     } else usedIds.add(id);
     const item: Item = {
       id, explicitId, phase: phase.id, start: w.start, end: phase.style === 'milestone' ? w.start : w.end,
-      softEnd: w.softEnd, tentative: w.tentative, form: w.form, label, by, lane, after, done, fixed, line: ln,
+      softEnd: w.softEnd, tentative: w.tentative, form: w.form, label, by, lane, after, done, fixed, accepted, line: ln,
       whenSpan: w.span, initiativeId: ini.id, visionId: ini.visionId,
     };
     ini.items.push(item);
@@ -414,6 +496,9 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     }
   }
   rules.forEach((r) => { if (!phaseById.has(r.phase)) diag(r.line, `rule: unknown phase "${r.phase}"`, 'warning'); });
+  if (opts.dateWarnings !== false) {
+    for (const d of dateWarnings(items, initiatives, range, effectiveToday)) diag(d.line, d.message, 'warning');
+  }
 
   // Recorded date changes: `moved <id>  <dates>  to  <dates>  on <day>`.
   const dateChanges: DateChange[] = [];
@@ -422,41 +507,103 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     const bad = (why: string) => diag(ln, `moved: ${why}. Expected: moved <id>  Nov 30 2026 .. Dec 18 2026  to  Dec 7 2026 .. Jan 4 2027  on Nov 28 2026`, 'warning');
     const id = toks[1]?.text;
     if (!id) return bad('needs the id of the phase');
-    const a = parseWhen(toks, 2, refDay);
+    const a = parseWhen(toks, 2, win);
     if (typeof a === 'string') return bad(a);
     if (toks[a.next]?.text !== 'to') return bad('needs "to" between the old and new dates');
-    const b = parseWhen(toks, a.next + 1, refDay);
+    const b = parseWhen(toks, a.next + 1, win);
     if (typeof b === 'string') return bad(b);
     if (toks[b.next]?.text !== 'on') return bad('needs "on" and the day it was recorded');
-    const on = parseWhen(toks, b.next + 1, refDay);
+    const on = parseWhen(toks, b.next + 1, win);
     if (typeof on === 'string') return bad(on);
-    for (const t of toks.slice(on.next)) {
+    const c: DateChange = { id, from: loggedSpan(a), to: loggedSpan(b), on: on.start, line: ln };
+    for (let i = on.next; i < toks.length; i++) {
+      const t = toks[i]!;
+      const quoted = toks[i + 1]?.quoted ? toks[i + 1]!.text : undefined;
+      if (t.quoted) return bad(`didn't understand "${t.text}"`);
+      if (t.text === 'rescope') c.rescope = true;
+      else if ((t.text === 'because' || t.text === 'as') && quoted !== undefined) {
+        if (t.text === 'because') c.reason = quoted; else c.name = quoted;
+        i++;
       // `shared` is left over from an older version, which tracked what had been communicated: ignored.
-      if (t.text !== 'shared') return bad(`didn't understand "${t.text}"`);
+      } else if (t.text !== 'shared') return bad(`didn't understand "${t.text}"`);
     }
-    dateChanges.push({ id, from: { start: a.start, end: a.end }, to: { start: b.start, end: b.end }, on: on.start, line: ln });
+    // Teams wrote reasons as a comment at the end of the line before `because` existed: read those too.
+    const comment = lines[ln]!.slice(toks[toks.length - 1]!.end).trim();
+    if (!c.reason && comment.startsWith('//') && comment.slice(2).trim()) c.reason = comment.slice(2).trim();
+    dateChanges.push(c);
   });
 
   return {
     text, lines, title, range, today: opts.today ?? today, yearStart, lanes, brand, rules, processName, usesProcess,
-    phases, phaseById, visions, initiatives, items, itemById, dateChanges, sections, diagnostics, refDay,
+    phases, phaseById, visions, initiatives, items, itemById, dateChanges, sections, diagnostics,
+    refDay: win.start, yearWindow: win,
   };
+}
+
+/** "Nov 26 2027" or "Sep 1 2026 – Nov 30 2026": always with years, since these warnings are about the year. */
+function spanText(start: Day, end: Day): string {
+  return start === end ? formatLong(start) : `${formatLong(start)} – ${formatLong(end)}`;
+}
+
+/**
+ * Dates that are probably in the wrong year, which would otherwise go unnoticed: work outside the plan's
+ * range (cut off, or not drawn at all), and work marked done that hasn't started yet.
+ */
+function dateWarnings(items: Item[], initiatives: Initiative[], range: Doc['range'], today: Day): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  const warn = (line: number, message: string) => out.push({ line, severity: 'warning', message });
+  const shown = range && `${formatMonthYear(range.start)} – ${formatMonthYear(range.end)}`;
+  for (const it of items) {
+    if (it.done && it.start > today) {
+      warn(it.line, `Marked done, but it starts ${formatDay(it.start, today)}, after today (${formatDay(today, today)}). Is the year right?`);
+    }
+    if (!range || (it.start >= range.start && it.end <= range.end)) continue;
+    const when = spanText(it.start, it.end);
+    if (it.end < range.start || it.start > range.end) {
+      warn(it.line, `${when} is outside the plan's dates (${shown}), so it doesn't show on the chart. Is the year right? Write it, e.g. "Nov 26 2027", or change the dates in Customise › Timeline.`);
+    } else {
+      warn(it.line, `${when} runs past the plan's dates (${shown}), so part of it is cut off.`);
+    }
+  }
+  // A heading's timeframe or maybe window is a rough plan, so only one that can't show at all is worth a warning.
+  for (const ini of initiatives) {
+    const w = ini.window ?? (ini.maybe?.start !== undefined ? { start: ini.maybe.start, end: ini.maybe.end! } : undefined);
+    if (!range || !w || (w.end >= range.start && w.start <= range.end)) continue;
+    warn(ini.line, `${spanText(w.start, w.end)} is outside the plan's dates (${shown}), so it doesn't show on the chart. Is the year right?`);
+  }
+  return out;
+}
+
+export interface HeadingFlags {
+  base: string;
+  blocked?: { reason: string };
+  lanes?: LaneMode;
+  /** Required phases the initiative doesn't need: `no ga`. */
+  skips?: string[];
 }
 
 /**
  * Splits the flags off the end of an initiative heading's text, in any order:
- * `Title  maybe Jan .. Mar  lanes one  blocked "why"` → base "Title  maybe Jan .. Mar".
+ * `Title  maybe Jan .. Mar  lanes one  no ga  blocked "why"` → base "Title  maybe Jan .. Mar".
+ *
+ * `blocked` needs its quoted reason (`blocked ""` for none), so a title that merely ends in the word, such as
+ * "Payments blocked", stays a title. `no <phase>` is only read when every word after `no` is one of the plan's
+ * phases (pass them as `phases`), so "Say no more" stays a title too.
  */
-export function headingFlags(text: string): { base: string; blocked?: { reason: string }; lanes?: LaneMode } {
+export function headingFlags(text: string, phases?: { has(id: string): boolean }): HeadingFlags {
   let base = text.trim();
   let blocked: { reason: string } | undefined;
   let lanes: LaneMode | undefined;
+  let skips: string[] | undefined;
   for (;;) {
-    const b = /^(.*?)\s+blocked(?:\s+"([^"]*)")?$/.exec(base);
-    if (b && !blocked) { base = b[1]!.trim(); blocked = { reason: (b[2] ?? '').trim() }; continue; }
+    const b = /^(.*?)\s+blocked\s+"([^"]*)"$/.exec(base);
+    if (b && !blocked) { base = b[1]!.trim(); blocked = { reason: b[2]!.trim() }; continue; }
     const l = /^(.*?)\s+lanes\s+(auto|one|split)$/.exec(base);
     if (l && !lanes) { base = l[1]!.trim(); lanes = l[2] as LaneMode; continue; }
-    return { base, blocked, lanes };
+    const n = /^(.*\S)\s+no((?:\s+[a-z0-9][a-z0-9-]*)+)$/i.exec(base);
+    const ids = n ? n[2]!.trim().split(/\s+/) : [];
+    if (n && !skips && phases && ids.every((id) => phases.has(id))) { base = n[1]!.trim(); skips = ids; continue; }
+    return { base, blocked, lanes, skips };
   }
 }
 

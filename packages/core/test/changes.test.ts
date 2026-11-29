@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  dateChangeText, dateChangesText, describeDateChange, findDateMoves, logDateChanges, mergeDateMoves, parse, removeDateChange, setItemDates,
+  dateChangeText, dateChangesText, describeDateChange, findDateMoves, findNewItems, logDateChanges, mergeDateMoves, parse, removeDateChange, setItemDates,
 } from '../src';
 
 const PLAN = 'plan "Cards"\nrange Nov 2026 .. Mar 2027\ntoday Nov 28 2026\n\n# Cards\n## Push provisioning\nbuild Nov 30 .. Dec 18  push-build\nwait Dec 21 .. Jan 8  apple  "Apple Pay approval"  after push-build\nga Jan 15  launch  after apple\n';
@@ -75,5 +75,99 @@ describe('logging date changes', () => {
     expect(parse(t).dateChanges).toHaveLength(2);
     t = removeDateChange(parse(t), parse(t).dateChanges[0]!.line);
     expect(parse(t).dateChanges.map((c) => c.id)).toEqual(['launch']);
+  });
+
+  it('logs a reason and reads one from a trailing comment', () => {
+    const t = logDateChanges(PLAN, findDateMoves(PLAN, setItemDates(parse(PLAN), 'launch', day('Jan 29 2027'), day('Jan 29 2027'))), day('Nov 28 2026'), { reason: 'Apple asked for "more" screenshots' });
+    expect(t).toContain(`moved launch  Jan 15 2027  to  Jan 29 2027  on Nov 28 2026  as "Push provisioning GA"  because "Apple asked for 'more' screenshots"`);
+    const d = parse(t);
+    expect(d.diagnostics).toEqual([]);
+    const v = describeDateChange(d, d.dateChanges[0]!);
+    expect(v.reason).toBe(`Apple asked for 'more' screenshots`);
+    expect(dateChangeText(v)).toBe(`Push provisioning GA: Jan 15 → Jan 29 (2 weeks later) — Apple asked for 'more' screenshots`);
+    // How teams wrote reasons before: a comment at the end of the line.
+    const c = parse(`${PLAN}\nmoved launch  Jan 15 2027  to  Jan 29 2027  on Nov 28 2026  // BaFin wants a second review\n`);
+    expect(c.diagnostics).toEqual([]);
+    expect(c.dateChanges[0]!.reason).toBe('BaFin wants a second review');
+    expect(dateChangesText(c, c.dateChanges)).toContain('(2 weeks later) — BaFin wants a second review');
+    // A because wins over a comment; an empty comment isn't a reason.
+    expect(parse(`${PLAN}\nmoved launch  Jan 15 2027  to  Jan 29 2027  on Nov 28 2026  because "Vendor"  // note\n`).dateChanges[0]!.reason).toBe('Vendor');
+    expect(parse(`${PLAN}\nmoved launch  Jan 15 2027  to  Jan 29 2027  on Nov 28 2026  //\n`).dateChanges[0]!.reason).toBeUndefined();
+  });
+
+  it('describes a change by its start and its end', () => {
+    const d = parse(PLAN);
+    const view = (start: string, end: string, rescope = false) => describeDateChange(d, {
+      id: 'push-build', from: { start: day('Nov 30 2026'), end: day('Dec 18 2026') }, to: { start: day(start), end: day(end) }, on: day('Nov 28 2026'), line: 0, rescope,
+    });
+    expect(view('Dec 7 2026', 'Dec 25 2026')).toMatchObject({ shift: '1 week later', tone: 'later' });
+    expect(view('Nov 23 2026', 'Dec 11 2026')).toMatchObject({ shift: '1 week earlier', tone: 'earlier' });
+    // Shorter isn't good news.
+    expect(view('Nov 30 2026', 'Dec 11 2026')).toMatchObject({ shift: 'Same start, ends 1 week earlier', tone: 'same' });
+    expect(view('Dec 7 2026', 'Dec 18 2026')).toMatchObject({ shift: 'Same end, starts 1 week later', tone: 'same' });
+    expect(view('Dec 7 2026', 'Dec 21 2026')).toMatchObject({ shift: 'Starts 1 week later, ends 3 days later', tone: 'later' });
+    expect(view('Dec 3 2026', 'Dec 11 2026')).toMatchObject({ shift: 'Starts 3 days later, ends 1 week earlier', tone: 'same' });
+    // A re-scope is never shown as progress.
+    expect(view('Nov 23 2026', 'Dec 11 2026', true)).toMatchObject({ shift: 'Re-scoped, 1 week earlier', tone: 'same', rescope: true });
+  });
+
+  it('writes and reads the re-scope tag', () => {
+    const t = logDateChanges(PLAN, findDateMoves(PLAN, setItemDates(parse(PLAN), 'push-build', day('Nov 30 2026'), day('Dec 11 2026'))), day('Nov 28 2026'), { rescope: true, reason: 'Dropped Wear OS' });
+    expect(t).toContain('on Nov 28 2026  rescope  as "Push provisioning Build"  because "Dropped Wear OS"');
+    const d = parse(t);
+    expect(d.diagnostics).toEqual([]);
+    expect(describeDateChange(d, d.dateChanges[0]!)).toMatchObject({ rescope: true, tone: 'same', shift: 'Re-scoped, same start, ends 1 week earlier' });
+  });
+
+  it('nets same-day moves of one phase into one entry', () => {
+    const d0 = parse(PLAN);
+    let t = trackDateChanges(PLAN, setItemDates(d0, 'launch', day('Jan 22 2027'), day('Jan 22 2027')), day('Nov 28 2026'));
+    t = trackDateChanges(t, setItemDates(parse(t), 'launch', day('Feb 5 2027'), day('Feb 5 2027')), day('Nov 28 2026'));
+    let d = parse(t);
+    expect(d.dateChanges).toHaveLength(1);
+    expect(d.dateChanges[0]).toMatchObject({ from: { start: day('Jan 15 2027') }, to: { start: day('Feb 5 2027') } });
+    // Moved back the same day: nothing left to log.
+    t = trackDateChanges(t, setItemDates(d, 'launch', day('Jan 15 2027'), day('Jan 15 2027')), day('Nov 28 2026'));
+    expect(parse(t).dateChanges).toEqual([]);
+    // Even when a move in between wasn't logged, the entry starts where the phase was when first logged that day.
+    t = trackDateChanges(PLAN, setItemDates(d0, 'launch', day('Jan 22 2027'), day('Jan 22 2027')), day('Nov 28 2026'));
+    const unlogged = setItemDates(parse(t), 'launch', day('Mar 1 2027'), day('Mar 1 2027'));
+    t = trackDateChanges(unlogged, setItemDates(parse(unlogged), 'launch', day('Feb 1 2027'), day('Feb 1 2027')), day('Nov 28 2026'));
+    d = parse(t);
+    expect(d.dateChanges.map((c) => [c.from.start, c.to.start])).toEqual([[day('Jan 15 2027'), day('Feb 1 2027')]]);
+    // A different day is a new entry.
+    t = trackDateChanges(t, setItemDates(d, 'launch', day('Feb 8 2027'), day('Feb 8 2027')), day('Nov 30 2026'));
+    expect(parse(t).dateChanges).toHaveLength(2);
+  });
+
+  it('keeps soft ends and tentative dates in the log', () => {
+    const plan = PLAN.replace('build Nov 30 .. Dec 18  push-build', 'build Nov 30 .. ~Dec 18?  push-build');
+    const t = trackDateChanges(plan, setItemDates(parse(plan), 'push-build', day('Dec 7 2026'), day('Dec 25 2026')), day('Nov 28 2026'));
+    expect(t).toContain('moved push-build  Nov 30 2026 .. ~Dec 18 2026?  to  Dec 7 2026 .. ~Dec 25 2026?  on Nov 28 2026');
+    const d = parse(t);
+    expect(d.dateChanges[0]!.from).toMatchObject({ softEnd: true, tentative: true });
+    expect(dateChangesText(d, d.dateChanges)).toContain('Nov 30 – ~Dec 18? → Dec 7 – ~Dec 25?');
+  });
+
+  it('keeps the name a phase had when it was logged', () => {
+    let t = trackDateChanges(PLAN, setItemDates(parse(PLAN), 'apple', day('Dec 28 2026'), day('Jan 15 2027')), day('Nov 28 2026'));
+    t = t.replace('"Apple Pay approval"  after', '"Wallet approval"  after');
+    const d = parse(t);
+    expect(describeDateChange(d, d.dateChanges[0]!).title).toBe('Apple Pay approval (now Wallet approval)');
+    // Lines written by hand, with no name, use the current one.
+    const h = parse(`${PLAN}\nmoved apple  Dec 21 2026 .. Jan 8 2027  to  Dec 28 2026 .. Jan 15 2027  on Nov 28 2026\n`);
+    expect(describeDateChange(h, h.dateChanges[0]!).title).toBe('Apple Pay approval');
+  });
+
+  it('tells new phases apart from moved ones', () => {
+    const added = PLAN + 'beta Jan 4 .. Jan 14  beta\n';
+    expect(findNewItems(PLAN, added)).toEqual(['beta']);
+    expect(findNewItems(added, setItemDates(parse(added), 'beta', day('Jan 5 2027'), day('Jan 20 2027')))).toEqual([]);
+  });
+
+  it('flags a moved line it does not understand', () => {
+    const d = parse(`${PLAN}\nmoved launch  Jan 15 2027  to  Jan 29 2027  on Nov 28 2026  because\n`);
+    expect(d.dateChanges).toEqual([]);
+    expect(d.diagnostics[0]!.message).toContain('didn\'t understand "because"');
   });
 });

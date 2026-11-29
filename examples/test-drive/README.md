@@ -12,7 +12,7 @@ Every plan pins `today 2026-11-27` so the warnings stay the same while you test.
 | Apple Pay and Google Pay | A late external wait (+14d), an agreed launch (solid diamond), and too little buffer before it. |
 | Virtual cards | A planned timeframe (grey track), a duration (`+3w`), a soft end (`~`), and a tentative launch (`?`) outside the timeframe. |
 | Card controls | A lane per phase, ISO dates, work in parallel, and an agreed date at risk. |
-| Rewards → Cashback offers | A blocked initiative; everything waiting on it turns red. |
+| Rewards → Cashback offers | A blocked initiative, filled red; everything waiting on it gets a red dashed outline. |
 | Savings pots | Everything on one line, a phase still open past its end, a beta that starts too early, and no GA. |
 | Shared accounts | A timeframe with no phases yet. Double-click in its row to add one. |
 | Instant payouts | Waits on Platform (on time) and Risk (late). The late one only shows in the company view. |

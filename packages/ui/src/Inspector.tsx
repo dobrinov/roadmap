@@ -3,11 +3,12 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   type Day, type Doc, type Initiative, type Issue, type Item, type LaneMode,
   addDependency, addInitiative, blockedItems, deleteInitiative, deleteItem, deleteVision, movableVisions, moveVisionBy, moveInitiativeBy, setItemLane, dependentsOf, docRange, docToday,
-  formatShort, insertItem, isEvent, itemTitle, moveInitiative, openBefore, parse, parseWhen, removeDependency,
+  formatShort, insertItem, isEvent, itemTitle, moveInitiative, openBefore, parse, readDate, removeDependency,
   renameInitiative, renameVision, setBlocked, setDone, setDoneWithBefore, setFixed, setInitiativeWindow, setItemBy, setItemDates,
-  setItemLabel, setLanes, shiftItem, tokenize, ymd,
+  setItemLabel, setLanes, shiftItem, ymd, linkClash, waitsOn, whatWaitsOn,
 } from '@gantt/core';
 import { Icon } from './icons';
+import { deleteNote } from './PhaseActions';
 
 export interface InspectorActions {
   /** Saves a change. `select` picks what to select once the new text is parsed. */
@@ -21,9 +22,16 @@ export interface InspectorActions {
 const fmt = (d: Day, ref: Day) => `${formatShort(d)}${ymd(d).year !== ymd(ref).year ? ` ${ymd(d).year}` : ''}`;
 const weeks = (s: Day, e: Day) => { const n = e - s + 1; return n % 7 === 0 ? `${n / 7} week${n === 7 ? '' : 's'}` : `${n} day${n === 1 ? '' : 's'}`; };
 
-/** A date typed the way it's written in the file: "Dec 11", "Dec 11 2027" or "2027-12-11". */
-function DateField({ doc, value, label, placeholder, onCommit }: { doc: Doc; value: Day | null; label: string; placeholder?: string; onCommit: (d: Day | null) => void }) {
-  const show = value === null ? '' : fmt(value, docToday(doc));
+/** A date with its year when that isn't this year's ("Mar 1", "Jan 18 2028"), so a field never hides a jump. */
+const fmtDay = (doc: Doc, d: Day) => fmt(d, docToday(doc));
+
+/**
+ * A date typed the way it's written in the file: "Dec 11", "Dec 11 2027" or "2027-12-11". Without a year it lands
+ * where the file would put it (inside the plan's range); an end field passes its start as `from`, so its date
+ * lands on or after the start.
+ */
+function DateField({ doc, value, label, placeholder, from, onCommit }: { doc: Doc; value: Day | null; label: string; placeholder?: string; from?: Day; onCommit: (d: Day | null) => void }) {
+  const show = value === null ? '' : fmtDay(doc, value);
   const [draft, setDraft] = useState(show);
   const [bad, setBad] = useState(false);
   useEffect(() => { setDraft(show); setBad(false); }, [show]);
@@ -31,10 +39,10 @@ function DateField({ doc, value, label, placeholder, onCommit }: { doc: Doc; val
     const v = draft.trim();
     if (v === show) return;
     if (!v) { onCommit(null); return; }
-    const w = parseWhen(tokenize(v), 0, value ?? docToday(doc) - 120);
-    if (typeof w === 'string') { setBad(true); return; }
+    const d = readDate(doc.yearWindow, v, from);
+    if (d === null) { setBad(true); return; }
     setBad(false);
-    onCommit(w.start);
+    onCommit(d);
   };
   return (
     <input className={`tnum${bad ? ' invalid' : ''}`} value={draft} aria-label={label} placeholder={placeholder} title={bad ? 'Try a date like “Dec 11”' : undefined}
@@ -123,6 +131,22 @@ export function Inspector({ doc, issues, selected, ...a }: { doc: Doc; issues: I
   return it ? <ItemPanel key={it.id} doc={doc} it={it} issues={issues} {...a} /> : null;
 }
 
+/** What `it` could wait on: anything it doesn't wait on yet, except what (directly or through others) waits on it. */
+function linkable(doc: Doc, it: Item, holds: Item[]): Item[] {
+  return doc.items.filter((x) => x.id !== it.id && !it.after.includes(x.id) && !holds.some((h) => h.id === x.id) && !waitsOn(doc, x.id, it.id));
+}
+
+/**
+ * Makes `it` wait on `on`, the way linking on the chart does: nothing moves. If it now starts too early, the
+ * message says so, and plan health shows the clash with ways to fix it.
+ */
+function dependOn(doc: Doc, it: Item, on: Item): [string, string] {
+  const name = itemTitle(doc, it);
+  const days = linkClash(doc, it.id, on.id);
+  const clash = days ? `. It starts ${days} day${days === 1 ? '' : 's'} before ${itemTitle(doc, on)} ends: see Plan health` : '';
+  return [addDependency(doc, it.id, on.id, { push: false }), `${name} now waits on ${itemTitle(doc, on)}${clash}`];
+}
+
 function ItemPanel({ doc, it, issues, commit, select, onOptions, onClose }: { doc: Doc; it: Item; issues: Issue[] } & InspectorActions) {
   const [blocking, setBlocking] = useState(false);
   const [confirmDone, setConfirmDone] = useState(false);
@@ -137,17 +161,17 @@ function ItemPanel({ doc, it, issues, commit, select, onOptions, onClose }: { do
   const before = openBefore(doc, it.id);
   const waits = it.after.map((a) => ({ ref: a, it: doc.itemById.get(a) }));
   const holds = dependentsOf(doc, it.id);
-  const candidates = doc.items.filter((x) => x.id !== it.id && !it.after.includes(x.id) && !holds.some((h) => h.id === x.id));
+  const candidates = linkable(doc, it, holds);
 
   // Only this phase moves; anything that now clashes is flagged in plan health.
   const move = (ds: number, de: number, what: string) => commit(setItemDates(doc, it.id, it.start + ds, it.end + de), `${name} ${what}`);
   const setStart = (d: Day | null) => {
     if (d === null || d === it.start) return;
-    if (ms) move(d - it.start, d - it.start, `moved to ${formatShort(d)}`);
-    else if (d <= it.end) commit(setItemDates(doc, it.id, d, it.end), `${name} now starts ${formatShort(d)}`);
-    else move(d - it.start, d - it.start, `now starts ${formatShort(d)}`);
+    if (ms) move(d - it.start, d - it.start, `moved to ${fmtDay(doc, d)}`);
+    else if (d <= it.end) commit(setItemDates(doc, it.id, d, it.end), `${name} now starts ${fmtDay(doc, d)}`);
+    else move(d - it.start, d - it.start, `now starts ${fmtDay(doc, d)}`);
   };
-  const setEnd = (d: Day | null) => { if (d !== null && d !== it.end) move(0, Math.max(it.start, d) - it.end, `now ends ${formatShort(Math.max(it.start, d))}`); };
+  const setEnd = (d: Day | null) => { if (d !== null && d !== it.end) move(0, Math.max(it.start, d) - it.end, `now ends ${fmtDay(doc, Math.max(it.start, d))}`); };
 
   return (
     <Panel label="Phase details" onClose={onClose} title={<span className="row gap"><Swatch doc={doc} it={it} />{ph.name}</span>}>
@@ -167,7 +191,7 @@ function ItemPanel({ doc, it, issues, commit, select, onOptions, onClose }: { do
         <span className="lab">{ms ? 'Date' : 'Dates'}</span>
         {ms
           ? <DateField doc={doc} value={it.start} label="Date" onCommit={setStart} />
-          : <div className="two"><DateField doc={doc} value={it.start} label="Start" onCommit={setStart} /><DateField doc={doc} value={it.end} label="End" onCommit={setEnd} /></div>}
+          : <div className="two"><DateField doc={doc} value={it.start} label="Start" onCommit={setStart} /><DateField doc={doc} value={it.end} label="End" from={it.start} onCommit={setEnd} /></div>}
         {!ms && <span className="faint small">{weeks(it.start, it.end)}{it.softEnd ? ' · soft end' : ''}{it.tentative ? ' · tentative' : ''}</span>}
         <div className="row gap">
           <button className="small" onClick={() => move(-7, -7, 'moved a week earlier')}>− 1 week</button>
@@ -213,7 +237,7 @@ function ItemPanel({ doc, it, issues, commit, select, onOptions, onClose }: { do
             ? <Link key={w.ref} doc={doc} it={w.it} when={formatShort(w.it.end)} onClick={() => select(w.it!.id)}
                 extra={<button className="icon-btn small" aria-label={`Stop waiting on ${itemTitle(doc, w.it)}`} data-tip="Remove" onClick={() => commit(removeDependency(doc, it.id, w.ref), `${name} no longer waits on ${itemTitle(doc, w.it!)}`)}><Icon name="close" size={12} /></button>} />
             : <div key={w.ref} className="dlink static"><span className="grow ellipsis">{w.ref.includes(':') ? `${w.ref.split(':')[1]} · ${w.ref.split(':')[0]} team` : w.ref}</span></div>))}
-          <select value="" aria-label="Add something it waits on" onChange={(e) => { const on = doc.itemById.get(e.target.value); if (on) commit(addDependency(doc, it.id, on.id), `${name} now waits on ${itemTitle(doc, on)}`); }}>
+          <select value="" aria-label="Add something it waits on" onChange={(e) => { const on = doc.itemById.get(e.target.value); if (on) commit(...dependOn(doc, it, on)); }}>
             <option value="">+ Waits on…</option>
             {doc.initiatives.filter((i) => i.items.some((x) => candidates.includes(x))).map((i) => (
               <optgroup key={i.id} label={i.title}>{i.items.filter((x) => candidates.includes(x)).map((x) => <option key={x.id} value={x.id}>{x.label ?? doc.phaseById.get(x.phase)?.name} · {formatShort(x.end)}</option>)}</optgroup>
@@ -228,7 +252,7 @@ function ItemPanel({ doc, it, issues, commit, select, onOptions, onClose }: { do
       )}
       <div className="row gap side-foot">
         {confirmDelete
-          ? <><span className="small">Delete {name}?</span><button className="small danger" onClick={() => commit(deleteItem(doc, it.id), `Deleted ${name}`, () => `#${ini.id}`)}>Delete</button><button className="small" onClick={() => setConfirmDelete(false)}>Cancel</button></>
+          ? <><span className="small">Delete {name}?{deleteNote(whatWaitsOn(doc, it.id))}</span><button className="small danger" onClick={() => commit(deleteItem(doc, it.id), `Deleted ${name}`, () => `#${ini.id}`)}>Delete</button><button className="small" onClick={() => setConfirmDelete(false)}>Cancel</button></>
           : <><button className="link small danger-link" onClick={() => setConfirmDelete(true)}><Icon name="trash" size={13} /> Delete</button><span className="grow" /><span className="faint small">Drag the bar to move it</span></>}
       </div>
     </Panel>
@@ -245,15 +269,15 @@ export function PhaseEdit({ doc, it, commit, select }: { doc: Doc; it: Item; com
   const ms = isEvent(doc, it);
   const name = itemTitle(doc, it);
   const holds = dependentsOf(doc, it.id);
-  const candidates = doc.items.filter((x) => x.id !== it.id && !it.after.includes(x.id) && !holds.some((h) => h.id === x.id));
+  const candidates = linkable(doc, it, holds);
   const move = (ds: number, de: number, what: string) => commit(setItemDates(doc, it.id, it.start + ds, it.end + de), `${name} ${what}`);
   const setStart = (d: Day | null) => {
     if (d === null || d === it.start) return;
-    if (ms) move(d - it.start, d - it.start, `moved to ${formatShort(d)}`);
-    else if (d <= it.end) commit(setItemDates(doc, it.id, d, it.end), `${name} now starts ${formatShort(d)}`);
-    else move(d - it.start, d - it.start, `now starts ${formatShort(d)}`);
+    if (ms) move(d - it.start, d - it.start, `moved to ${fmtDay(doc, d)}`);
+    else if (d <= it.end) commit(setItemDates(doc, it.id, d, it.end), `${name} now starts ${fmtDay(doc, d)}`);
+    else move(d - it.start, d - it.start, `now starts ${fmtDay(doc, d)}`);
   };
-  const setEnd = (d: Day | null) => { if (d !== null && d !== it.end) move(0, Math.max(it.start, d) - it.end, `now ends ${formatShort(Math.max(it.start, d))}`); };
+  const setEnd = (d: Day | null) => { if (d !== null && d !== it.end) move(0, Math.max(it.start, d) - it.end, `now ends ${fmtDay(doc, Math.max(it.start, d))}`); };
   return (
     <>
       <div className="field">
@@ -265,7 +289,7 @@ export function PhaseEdit({ doc, it, commit, select }: { doc: Doc; it: Item; com
         <span className="lab">{ms ? 'Date' : 'Dates'}{!ms && <span className="faint"> · {weeks(it.start, it.end)}{it.softEnd ? ', soft end' : ''}{it.tentative ? ', tentative' : ''}</span>}</span>
         {ms
           ? <DateField doc={doc} value={it.start} label="Date" onCommit={setStart} />
-          : <div className="two"><DateField doc={doc} value={it.start} label="Start" onCommit={setStart} /><DateField doc={doc} value={it.end} label="End" onCommit={setEnd} /></div>}
+          : <div className="two"><DateField doc={doc} value={it.start} label="Start" onCommit={setStart} /><DateField doc={doc} value={it.end} label="End" from={it.start} onCommit={setEnd} /></div>}
         {!ms && <div className="row gap"><button className="small" onClick={() => move(0, -7, 'is a week shorter')} disabled={it.end - 7 < it.start}>A week shorter</button><button className="small" onClick={() => move(0, 7, 'is a week longer')}>A week longer</button></div>}
       </div>
       <div className="field">
@@ -275,7 +299,7 @@ export function PhaseEdit({ doc, it, commit, select }: { doc: Doc; it: Item; com
       </div>
       <div className="field">
         <label htmlFor="pc-after">Depends on</label>
-        <select id="pc-after" value="" onChange={(e) => { const on = doc.itemById.get(e.target.value); if (on) commit(addDependency(doc, it.id, on.id), `${name} now waits on ${itemTitle(doc, on)}`); }}>
+        <select id="pc-after" value="" onChange={(e) => { const on = doc.itemById.get(e.target.value); if (on) commit(...dependOn(doc, it, on)); }}>
           <option value="">+ Add something it waits on…</option>
           {doc.initiatives.filter((i) => i.items.some((x) => candidates.includes(x))).map((i) => (
             <optgroup key={i.id} label={i.title}>{i.items.filter((x) => candidates.includes(x)).map((x) => <option key={x.id} value={x.id}>{x.label ?? doc.phaseById.get(x.phase)?.name} · {formatShort(x.end)}</option>)}</optgroup>
@@ -321,7 +345,7 @@ function InitiativePanel({ doc, ini, issues, commit, select, onOptions, onClose 
     const next = cur ? [...cur] : [d, d + 90];
     next[k] = d;
     if (next[1]! < next[0]!) next[1] = next[0]! + 30;
-    commit(setInitiativeWindow(doc, ini.id, { start: next[0]!, end: next[1]! }), `${ini.title}: planned for ${formatShort(next[0]!)} – ${formatShort(next[1]!)}`);
+    commit(setInitiativeWindow(doc, ini.id, { start: next[0]!, end: next[1]! }), `${ini.title}: planned for ${fmtDay(doc, next[0]!)} – ${fmtDay(doc, next[1]!)}`);
   };
   const lanes = ini.lanes ?? '';
   const sibs = doc.visions.find((v) => v.id === ini.visionId)?.initiatives ?? [];
@@ -361,7 +385,7 @@ function InitiativePanel({ doc, ini, issues, commit, select, onOptions, onClose 
           <div className="field"><span className="lab">Timeframe <span className="faint">· optional; shown as a track behind the phases</span></span>
             <div className="two">
               <DateField doc={doc} value={ini.window?.start ?? null} label="Timeframe start" placeholder="Start" onCommit={(d) => setWindow(0, d)} />
-              <DateField doc={doc} value={ini.window?.end ?? null} label="Timeframe end" placeholder="End" onCommit={(d) => setWindow(1, d)} />
+              <DateField doc={doc} value={ini.window?.end ?? null} label="Timeframe end" placeholder="End" from={ini.window?.start} onCommit={(d) => setWindow(1, d)} />
             </div>
           </div>
           <div className="field"><span className="lab">Lanes</span>

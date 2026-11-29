@@ -1,13 +1,69 @@
-import { type Day, MONTHS, inferYear, ymd } from './dates';
-import { headingFlags, parse as parseDoc, tokenize } from './parse';
+import { type Day, MONTHS, resolveYear, ymd } from './dates';
+import { headingFlags, parse as parseDoc, rangeYears, tokenize } from './parse';
 import { dependentsOf, isEvent } from './checks';
 import type { Doc, Item, LaneMode } from './types';
+import { alignItemLine } from './align';
 
-/** Formats a day the way a person would write it in this file ("Nov 18", or "Nov 18 2027" when ambiguous). */
+const short = (day: Day) => { const { month0, date } = ymd(day); return `${MONTHS[month0]} ${date}`; };
+
+/**
+ * Formats a day the way a person would write it in this file: "Nov 18", or "Nov 18 2027" when the file would
+ * otherwise read it as another year. Uses the parser's own rule, so the date always reads back the same.
+ */
 export function formatDateFor(doc: Doc, day: Day): string {
   const { year, month0, date } = ymd(day);
-  const short = `${MONTHS[month0]} ${date}`;
-  return inferYear(month0, doc.refDay) === year ? short : `${short} ${year}`;
+  return resolveYear(month0, date, doc.yearWindow) === year ? short(day) : `${short(day)} ${year}`;
+}
+
+/**
+ * "Nov 18 .. Feb 2" for a from–to pair, with the fewest years that make it read back as these days:
+ * none, then the end's ("Nov 18 .. Feb 2 2028"), then the start's, then both. `mark` goes before the end (`~`).
+ */
+export function formatRangeFor(doc: Doc, start: Day, end: Day, mark = '', months = false): string {
+  const s = ymd(start), e = ymd(end);
+  const reads = (sy?: number, ey?: number) => {
+    const a = { month0: s.month0, date: months ? undefined : s.date, year: sy };
+    const [ya, yb] = rangeYears(a, { month0: e.month0, year: ey }, doc.yearWindow);
+    return ya === s.year && yb === e.year;
+  };
+  const [sy, ey] = ([[undefined, undefined], [undefined, e.year], [s.year, undefined]] as const)
+    .find(([a, b]) => reads(a, b)) ?? [s.year, e.year];
+  const text = (d: Day) => (months ? MONTHS[ymd(d).month0]! : short(d));
+  return `${text(start)}${sy ? ` ${sy}` : ''} .. ${mark}${text(end)}${ey ? ` ${ey}` : ''}`;
+}
+
+/** A heading's timeframe or maybe window: whole months as "Nov .. Jan" (or "Nov"), other spans as days. */
+function formatSpanFor(doc: Doc, start: Day, end: Day): string {
+  const s = ymd(start), e = ymd(end + 1);
+  if (s.date !== 1 || e.date !== 1) return formatRangeFor(doc, start, end);
+  if (s.month0 === ymd(end).month0 && s.year === ymd(end).year) {
+    return resolveYear(s.month0, undefined, doc.yearWindow) === s.year ? MONTHS[s.month0]! : `${MONTHS[s.month0]} ${s.year}`;
+  }
+  return formatRangeFor(doc, start, end, '', true);
+}
+
+/**
+ * Rewrites the lines of `text` whose dates would read differently than they did in `before` (after a change to
+ * the `range`, which decides where yearless dates land), writing the years they now need. So changing the range
+ * never moves work. Recorded `moved` lines are left alone: the app writes them with full years.
+ */
+export function keepDates(before: Doc, text: string): string {
+  const after = parseDoc(text, { today: before.today });
+  const repl = new Map<number, string>();
+  for (const it of before.items) {
+    const now = after.itemById.get(it.id);
+    if (now && (now.start !== it.start || now.end !== it.end)) repl.set(now.line, rewriteWhen(after, now, it.start, it.end));
+  }
+  before.initiatives.forEach((ini, i) => {
+    const now = after.initiatives[i];
+    if (!now || now.line < 0 || repl.has(now.line)) return;
+    const was = ini.window ?? (ini.maybe?.start !== undefined ? { start: ini.maybe.start, end: ini.maybe.end! } : undefined);
+    const is = now.window ?? (now.maybe?.start !== undefined ? { start: now.maybe.start, end: now.maybe.end! } : undefined);
+    if (!was || !is || (was.start === is.start && was.end === is.end)) return;
+    const base = `${now.title}  ${now.maybe ? 'maybe ' : ''}${formatSpanFor(after, was.start, was.end)}`;
+    repl.set(now.line, rewriteHeading(after, now.line, { base }).split(/\r?\n/)[now.line]!);
+  });
+  return repl.size ? replaceLines(text, repl) : text;
 }
 
 export function formatWhen(doc: Doc, it: Pick<Item, 'phase' | 'form' | 'softEnd' | 'tentative'>, start: Day, end: Day): string {
@@ -18,7 +74,7 @@ export function formatWhen(doc: Doc, it: Pick<Item, 'phase' | 'form' | 'softEnd'
   if (it.form === 'duration') {
     return len % 7 === 0 ? `${formatDateFor(doc, start)}${q} +${len / 7}w` : `${formatDateFor(doc, start)}${q} +${len}d`;
   }
-  return `${formatDateFor(doc, start)} .. ${it.softEnd ? '~' : ''}${formatDateFor(doc, end)}${q}`;
+  return `${formatRangeFor(doc, start, end, it.softEnd ? '~' : '')}${q}`;
 }
 
 /** Applies replacements keyed by 0-based line index. `null` deletes the line. */
@@ -47,7 +103,8 @@ function rewriteWhen(doc: Doc, it: Item, start: Day, end: Day): string {
     const keep = Math.max(1, lead - diff);
     rest = ' '.repeat(keep) + rest.slice(lead);
   }
-  return line.slice(0, a) + next + rest;
+  // Then line up with the rest of the initiative, where it keeps columns (a longer date can push them along).
+  return alignItemLine(doc, it.line, line.slice(0, a) + next + rest, [a, a + next.length], it.initiativeId);
 }
 
 export function setItemDates(doc: Doc, id: string, start: Day, end: Day): string {
@@ -150,15 +207,15 @@ export function setLanes(doc: Doc, initiativeId: string, lanes: LaneMode | null)
 }
 
 /**
- * Rewrites an initiative heading with its flags in one order: title, maybe or timeframe, lanes, blocked.
+ * Rewrites an initiative heading with its flags in one order: title, maybe or timeframe, skipped phases, lanes, blocked.
  * `base` replaces the title part (title plus its maybe window or timeframe).
  */
 export function rewriteHeading(doc: Doc, ln: number, patch: { blocked?: { reason: string }; lanes?: LaneMode; base?: string }): string {
   const line = doc.lines[ln]!;
   const m = /^(\s*##\s+)(.*?)(\s*\/\/.*)?$/.exec(line)!;
-  const cur = headingFlags(m[2]!);
+  const cur = headingFlags(m[2]!, doc.phaseById);
   const next = { ...cur, ...patch };
-  const out = `${m[1]}${next.base}${next.lanes ? `  lanes ${next.lanes}` : ''}${next.blocked ? `  blocked "${next.blocked.reason}"` : ''}${m[3] ?? ''}`;
+  const out = `${m[1]}${next.base}${next.skips?.length ? `  no ${next.skips.join(' ')}` : ''}${next.lanes ? `  lanes ${next.lanes}` : ''}${next.blocked ? `  blocked "${next.blocked.reason}"` : ''}${m[3] ?? ''}`;
   return replaceLines(doc.text, new Map([[ln, out]]));
 }
 
@@ -207,7 +264,9 @@ export function upsertDirective(text: string, key: [string, string?], value: str
     return t[0]?.text === key[0] && (key[1] === undefined || t[1]?.text === key[1]);
   };
   const idx = lines.findIndex(match);
-  const quoted = value !== null && /\s/.test(value) ? `"${value.replace(/"/g, "'")}"` : value;
+  // Names with spaces need quotes; dates never take them (`range "Dec 2026 .. Mar 2028"` isn't a range).
+  const isDate = key[0] === 'range' || key[0] === 'today';
+  const quoted = value !== null && !isDate && /\s/.test(value) ? `"${value.replace(/"/g, "'")}"` : value;
   const line = value === null ? null : [key[0], key[1], quoted].filter(Boolean).join(' ');
   if (idx >= 0) {
     if (line === null) lines.splice(idx, 1);

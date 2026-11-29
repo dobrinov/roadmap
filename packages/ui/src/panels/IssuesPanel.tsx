@@ -3,12 +3,15 @@ import { type Doc, type Issue, openBefore, setDoneWithBefore, shiftItem } from '
 import type { AgentOption, Platform, SaveMeta } from '../platform';
 import type { Proposal } from '../AskBar';
 import { Icon } from '../icons';
+import { healthOf } from '../health';
 
 const GROUPS: Array<{ title: string; test: (i: Issue) => boolean }> = [
   { title: 'Needs attention', test: (i) => i.severity === 'error' },
   { title: 'Worth a look', test: (i) => i.severity === 'warning' },
   { title: 'Still open', test: (i) => i.severity === 'info' },
   { title: 'Notes', test: (i) => i.severity === 'note' },
+  // Accepted with a reason in the file: kept in sight, greyed out, and not counted.
+  { title: 'Accepted', test: (i) => i.severity === 'accepted' },
 ];
 
 /** Plan health, beside the chart: what doesn't add up, with ways to fix each problem. */
@@ -45,8 +48,7 @@ export function IssuesPanel({ doc, issues, platform, path, text, connected, focu
     if (i) void findOptions(i);
   }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const errors = issues.filter((i) => i.severity === 'error').length;
-  const warnings = issues.filter((i) => i.severity === 'warning').length;
+  const { errors, warnings } = healthOf(issues);
 
   return (
     <aside className="side" aria-label="Plan health">
@@ -64,7 +66,7 @@ export function IssuesPanel({ doc, issues, platform, path, text, connected, focu
             <div key={g.title} className="issue-group">
               <div className="group-h">{g.title}</div>
               {list.map((i) => (
-                <div key={i.id} className="issue-card">
+                <div key={i.id} className={`issue-card ${i.severity === 'accepted' ? 'accepted' : ''}`}>
                   <div className="issue-t"><span className={`dot ${i.severity}`} /><span>{i.title}</span></div>
                   <p className="muted small">{i.detail}</p>
                   <div className="row gap">
@@ -78,7 +80,7 @@ export function IssuesPanel({ doc, issues, platform, path, text, connected, focu
                         <button className="small" onClick={() => onApply(shiftItem(doc, i.itemId!, 0, 7).text, { author: 'you', source: 'issues', message: `Gave one more week: ${i.title.replace(/ is still open$/, '')}` })}>Give it a week</button>
                       </>
                     )}
-                    {i.kind !== 'diagnostic' && i.kind !== 'stale' && i.severity !== 'note' && (
+                    {i.kind !== 'diagnostic' && i.kind !== 'stale' && i.severity !== 'note' && i.severity !== 'accepted' && (
                       <button className="small" aria-expanded={open === i.id} onClick={() => findOptions(i)}><Icon name="sparkle" size={12} /> {open === i.id && (options || busy) ? 'Hide options' : 'Find options'}</button>
                     )}
                   </div>

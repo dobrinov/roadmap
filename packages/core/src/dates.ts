@@ -77,14 +77,56 @@ export function endOfMonth(day: Day): Day {
   return addMonths(day, 1) - 1;
 }
 
+/** The days that yearless dates ("Nov 26", "Mar") are placed in. */
+export interface YearWindow {
+  start: Day;
+  end: Day;
+}
+
 /**
- * Year inference for "Mon D" dates without a year: the date lands in the
- * twelve months starting one month before the reference month.
+ * With no `range`, yearless dates fall in the twelve months from three months before today to nine months after,
+ * so in December "Jul 30" means next July while "Oct 5" still means the October just gone.
  */
-export function inferYear(month0: number, ref: Day): number {
-  const r = ymd(ref);
-  const startMonth = r.month0 - 1;
-  return month0 >= startMonth ? r.year : r.year + 1;
+export function windowAround(today: Day): YearWindow {
+  const start = addMonths(today, -3);
+  return { start, end: addMonths(start, 12) - 1 };
+}
+
+/** The window yearless dates resolve into: the plan's `range`, or the twelve months around today. */
+export function yearWindow(range: { start: Day; end: Day } | undefined, today: Day): YearWindow {
+  return range ? { start: range.start, end: range.end } : windowAround(today);
+}
+
+/**
+ * The year of a date written without one ("Nov 26", or the whole month "Nov" when `date` is left out):
+ * the first time it comes round inside the window, or, when it never does, the occurrence nearest the window.
+ * The parser and everything that writes dates use this, so a date written without a year reads back the same.
+ */
+export function resolveYear(month0: number, date: number | undefined, win: YearWindow): number {
+  const from = ymd(win.start).year - 1;
+  const to = ymd(win.end).year + 1;
+  let best = from;
+  let bestGap = Infinity;
+  for (let y = from; y <= to; y++) {
+    const first = dayFromYMD(y, month0, date ?? 1);
+    const last = date === undefined ? endOfMonth(first) : first;
+    const gap = last < win.start ? win.start - last : first > win.end ? first - win.end : 0;
+    // Strictly smaller, so a tie goes to the earlier year.
+    if (gap < bestGap) { best = y; bestGap = gap; }
+  }
+  return best;
+}
+
+/** "Nov 26" in the year of `today`, "Nov 26 2027" in any other, so a message never hides which year it means. */
+export function formatDay(day: Day, today: Day): string {
+  const y = ymd(day).year;
+  return y === ymd(today).year ? formatShort(day) : `${formatShort(day)} ${y}`;
+}
+
+/** "Dec 2026" */
+export function formatMonthYear(day: Day): string {
+  const { year, month0 } = ymd(day);
+  return `${MONTHS[month0]} ${year}`;
 }
 
 export function weeksBetween(a: Day, b: Day): number {

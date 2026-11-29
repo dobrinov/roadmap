@@ -82,7 +82,7 @@ button{font-family:inherit;cursor:pointer}
 </style>
 </helmet>
 
-<div class="root" tabIndex="0" onWheel="{{ onWheel }}" onKeyDown="{{ onKey }}" onTouchStart="{{ onTouchStart }}" onTouchEnd="{{ onTouchEnd }}" onPointerMove="{{ onPointerMove }}" onPointerUp="{{ onPointerUp }}" onPointerLeave="{{ onPointerUp }}" style="position: relative; display: flex; flex-direction: column; overflow: clip; background: #FAFAF9; user-select: none">
+<div class="root" tabIndex="0" onWheel="{{ onWheel }}" onTouchStart="{{ onTouchStart }}" onTouchEnd="{{ onTouchEnd }}" onPointerMove="{{ onPointerMove }}" onPointerUp="{{ onPointerUp }}" onPointerLeave="{{ onPointerUp }}" style="position: relative; display: flex; flex-direction: column; overflow: clip; background: #FAFAF9; user-select: none">
       <sc-if value="{{ dk.deck }}" hint-placeholder-val="{{ false }}">
         <div role="dialog" aria-label="Presentation" style="position: absolute; inset: 0; z-index: 60; background: #fff; overflow: hidden">
           <header style="position: absolute; inset: 0 0 auto 0; z-index: 3; height: 72px; padding: 0 clamp(16px, 3vw, 40px); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; background: linear-gradient(#fff 70%, rgba(255,255,255,0))">
@@ -917,7 +917,9 @@ class Component extends DCLogic {
     this.lockUntil = 0; this.lastWheel = 0; this.stepAt = 0;
     var me = this; ["onWheel","onKey","onTouchStart","onTouchEnd","onBarDown","onPointerMove","onPointerUp"].forEach(function (k) { me[k] = me[k].bind(me); });
   }
-  componentWillUnmount() { clearTimeout(this.t); clearInterval(this.iv); }
+  // Keys work as soon as the page opens, without clicking it first.
+  componentDidMount() { window.addEventListener('keydown', this.onKey); }
+  componentWillUnmount() { window.removeEventListener('keydown', this.onKey); clearTimeout(this.t); clearInterval(this.iv); }
   go(n) {
     n = Math.max(0, Math.min(LAST, n));
     if (n === this.state.step) return;

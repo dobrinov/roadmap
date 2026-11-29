@@ -6,6 +6,21 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.0 — 2026-11-28
+
+- **Dates land in the right year.** A date written without a year now goes where it falls inside the plan's dates, so "Nov .. Dec 2027" and "Nov 9 .. Feb 2" mean what you'd expect. The plan warns when work falls outside the chart, or is marked done but hasn't started yet.
+- **Date fields in the phase card** read dates the same way the file does, and end dates always land after their start.
+- **Say why a date moved.** When you log a change, you can add a reason and mark it as a re-scope. Reasons show in the Date log, when you copy it, and on the "Dates that moved" slide. Moving the same phase twice in a day gives one entry, not two.
+- **Plan health is more accurate.** Fewer false alarms (a checkpoint on the day a build ends is fine), buffers are counted correctly, dependency loops are explained once, and "Agreed date at risk" follows the whole chain and names the cause.
+- **Accept a warning.** Add `accepted "reason"` to a phase to grey out a buffer or dependency warning you've looked at. Add `no ga` to a heading when an initiative will never have a GA.
+- **One count everywhere.** The "to look at" count is the same in the header, Plan health, the company view, slides and exports. Open items and notes no longer count.
+- **The chart shows what's at risk.** An agreed date in trouble turns amber, or red when it waits on blocked work. Work held up by blocked work gets a red dashed outline. Company bars are coloured by the health of their work. Launch names no longer print over each other.
+- **Dragging is calmer.** Dragging a bar sideways keeps it on its line. Edits keep your file's columns lined up, and new work goes above the date log.
+- **Safer deletes.** Deleting something that other work waits on asks first and names what would be affected, including other teams' work.
+- **Company view.** Each team's buffer rules apply to its own work, a clash between teams is shown to both teams, and every team's date log is in one place under **Teams › Date log**. **Collapse all** folds the team headings too.
+- **Presentations never cut lists short.** Long lists carry on to the next slide, the most important rows come first, charts fit the slide, and company decks show every team.
+- **Exports match what you see.** HTML exports open with your zoom, filters and open rows, and leave out comments unless you ask. Pictures no longer include "Add" rows or shorten names. Export settings are remembered.
+
 ## 0.1.0 — 2026-11-27
 
 - **Plans in plain-text files.** Visions, initiatives and phases (spike, build, external waits, beta, GA) live in a `.plan` file you can share, put in git or edit anywhere.

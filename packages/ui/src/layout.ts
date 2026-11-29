@@ -3,6 +3,7 @@ import {
   MONTHS, MONTHS_LONG, addMonths, dayFromYMD, docRange, docToday, formatShort, initiativeStatus, itemTitle, ownLabel,
   blockedItems, isEvent, phaseColors, slugify, statusOf, ymd,
 } from '@gantt/core';
+import { isProblem } from './health';
 
 export type Zoom = 'week' | 'month' | 'quarter';
 
@@ -18,6 +19,8 @@ export interface ViewState {
   window?: { start: Day; end: Day };
   /** Spread the days out so the timeline is at least this wide (a short window on a slide). */
   minWidth?: number;
+  /** Fit the whole timeline into exactly this many pixels (slides), shrinking or stretching the days, so nothing is cut off. */
+  fitWidth?: number;
   /** Size of everything on the chart (1 = normal); larger on big screens so timelines don't look tiny. */
   scale?: number;
   hiddenPhases: Record<string, boolean>;
@@ -27,9 +30,11 @@ export interface ViewState {
   company?: boolean;
   /**
    * Company view: each plan's goals under a heading with the plan's name, in this order. A section is folded away
-   * when `collapsed["plan:<id>"]` is true (it starts open).
+   * when `collapsed["plan:<id>"]` is true, else when `foldSections` is (they start open).
    */
   sections?: Array<{ id: string; title: string; visionIds: string[] }>;
+  /** Company view: Collapse all folds the plans' headings too (a heading folded or opened by hand keeps its state). */
+  foldSections?: boolean;
   /** Only initiatives that are at risk or need watching. */
   attention?: boolean;
   /** Show initiatives whose work is all done. Hidden by default; done items in active initiatives always show, greyed out. */
@@ -44,9 +49,10 @@ export interface Colors { fill: string; border: string; text: string; soft: stri
 
 export type Seg =
   /** `neutral`: drawn in the theme's quiet grey instead of a phase colour (collapsed groups). */
-  | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean; /** Blocked: drawn red, its late badge too. */ blocked?: boolean }
-  | { kind: 'ms'; cx: number; cy: number; size: number; itemId: string; label: string; tip: string; colors: Colors; tentative: boolean; fixed: boolean; done: boolean; showLabel: boolean; neutral?: boolean; /** Joined to the bar it ends and waits on it. */ linked?: boolean }
+  | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean; /** Blocked: drawn red, its late badge too. */ blocked?: boolean; /** Waits (directly or further back) on a blocked initiative: a red dashed outline. */ waiting?: boolean }
+  | { kind: 'ms'; cx: number; cy: number; size: number; itemId: string; label: string; tip: string; colors: Colors; tentative: boolean; fixed: boolean; done: boolean; showLabel: boolean; neutral?: boolean; /** Joined to the bar it ends and waits on it. */ linked?: boolean; /** Waits on a blocked initiative: a red outline. */ waiting?: boolean; /** Labels to try, longest first, when there is room (see placeLabels). */ labels?: string[] }
   | { kind: 'tail'; x: number; w: number; top: number; h: number; itemId: string; label: string; tip: string; /** Blocked work is late in red, not amber. */ blocked?: boolean }
+  /** A summary bar, tinted by the worst health of the work under it. */
   | { kind: 'pill'; x: number; w: number; top: number; h: number; tone: Status['tone']; tip: string; pickId?: string }
   /** maybe: an undecided idea's rough window; window: a committed timeframe with no phases yet; track: the timeframe behind its phases. */
   | { kind: 'band'; x: number; w: number; top: number; h: number; label: string; tip: string; variant?: 'maybe' | 'window' | 'track' }
@@ -131,6 +137,8 @@ export interface Layout {
   scale: number;
   rowH: { vision: number; initiative: number; task: number };
   laneH: number;
+  /** The end of the plan's own `range`, when it has one: filling the screen stops soon after it. */
+  rangeEnd?: Day;
 }
 
 export const ROW_H = { vision: 44, initiative: 36, task: 30 };
@@ -151,6 +159,8 @@ export const PAUSE_DAYS = 7;
 const DONE_COLORS: Colors = phaseColors('slate');
 /** Late work, in the collapsed timeline. */
 const LATE_COLORS: Colors = { fill: '#FEF3C7', border: '#F59E0B', text: '#78350F', soft: '#FFFBEB' };
+/** An agreed date that is at risk (an amber solid diamond). */
+const AT_RISK_COLORS: Colors = LATE_COLORS;
 /** Open work in a blocked initiative. */
 const BLOCKED_COLORS: Colors = { fill: '#FEE2E2', border: '#DC2626', text: '#7F1D1D', soft: '#FEF2F2' };
 
@@ -166,15 +176,26 @@ export function isCollapsed(view: ViewState, visionId: string): boolean {
   return view.collapsed[visionId] ?? !!view.collapseByDefault;
 }
 
+/** A plan's section (company view) starts open, whatever goals do, until Collapse all. */
+export function isSectionFolded(view: ViewState, key: string): boolean {
+  return view.collapsed[key] ?? !!view.foldSections;
+}
+
 export function toggleGroup(view: ViewState, visionId: string): ViewState {
-  // A plan's section (company view) starts open, whatever goals do.
-  if (visionId.startsWith('plan:')) return { ...view, collapsed: { ...view.collapsed, [visionId]: view.collapsed[visionId] !== true } };
+  if (visionId.startsWith('plan:')) return { ...view, collapsed: { ...view.collapsed, [visionId]: !isSectionFolded(view, visionId) } };
   return { ...view, collapsed: { ...view.collapsed, [visionId]: !isCollapsed(view, visionId) } };
 }
 
-/** Expand or collapse every group, including ones that appear later (company view). */
+/**
+ * Expand or collapse every group, including ones that appear later. In the company view, Collapse all folds the
+ * plans' headings too; Expand all keeps the ones folded by hand, unless everything else is open already.
+ */
 export function setAllGroups(view: ViewState, collapse: boolean): ViewState {
-  return { ...view, collapsed: {}, collapseByDefault: collapse };
+  const plans = Object.entries(view.collapsed).filter(([k]) => k.startsWith('plan:'));
+  const goalsOpen = !view.collapseByDefault && !view.foldSections && !Object.entries(view.collapsed).some(([k, v]) => v && !k.startsWith('plan:'));
+  // Folded by hand: kept, except by a second Expand all.
+  const kept = collapse || !goalsOpen ? Object.fromEntries(plans.filter(([, v]) => v)) : {};
+  return { ...view, collapsed: kept, collapseByDefault: collapse, foldSections: collapse };
 }
 
 function charsFit(width: number, fontPx = 11): number {
@@ -259,6 +280,54 @@ export function joinTouching(segs: Seg[], waits: (from: string, to: string) => b
   });
 }
 
+/** Where the "Today" label (`width` px wide) goes: centred on the line, but never cut off at either edge of the chart. */
+export function todayLabelLeft(todayX: number, chartWidth: number, width = 36): number {
+  return Math.max(0, Math.min(chartWidth - width, todayX - width / 2));
+}
+
+/** About how wide 11px label text is, per character. */
+const CHAR_W = 6.6;
+
+type MsSeg = Extract<Seg, { kind: 'ms' }>;
+const isFixedMs = (g: Seg): g is MsSeg => g.kind === 'ms' && g.fixed;
+
+/** Agreed dates are drawn last, so a goal on the same day never hides one. */
+export function fixedOnTop(segs: Seg[]): Seg[] {
+  return [...segs.filter((g) => !isFixedMs(g)), ...segs.filter(isFixedMs)];
+}
+
+/**
+ * Gives each launch on a line the longest label that fits ("Name · date", else just the date) without running into
+ * a bar, another launch or another launch's label on the same line; one that doesn't fit at all is left out (the
+ * tooltip still has it). Agreed dates go first and always keep at least their date, since they matter most.
+ */
+export function placeLabels(segs: Seg[], k = 1): Seg[] {
+  const out = segs.map((g) => (g.kind === 'ms' || g.kind === 'bar' ? { ...g } : g));
+  const ms = out.filter((g): g is MsSeg => g.kind === 'ms' && g.showLabel);
+  if (!ms.length) return fixedOnTop(out);
+  type Box = { y: number; a: number; b: number; owner: Seg };
+  const sameLine = (y1: number, y2: number) => Math.abs(y1 - y2) < 10 * k;
+  const taken: Box[] = [];
+  for (const g of out) {
+    if (g.kind === 'bar') taken.push({ y: g.top + g.h / 2, a: g.x, b: g.x + g.w, owner: g });
+    if (g.kind === 'ms') taken.push({ y: g.cy, a: g.cx - g.size / 2, b: g.cx + g.size / 2, owner: g });
+  }
+  const order = [...ms].sort((p, q) => Number(q.fixed) - Number(p.fixed) || p.cx - q.cx);
+  for (const m of order) {
+    const a = m.cx + m.size / 2 + 2 * k;
+    const end = (text: string) => m.cx + m.size / 2 + 7 * k + text.length * CHAR_W * k + 4 * k;
+    const clash = (text: string) => taken.filter((t) => t.owner !== m && sameLine(t.y, m.cy) && t.a < end(text) && a < t.b);
+    const options = m.labels?.length ? m.labels : [m.label];
+    const fit = options.find((text) => !clash(text).length);
+    if (fit === undefined && !m.fixed) { m.showLabel = false; continue; }
+    m.label = fit ?? options[options.length - 1]!;
+    // An agreed date with no room keeps its date anyway, and a bar it runs over gives up its own label instead.
+    if (fit === undefined) for (const t of clash(m.label)) if (t.owner.kind === 'bar') t.owner.label = '';
+    taken.push({ y: m.cy, a, b: end(m.label), owner: m });
+  }
+  return fixedOnTop(out);
+}
+
 export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], comments: Record<string, number> = {}): Layout {
   const hideDone = !view.showDone;
   /** An initiative whose every item is done: its whole swimlane is hidden unless done work is shown. */
@@ -276,7 +345,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   /** Bars are a little taller in the taller rows. */
   const barH = (rowH: number) => sz(rowH >= RH.initiative ? 22 : 18);
   const fit = (text: string, width: number) => fitLabel(text, width, 11 * k);
-  const ppd = Math.max(PX_PER_DAY[view.zoom] * k, (view.minWidth ?? 0) / (end + 1 - start));
+  const ppd = view.fitWidth ? view.fitWidth / (end + 1 - start) : Math.max(PX_PER_DAY[view.zoom] * k, (view.minWidth ?? 0) / (end + 1 - start));
   const X = (d: Day) => Math.round((Math.max(start, Math.min(end + 1, d)) - start) * ppd);
   const today = docToday(doc);
   const inWindow = (it: Item) => !view.window || (it.end >= start && it.start <= end);
@@ -284,9 +353,17 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   /** Done work in an active initiative stays on its line, greyed out. */
   const held = blockedItems(doc);
   // Done is grey, blocked red, late amber; everything else its phase colour.
-  // Only a blocked initiative's own open work turns red (it also says why in a note); work waiting on it keeps its colour.
+  // A blocked initiative's own open work is filled red (it also says why in a note). Work that waits on it, all the
+  // way down, keeps its phase colour inside a red dashed outline, so the two read differently.
   const isBlocked = (it: Item) => !it.done && !!held.get(it.id)?.direct;
-  const colorsOf = (it: Item) => (it.done ? DONE_COLORS : isBlocked(it) ? BLOCKED_COLORS : overdue.has(it.id) ? LATE_COLORS : phaseColors(phaseOf(it).color));
+  const waitingOn = (it: Item) => { const b = held.get(it.id); return !it.done && b && !b.direct ? b.initiative : undefined; };
+  /** Agreed dates that something runs into ("Agreed date at risk"). */
+  const clashing = new Set(issues.filter((i) => i.kind === 'dependency' && i.itemId && !i.causeOf && (i.agreed || i.severity === 'error')).map((i) => i.itemId!));
+  /** An agreed date that won't hold as things stand: something runs into it, or it waits on blocked work. */
+  const dateAtRisk = (it: Item) => it.fixed && !it.done && (clashing.has(it.id) || !!waitingOn(it));
+  const colorsOf = (it: Item) => (it.done ? DONE_COLORS : isBlocked(it) ? BLOCKED_COLORS
+    : dateAtRisk(it) ? (waitingOn(it) ? BLOCKED_COLORS : AT_RISK_COLORS)
+    : overdue.has(it.id) ? LATE_COLORS : phaseColors(phaseOf(it).color));
   const phaseOf = (it: Item) => doc.phaseById.get(it.phase)!;
   const isMs = (it: Item) => isEvent(doc, it);
   const overdue = new Set(issues.filter((i) => i.kind === 'overdue').map((i) => i.itemId));
@@ -300,7 +377,11 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const whenText = (it: Item) => (isMs(it) || it.start === it.end
     ? `${formatShort(it.start)}${it.tentative ? ' (tentative)' : ''}`
     : `${formatShort(it.start)} – ${it.softEnd ? '~' : ''}${formatShort(it.end)}`);
-  const flagText = (it: Item) => [it.fixed ? 'agreed by all stakeholders' : '', it.done ? 'done' : ''].filter(Boolean).join(', ');
+  const flagText = (it: Item) => [
+    it.fixed ? (dateAtRisk(it) ? 'agreed date at risk' : 'agreed by all stakeholders') : '',
+    waitingOn(it) ? `waiting on ${waitingOn(it)!.title}, which is blocked` : '',
+    it.done ? 'done' : '',
+  ].filter(Boolean).join(', ');
 
   const barFor = (group: Item[], rowH: number, compact: boolean, detail: boolean): Seg => {
     const it = group[0]!;
@@ -321,21 +402,28 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     return {
       kind: 'bar', x, w, top: Math.round((rowH - h) / 2), h, itemIds: group.map((g) => g.id), late,
       label: shown, full: compact ? undefined : titles.join(' + '), when: compact ? undefined : `${whenText(it)}${flags ? ` · ${flags}` : ''}`, tip: `${titles.join(' + ')} · ${whenText(it)}${flags ? ` · ${flags}` : ''}`,
-      colors: allDone ? DONE_COLORS : group.some(isBlocked) ? BLOCKED_COLORS : group.some((g) => !g.done && overdue.has(g.id)) ? LATE_COLORS : phaseColors(ph.color), style: ph.style === 'milestone' || allDone ? 'solid' : ph.style, soft: it.softEnd && !allDone,
-      fixed: group.some((g) => g.fixed), done: allDone, blocked: !allDone && group.some(isBlocked),
+      colors: allDone ? DONE_COLORS : group.some(isBlocked) ? BLOCKED_COLORS : group.some(dateAtRisk) ? AT_RISK_COLORS : group.some((g) => !g.done && overdue.has(g.id)) ? LATE_COLORS : phaseColors(ph.color), style: ph.style === 'milestone' || allDone ? 'solid' : ph.style, soft: it.softEnd && !allDone,
+      fixed: group.some((g) => g.fixed), done: allDone, blocked: !allDone && group.some(isBlocked), waiting: !allDone && !group.some(isBlocked) && group.some((g) => !!waitingOn(g)),
       comments: group.reduce((n, g) => n + (comments[g.id] ?? 0), 0), compact,
     };
   };
-  const msFor = (it: Item, rowH: number, compact: boolean, named: boolean): Seg => {
+  /**
+   * A launch, labelled with its date. `named` also offers its name for when there is room (see placeLabels):
+   * `short` on a row that already names the initiative, `full` (with the initiative's name) on a goal's row.
+   */
+  const msFor = (it: Item, rowH: number, compact: boolean, named: 'none' | 'short' | 'full'): MsSeg => {
     const ph = phaseOf(it);
     const size = sz(compact ? 8 : 12);
     const ini = doc.initiatives.find((i) => i.id === it.initiativeId);
-    const name = named ? `${ownLabel(doc, it) ?? `${ini?.title ?? ''} ${ph.name}`.trim()} · ` : '';
+    const name = ownLabel(doc, it) ?? (named === 'full' ? `${ini?.title ?? ''} ${ph.name}`.trim() : ph.name);
+    const date = `${formatShort(it.start)}${it.tentative ? '?' : ''}`;
     return {
       kind: 'ms', cx: X(it.start) + Math.round(ppd / 2), cy: Math.round(rowH / 2), size, itemId: it.id,
-      label: `${name}${formatShort(it.start)}${it.tentative ? '?' : ''}`,
+      label: date, labels: named === 'none' ? undefined : [`${name} · ${date}`, date],
       tip: `${itemTitle(doc, it)} · ${whenText(it)}${flagText(it) ? ` · ${flagText(it)}` : ''}`,
       colors: colorsOf(it), tentative: it.tentative, fixed: it.fixed, done: it.done, showLabel: !compact,
+      // An agreed date at risk is already red or amber; other launches that wait on blocked work get a red outline.
+      waiting: !it.fixed && !!waitingOn(it),
     };
   };
   /** With `merge`, phases of the same kind on the same dates share one bar ("A + B"); otherwise each gets its own. */
@@ -343,7 +431,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     const out: Seg[] = [];
     const groups = new Map<string, Item[]>();
     for (const it of items.filter(visible)) {
-      if (isMs(it)) { out.push(msFor(it, rowH, compact, false)); continue; }
+      if (isMs(it)) { out.push(msFor(it, rowH, compact, compact ? 'none' : 'short')); continue; }
       const key = merge ? `${it.phase}:${it.start}:${it.end}` : it.id;
       groups.set(key, [...(groups.get(key) ?? []), it]);
     }
@@ -390,8 +478,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     return { kind: 'band', variant, x, w, top: Math.round((rowH - h) / 2), h, label: fit(`Planned · ${when}`, w), tip: `${ini.title} · planned ${when} · no phases yet` };
   };
 
-  /** One bar for the whole extent of some items (coloured by health), plus their launch markers. */
-  const span = (items: Item[], rowH: number, title: string, namedMilestones: boolean, pickId?: string): Seg[] => {
+  /** One bar for the whole extent of some items (coloured by health), plus their launches, named where there is room. */
+  const span = (items: Item[], rowH: number, title: string, names: 'short' | 'full', pickId?: string): Seg[] => {
     const out: Seg[] = [];
     const bars = items.filter((it) => visible(it) && !isMs(it));
     const all = items.filter(visible);
@@ -403,21 +491,9 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
       const ph = barH(rowH);
       out.push({ kind: 'pill', x: X(s0), w: Math.max(10, X(e0 + 1) - X(s0)), top: Math.round(rowH / 2 - ph / 2), h: ph, tone: st.tone, tip: `${title} · ${formatShort(s0)} – ${formatShort(e0)} · ${st.text}`, pickId });
     }
-    const ms = items.filter((i) => visible(i) && isMs(i)).sort((a, b) => a.start - b.start).map((it) => msFor(it, rowH, !namedMilestones, namedMilestones));
-    // Named launches: a label that would run into the next launch is cut to just its date, or left out if even
-    // that doesn't fit (the full name stays in the tooltip).
-    if (namedMilestones) {
-      const fits = (m: Seg & { kind: 'ms' }, next: Seg & { kind: 'ms' }, text: string) => m.cx + m.size + text.length * 6.2 * k + 14 <= next.cx - next.size;
-      ms.forEach((m, i) => {
-        const next = ms[i + 1];
-        if (m.kind !== 'ms' || next?.kind !== 'ms' || fits(m, next, m.label)) return;
-        const date = m.label.split(' · ').pop()!;
-        if (fits(m, next, date)) m.label = date;
-        else m.showLabel = false;
-      });
-    }
-    out.push(...ms);
-    return out;
+    out.push(...items.filter((i) => visible(i) && isMs(i)).sort((a, b) => a.start - b.start).map((it) => msFor(it, rowH, false, names)));
+    // A name that would run into the next launch is cut to just its date, or left out if even that doesn't fit.
+    return placeLabels(out, k);
   };
 
   const spotsFor = (items: Item[]): Spot[] => items.filter(visible).map((it) => ({
@@ -466,7 +542,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     }
     // Keep the drawing order: tails under bars, launches on top.
     const order = { tail: 0, band: 0, note: 0, pill: 0, bar: 1, ms: 2 } as const;
-    out.sort((a, b) => order[a.kind] - order[b.kind]);
+    out.sort((a, b) => order[a.kind] - order[b.kind] || Number(isFixedMs(a)) - Number(isFixedMs(b)));
     return { segs: out, h: baseH + Math.max(0, taken.length - 1) * LANE, laneOf };
   };
 
@@ -507,11 +583,11 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     for (const ini of inis) {
       if (ini.maybe) continue;
       for (const it of ini.items.filter((x) => visible(x) && isMs(x))) {
-        const m = msFor(it, rowH, true, false);
-        if (m.kind === 'ms') out.push({ ...m, size: sz(10), neutral: true });
+        // Quiet grey, except an agreed date at risk: that is the one thing a summary must not hide.
+        out.push({ ...msFor(it, rowH, true, 'none'), size: sz(10), neutral: !dateAtRisk(it) });
       }
     }
-    return out;
+    return fixedOnTop(out);
   };
 
   const company = !!view.company;
@@ -530,7 +606,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     if (own) out.push({ tone: 'risk', text: `Blocked${own.initiative.blocked!.reason ? `: ${own.initiative.blocked!.reason}` : ''}` });
     else if (hold[0]) out.push({ tone: 'risk', text: `Waiting on ${hold[0].initiative.title}, which is blocked` });
     for (const x of issues) {
-      if (x.kind === 'blocked' || !x.itemId || !ids.has(x.itemId) || (x.severity !== 'error' && x.severity !== 'warning')) continue;
+      if (x.kind === 'blocked' || !x.itemId || !ids.has(x.itemId) || !isProblem(x)) continue;
       if (!out.some((p) => p.text === x.title)) out.push({ tone: x.severity === 'error' ? 'risk' : 'watch', text: x.title });
     }
     // Not an issue as such, but still flagged (e.g. waiting on someone else).
@@ -570,7 +646,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     if (sec && sec.id !== lastSection) {
       lastSection = sec.id;
       const key = `plan:${sec.id}`;
-      const shut = view.collapsed[key] === true;
+      const shut = isSectionFolded(view, key);
       const inis = sec.visionIds.flatMap((id) => doc.visions.find((x) => x.id === id)?.initiatives ?? []).filter(keep);
       const all = inis.flatMap((i) => i.items);
       const sh = sz(44);
@@ -581,7 +657,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
       if (shut) for (const it of all) itemY.set(it.id, y + sh / 2);
       y += sh;
     }
-    if (sec && view.collapsed[`plan:${sec.id}`] === true) continue;
+    if (sec && isSectionFolded(view, `plan:${sec.id}`)) continue;
     const undecided = isUndecidedVision(v);
     const items = v.initiatives.flatMap((i) => i.items);
     const canToggle = view.zoom !== 'quarter';
@@ -591,7 +667,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     let spots: Spot[] | undefined;
     if (view.zoom === 'quarter') {
       spots = spotsFor(items);
-      segs = span(items, h, `${v.title}`, true);
+      segs = span(items, h, `${v.title}`, 'full');
       if (undecided) segs.push(...undecidedBand(v.initiatives, h));
     } else if (undecided && !expanded) {
       segs = undecidedBand(v.initiatives, h);
@@ -627,8 +703,9 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         const b = windowBand(ini, baseH, 'window');
         isegs = b ? [b] : [];
       } else if (company) {
-        // Company view: months summarise each initiative; weeks show its phases.
-        isegs = week ? segsFor(ini.items, ih, false) : span(ini.items, ih, ini.title, false, `#${ini.id}`);
+        // Company view: months summarise each initiative; weeks show its phases, in lanes where they overlap.
+        if (week) ({ segs: isegs, h: ih, laneOf } = stack(segsFor(ini.items, baseH, false), baseH));
+        else isegs = span(ini.items, ih, ini.title, 'short', `#${ini.id}`);
       } else if (week) isegs = []; // Week: its phase rows below carry the timeline.
       else {
         const mode = ini.lanes ?? doc.lanes;
@@ -661,6 +738,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         const track = windowBand(ini, ih, 'track');
         if (track) isegs = [track, ...isegs];
       }
+      // Launch labels that fit, before the blocked note is placed after them.
+      isegs = placeLabels(isegs, k);
       // A blocked initiative says why, in red, just after its last phase (in week view, on its own row).
       if (ini.blocked && !ini.maybe) {
         const ends = isegs.map((g) => (g.kind === 'bar' ? g.x + g.w : g.kind === 'ms' ? msRight(g, k) : g.kind === 'tail' ? g.x + g.w : 0));
@@ -683,7 +762,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
           rows.push({
             key: `t:${it.id}`, kind: 'task', depth: 2, y, h: th, title: ownLabel(doc, it) ?? phaseOf(it).name, canToggle: false, expanded: false, undecided: false,
             visionId: v.id, initiativeId: ini.id, itemId: it.id, phaseColor: colorsOf(it),
-            segs: isMs(it) ? [msFor(it, th, false, false)] : segsFor([it], th, false, true), line: it.line,
+            segs: isMs(it) ? [msFor(it, th, false, 'none')] : segsFor([it], th, false, true), line: it.line,
           });
           itemY.set(it.id, y + th / 2);
           y += th;
@@ -748,7 +827,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
 
   const months = unitsBetween(start, end, ppd, view.zoom, today, doc.yearStart);
   const todayX = today >= start && today <= end ? X(today) + Math.round(ppd / 2) : null;
-  return { zoom: view.zoom, rows, width, height, ppd, start, end, months, todayX, deps, itemY, doneLanes, yearStart: doc.yearStart, yearMarks: yearMarksBetween(start, end, ppd, view.zoom), scale: k, rowH: RH, laneH: LANE };
+  return { zoom: view.zoom, rows, width, height, ppd, start, end, months, todayX, deps, itemY, doneLanes, yearStart: doc.yearStart, yearMarks: yearMarksBetween(start, end, ppd, view.zoom), scale: k, rowH: RH, laneH: LANE,
+    rangeEnd: doc.range && !view.window ? doc.range.end : undefined };
 }
 
 function yearMarksBetween(start: Day, end: Day, ppd: number, zoom: Zoom): Layout['yearMarks'] {
@@ -798,16 +878,25 @@ function unitsBetween(start: Day, end: Day, ppd: number, zoom: Zoom, today: Day,
   return out;
 }
 
+/** The last day of the quarter (of the plan's year) that holds `day`. */
+function quarterEnd(day: Day, yearStart: number): Day {
+  return addMonths(day, 3 - ((ymd(day).month0 - yearStart + 12) % 3)) - 1;
+}
+
 /**
  * Stretch a layout to fill the space it's shown in: whole months are added after the plan's end
  * until the timeline is at least `width` wide, and the chart is at least `height` tall so grid
- * lines run to the bottom. Rows and bars don't move.
+ * lines run to the bottom. Rows and bars don't move. In quarters, where a screen holds years, a plan with its own
+ * `range` only runs on to the end of the range's last quarter (it asked for that stretch of time), and the rest of
+ * the space stays empty. Months and weeks keep filling, so there's room to drag work past the end.
  */
 export function fillLayout(layout: Layout, width: number, height: number): Layout {
   const out = { ...layout, height: Math.max(layout.height, height) };
   if (width <= layout.width) return out;
+  const cap = layout.rangeEnd === undefined || layout.zoom !== 'quarter' ? Infinity : quarterEnd(layout.rangeEnd, layout.yearStart);
   let end = layout.end;
-  while (Math.round((end + 1 - layout.start) * layout.ppd) < width) end = addMonths(end + 1, 1) - 1;
+  while (Math.round((end + 1 - layout.start) * layout.ppd) < width && end < cap) end = addMonths(end + 1, 1) - 1;
+  if (end === layout.end) return out;
   // The current column keeps its highlight; there's no "today" to work out again.
   const current = layout.months.find((m) => m.current);
   const months = unitsBetween(layout.start, end, layout.ppd, layout.zoom, Number.NaN, layout.yearStart)

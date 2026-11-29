@@ -39,7 +39,7 @@ ga     Mar 1?             cards-ga    after cards-beta  fixed
 | `lanes auto` · `lanes one` · `lanes split` | How initiatives lay out their phases. `auto` (the default) uses one line and adds lanes only where phases overlap; `one` keeps everything on one line; `split` gives each phase its own lane. One initiative can differ: `## NZ launch  lanes split`. |
 | `year starts Apr` | The month the financial year starts in. The Q view counts quarters from it (Q1 FY27 = Apr–Jun 2026). Without it, quarters follow the calendar year. Also allowed in a `.planspace`. |
 | `brand name "Acme"` · `brand logo "acme.svg"` · `brand accent #4F46E5` · `brand font "Inter"` | Branding used in the app, exports and presentations. The logo path is relative to the plan file. Light or dark is an app setting (Customise › App), not part of the plan. |
-| `rule buffer 2w before ga` | A check: warn when a `ga` item has less than two weeks of buffer after what precedes it. |
+| `rule buffer 2w before ga` | A check: warn when a `ga` item has less than two weeks of buffer after what precedes it. The buffer counts from the day it ends: a gate on May 11 and a launch on May 25 have 14 days, two weeks. |
 | `process "Name"` | The name of the process the phases come from. |
 | `phase <id> "<Name>" <colour> <style> <required\|optional> [anywhere]` | Defines a phase. Styles: `solid`, `dashed`, `hatched`, `milestone`. Colours: `violet blue green teal pink indigo slate` or `#RRGGBB`. Red, amber and orange are kept for problems (late, blocked, at risk), so a phase that asks for one is drawn in a calm colour instead (indigo, teal or pink). `required` phases are checked; `optional` ones may be skipped; `anywhere` phases (such as external waits) can happen at any point. |
 
@@ -61,7 +61,14 @@ An initiative can be flagged as blocked, with a reason, at the end of its headin
 ## Vendor portal  blocked "Legal hasn't signed off the vendor terms"
 ```
 
-Its open work, and everything that waits on it (all the way down, across teams in the company view), shows in red, and the plan reports it as an issue until the flag is removed.
+Its open work is filled red. Everything that waits on it (all the way down, across teams in the company view) keeps its own colour with a red dashed outline, so you can tell the blocked work from what it holds up. The plan reports it as an issue until the flag is removed. The reason is in quotes, and `blocked ""` flags it without one; a title that just ends in the word, like `## Payments blocked`, is only a title.
+
+An initiative that never has one of the required phases (a calendar date, a control, a programme of other work) says so at the end of its heading, so the plan doesn't keep noting that it's missing:
+
+```
+## Quarterly regulator report  no ga
+## Card controls  no beta ga
+```
 
 - `# Title` starts a **vision**, a long-term goal.
 - `## Title` starts an **initiative**, a way of reaching the vision. Initiatives can overlap in time.
@@ -69,7 +76,7 @@ Its open work, and everything that waits on it (all the way down, across teams i
 - Every other line is an **item**:
 
 ```
-<phase> <dates> [id] ["label"] [by <who>] [lane <n>] [after <id> …] [done] [fixed]
+<phase> <dates> [id] ["label"] [by <who>] [lane <n>] [after <id> …] [done] [fixed] [accepted "<reason>"]
 ```
 
 The `"label"` is optional. Without one, a phase shows its type (`Build`, `Beta`, …), which is usually all you need.
@@ -79,7 +86,7 @@ A label that only repeats its initiative's name is treated as no label.
 
 | Write | Means |
 |---|---|
-| `Nov 9` | One day, or the date of a milestone |
+| `Nov 9` | One day, or the date of a milestone (a milestone takes one date; given a range, it keeps the first day and the plan warns) |
 | `Nov 9 .. Dec 7` | From–to, both days included |
 | `Nov 9 +4w` | A duration: `d` days, `w` weeks, `m` months (30 days) |
 | `Nov 9 .. ~Dec 7` | A soft end: the bar fades out |
@@ -87,8 +94,13 @@ A label that only repeats its initiative's name is treated as no label.
 | `Jan 2027`, `Jan .. Mar` | Whole months |
 | `2026-11-09` | ISO dates also work |
 
-Years are inferred from `range` (dates fall in the twelve months starting one month before it).
-Write `Jan 12 2028` only when it's ambiguous.
+A date without a year falls inside `range`: the first time that date comes round in it. Without a `range`, it falls
+in the twelve months from three months before today to nine months after, so in December `Jul 30` means next July.
+The end of `Nov 9 .. Feb 2` follows its start (here into the new year), and in `Nov .. Dec 2027` the start takes
+the end's year. Write `Jan 12 2028` only when it's ambiguous; the app writes the year itself whenever a date needs one,
+and changing the range in Customise › Timeline writes years into any line that would otherwise move.
+The plan warns when work falls outside the range, when an end comes before its start, and when work marked
+`done` hasn't started yet, since each usually means a date is in the wrong year.
 
 ### Flags
 
@@ -98,28 +110,44 @@ Write `Jan 12 2028` only when it's ambiguous.
 | `by Apple` | Who an external wait depends on, or (`by "Wallets team"`) which other team does a phase. |
 | `lane 2` | Which line of its initiative the phase is drawn on (1 = top). Set by dragging a bar up or down; other phases fit around it. |
 | `done` | Finished. Shown greyed out; once every item of an initiative is `done`, the initiative is hidden unless you turn on **✓ N done** (D). Late items that aren't `done` are flagged. |
-| `fixed` | A **date agreed by all stakeholders**, drawn as a solid diamond. Everything else is a goal that may move (a dashed diamond). Agreed dates never move automatically, and Claude won't move them unless you explicitly ask; if a slip runs into one, the plan warns "Agreed date at risk". |
+| `fixed` | A **date agreed by all stakeholders**, drawn as a solid diamond. Everything else is a goal that may move (a dashed diamond). Agreed dates never move automatically, and Claude won't move them unless you explicitly ask; if a slip runs into one, however far up the chain, the plan warns "Agreed date at risk" and names what causes it, and the diamond turns amber (red when it waits on blocked work). |
+| `accepted "Legal agreed to one week"` | You've looked at this item's buffer or dependency warning and accept it. The warning stays in Plan health, greyed out with your reason, but no longer counts as a problem and stays off the Risks slide. Take the flag out to bring it back. |
 
 ### Logged date changes
 
-When a phase's dates change in the app (dragged, ±1w, or Claude moved it), you're asked whether to log the change. A logged change is written at the end of the file, so a re-plan can be explained to stakeholders:
+When a phase's dates change in the app (dragged, ±1w, or Claude moved it), you're asked whether to log the change, and you can say why it moved. A logged change is written at the end of the file, so a re-plan can be explained to stakeholders (goals, initiatives and phases you add in the app go above the log, so it stays last):
 
 ```
-moved push-build  Nov 30 2026 .. Dec 18 2026  to  Dec 7 2026 .. Jan 4 2027  on Nov 28 2026
-moved launch  Jan 15 2027  to  Jan 29 2027  on Dec 3 2026
+moved push-build  Nov 30 2026 .. Dec 18 2026  to  Dec 7 2026 .. ~Jan 4 2027  on Nov 28 2026  as "Push provisioning Build"  because "Apple asked for more screenshots"
+moved launch  Jan 15 2027  to  Jan 29 2027  on Dec 3 2026  // BaFin wants a second review
+moved beta  Jan 4 2027 .. Jan 29 2027  to  Jan 4 2027 .. Jan 15 2027  on Dec 3 2026  rescope  because "Dropped Wear OS"
 ```
 
-Each time you log, a new line is added, with the day it was logged. **History › Date log** lists them grouped by that day: copy a single change, or a whole day as text or a picture, and remove any you don't want in the log (that deletes the line). Presentations can include the changes logged in their window on a "Dates that moved" slide.
+After the day it was logged, a line can have:
+
+| Part | Meaning |
+|---|---|
+| `because "…"` | Why it moved. A `// comment` at the end of the line counts as the reason too, if there's no `because`. |
+| `as "…"` | The phase's name when it was logged, so renaming it later doesn't rewrite the log. The log then shows "Old name (now New name)". |
+| `rescope` | The work itself changed (a scope cut or addition). The change is shown as a re-scope, never as good news. |
+
+Dates keep their `~` (soft end) and `?` (tentative). A change is described by both ends: "1 week later", "Same start, ends 3 days earlier", "Starts 1 week later, ends 3 days later". Only a later end shows as a slip (red), and only a phase that moved earlier without getting shorter shows as good news (green).
+
+Logging the same phase again on the same day updates that day's line instead of adding one, so it reads from where the phase was first to where it is now. On another day, a new line is added. You aren't asked about a phase you made in this session while you're still setting its dates, or about going back to an earlier version in History. **History › Date log** lists the changes grouped by the day they were logged, with their reasons: copy a single change, or a whole day as text or a picture, and remove any you don't want in the log (that deletes the line). Presentations can include the changes logged in their window on a "Dates that moved" slide.
 
 Comments start with `//`.
 
 ## What the app checks
 
-- **Late:** an item past its end that isn't `done`. It's an error when an external wait is late, or when something that hasn't started yet depends on it.
-- **Dependency clash:** an item starts before something it waits on has finished.
+- **Late:** an item past its end that isn't `done`. It's a warning when an external wait is late, or when something that hasn't started yet depends on it.
+- **Dependency clash:** an item starts before something it waits on has finished. A milestone may be on the day the bar before it ends (a gate the day a build finishes). If what it waits on is marked `done` but its dates still overlap, that's a warning: change its dates to when it really finished.
+- **Agreed date at risk:** a `fixed` date that the work before it can no longer meet, followed along the whole chain of `after` links.
+- **Dependency loops:** items that wait on each other in a circle, shown as `A → B → A`.
 - **Rules:** for example, buffers before launches.
-- **Required phases:** notes when an initiative skips a required phase.
-- **Syntax:** unknown phases, bad dates, unknown ids.
+- **Required phases:** notes when an open initiative skips a required phase (not for finished ones, or for phases its heading says it has `no` of).
+- **Syntax:** unknown phases, bad dates, unknown ids, a date range on a milestone.
+
+Plan health lists the most serious first: agreed dates at risk, then other problems with the most days late first, then things worth a look, then notes. Accepted warnings come last, greyed out.
 
 ## Company view (`.planspace`)
 
@@ -130,12 +158,17 @@ space "Company roadmap"
 today 2026-11-27                      // optional, like in a plan
 range Aug 2026 .. Jun 2027            // optional
 brand name "Acme"                     // optional, like in a plan
+rule buffer 2w before ga              // optional: a rule for every team
 
 team payments  payments-h2.plan  "Payments"
 team platform  ../platform/platform.plan
 ```
 
 `team <id> <path> ["Name"]`: the path is relative to the `.planspace` file; the name defaults to the plan's title.
+
+**Today.** The company view has one "today": the `.planspace` file's `today` line, else the first plan's that has one. When a plan's `today` says otherwise, the company view warns, and its Today line and lateness follow the `.planspace` (or that first plan).
+
+**Rules.** Each team's `rule` lines apply to that team's work in the company view, and a `rule` in the `.planspace` applies to every team (when both ask for a buffer before the same phase, the longer one counts). A buffer before one team's launch counts the other teams' work it waits on through `after <team>:<id>`. In the exported plan text they're written `rule buffer 14d before ga for growth`.
 
 **Links between teams.** In a team's plan, `after <team>:<id>` waits on something in another team's plan. `<id>` is an item id, or an initiative's id (its `##` title in lower-case with dashes, e.g. `virtual-cards`), which means "when that initiative's last item ends":
 
@@ -144,8 +177,10 @@ build  Nov 15 .. Jan 10  wallet-build  after payments:apple-pay
 discovery Jan 4 +6w      fraud         after payments:virtual-cards
 ```
 
-A plan opened on its own ignores these links. The company view resolves them, draws them, and flags clashes between teams, such as one team starting before another team's work it depends on is done.
+A plan opened on its own ignores these links. The company view resolves them, draws them, and flags clashes between teams, such as one team starting before another team's work it depends on is done. A clash is shown to both teams: on the work that waits, and on the work it waits on ("UK licence Ready puts UK public launch event (Growth) at risk"). It counts once.
 
-In the company view each plan's goals are grouped under a heading with the plan's name (its `Name`, else its title), in the order the plans are listed. Fold a heading to see that plan as one row, or click **Open** on it to open the plan. The headings also appear in exports and presentations (in the exported plan text they're `section "Payments"` lines; a goal slide names its plan instead). Each initiative is one bar coloured by health, with its launches on it. Press **W** for every initiative's phases and **Q** for one row per team. Click a bar for details, to comment, or to open the team's plan. Edits made there are saved to that team's file.
+In the company view each plan's goals are grouped under a heading with the plan's name (its `Name`, else its title), in the order the plans are listed. Fold a heading to see that plan as one row, or click **Open** on it to open the plan. The headings also appear in exports and presentations (in the exported plan text they're `section "Payments"` lines; a goal slide names its plan instead). Each initiative is one bar coloured by the worst health of its work (green on track, amber to watch, red at risk), with its launches on it. Press **W** for every initiative's phases and **Q** for one row per team. Click a bar for details, to comment, or to open the team's plan. Edits made there are saved to that team's file. **Collapse all** folds the plans' headings too; **Expand all** keeps any heading you folded yourself (click it again to open those as well).
+
+Every team's logged date changes are in the company view too, each named with its team: **Teams › Date log**, and the "Dates that moved" slide of a company presentation. Removing one there takes its line out of that team's plan.
 
 See [examples/company.planspace](../examples/company.planspace).

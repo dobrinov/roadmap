@@ -1,8 +1,10 @@
-import { type Company, type Issue, type TeamRef, countable, splitCompanyId } from '@gantt/core';
+import { type ReactNode, useState } from 'react';
+import { type Company, type Issue, type TeamRef, splitCompanyId } from '@gantt/core';
+import { healthIssues, healthOf } from '../health';
 import { Icon } from '../icons';
 
-/** Company view drawer: what needs attention across teams, and which team plans are included. */
-export function CompanyPanel({ company, issues, teams, onSelect, onOpenTeam, onAddTeams, onRemoveTeam, onClose }: {
+/** Company view drawer: what needs attention across teams, which team plans are included, and every team's date log. */
+export function CompanyPanel({ company, issues, teams, onSelect, onOpenTeam, onAddTeams, onRemoveTeam, onClose, dateLog }: {
   company: Company;
   issues: Issue[];
   teams: Array<{ ref: TeamRef; name: string; loaded: boolean; error?: string }>;
@@ -11,11 +13,15 @@ export function CompanyPanel({ company, issues, teams, onSelect, onOpenTeam, onA
   onAddTeams: () => void;
   onRemoveTeam: (ref: TeamRef) => void;
   onClose: () => void;
+  /** Every team's logged date changes, on their own tab. */
+  dateLog?: ReactNode;
 }) {
-  const list = countable(issues).filter((i) => i.severity === 'error' || i.severity === 'warning');
+  const [tab, setTab] = useState<'attention' | 'dates'>('attention');
+  const list = healthIssues(issues);
   const name = (id: string) => teams.find((t) => t.ref.id === id)?.name ?? id;
   const dot = (s: Issue['severity']) => (s === 'error' ? 'var(--risk)' : 'var(--watch)');
-  const total = list.length + company.problems.length;
+  // A clash between teams is listed for both teams, but counted once (healthOf leaves out the copy).
+  const total = healthOf(list, company.problems.length).total;
 
   return (
     <aside className="drawer" aria-label="Teams">
@@ -24,10 +30,17 @@ export function CompanyPanel({ company, issues, teams, onSelect, onOpenTeam, onA
         <button className="icon-btn close-btn" aria-label="Close" onClick={onClose}><Icon name="close" size={16} strokeWidth={1.75} /></button>
       </div>
 
+      {dateLog && (
+        <div className="h-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'attention'} onClick={() => setTab('attention')}>Needs attention</button>
+          <button role="tab" aria-selected={tab === 'dates'} onClick={() => setTab('dates')}>Date log</button>
+        </div>
+      )}
+      {tab === 'dates' && dateLog ? dateLog : <>
       <div className="issue-list">
         {company.problems.map((p, i) => (
           <div key={`p${i}`} className="issue">
-            <span className="dot" style={{ background: 'var(--risk)' }} />
+            <span className="dot" style={{ background: p.severity === 'warning' ? 'var(--watch)' : 'var(--risk)' }} />
             <div className="issue-body"><span className="issue-detail problem">{p.message}</span></div>
           </div>
         ))}
@@ -68,6 +81,7 @@ export function CompanyPanel({ company, issues, teams, onSelect, onOpenTeam, onA
         <span className="faint small">Team plans link to each other with <code>after team:id</code></span>
         <button onClick={onAddTeams} style={{ whiteSpace: 'nowrap', flex: '0 0 auto' }}><Icon name="plus" size={12} /> Add team plans</button>
       </div>
+      </>}
     </aside>
   );
 }

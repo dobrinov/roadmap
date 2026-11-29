@@ -2,6 +2,7 @@ import { uiPhaseColors } from './theme';
 import { useEffect, useState } from 'react';
 import { type Doc, computeIssues, countable, docRange, docToday, isEvent, isSpacePath, parse, parseSpace } from '@gantt/core';
 import type { PlanFile, Platform } from './platform';
+import { healthOf } from './health';
 import { AppMark, Icon } from './icons';
 
 const EXAMPLES = [
@@ -47,7 +48,7 @@ export function Welcome({ platform, connected, onOpen, onNew, onNewSpace }: {
           }
           const doc = parse(f.text);
           const iss = countable(computeIssues(doc));
-          return { path: r.path, name: r.name, title: doc.title ?? r.name, space: false, doc, problems: iss.filter((i) => i.severity === 'error' || i.severity === 'warning').length, errors: iss.filter((i) => i.severity === 'error').length };
+          return { path: r.path, name: r.name, title: doc.title ?? r.name, space: false, doc, problems: healthOf(iss).total, errors: healthOf(iss).errors };
         } catch { return null; }
       }));
       if (live) setCards(out.filter((c): c is Card => !!c));

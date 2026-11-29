@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Day, Doc, Issue, Item } from '@gantt/core';
 import { type LaneMode, blockedItems, isEvent, dependentsOf, formatShort, initiativeStatus, itemTitle, phaseColors, ymd } from '@gantt/core';
-import { fillLayout, msRight, relatedTo, upstreamOf, type Layout, type Row, type Spot } from './layout';
+import { fillLayout, msRight, relatedTo, todayLabelLeft, upstreamOf, type Layout, type Row, type Spot } from './layout';
 import { type DragState, DepLines, Grid, MarkDefs, RowMarks } from './Marks';
 import { type Theme, themedColors, toneColor } from './theme';
 import { Icon } from './icons';
@@ -84,6 +84,32 @@ export function nextPhase(doc: Doc, initiativeId: string, day?: Day): { id: stri
 }
 
 const HEADER_H = 36;
+
+/** An initiative's row as a drop target: where it is, and how many lines it has. */
+export interface LaneRow { id: string; title: string; y: number; h: number; count: number }
+
+/**
+ * Where a bar being dragged up or down would land: which initiative, and which of its lines (`count` is a new line
+ * below the others). Null means it stays where it is.
+ *
+ * It follows the bar, not the pointer: `grabY` is where the pointer went down and `barY` the bar's centre then, so
+ * wherever on the bar it was grabbed, the bar's centre is `y - grabY + barY`. The bar keeps its own line while its
+ * centre is within half a line of it, so a sideways drag (with the hand drifting a few pixels) never changes the
+ * line. Its own row reaches half a line further down, so there is room to drop it on a new line under the others.
+ * `firstLine` is how far below a row's top its first line's centre is; lines are `laneH` apart.
+ */
+export function dropLane(o: { y: number; grabY: number; barY: number; home: { id: string; lane: number }; rows: LaneRow[]; firstLine: number; laneH: number }): { row: LaneRow; lane: number } | null {
+  const centre = o.y - o.grabY + o.barY;
+  const home = o.rows.find((r) => r.id === o.home.id);
+  if (home && centre >= home.y && centre < home.y + home.h + o.laneH / 2) {
+    const lane = Math.max(0, Math.min(home.count, Math.round((centre - home.y - o.firstLine) / o.laneH)));
+    return lane === o.home.lane ? null : { row: home, lane };
+  }
+  const row = o.rows.find((r) => r.id !== o.home.id && centre >= r.y && centre < r.y + r.h);
+  if (!row) return null;
+  // Another initiative: its height is split evenly between its lines and a new one at the bottom.
+  return { row, lane: Math.max(0, Math.min(row.count, Math.floor((centre - row.y) / (row.h / (row.count + 1))))) };
+}
 
 export function Chart(props: ChartProps) {
   const { doc, theme, selected } = props;
@@ -190,6 +216,9 @@ export function Chart(props: ChartProps) {
     const id = el.getAttribute('data-drag')!;
     const it = doc.itemById.get(id);
     if (!it) return;
+    // A drag must not start selecting the page's text (clicks and double-clicks still come through).
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
     const svg = e.currentTarget;
     const edge = (e.target as Element).getAttribute('data-resize');
     const mode = edge === 'start' ? 'resize-start' : edge !== null ? 'resize' : 'move';
@@ -198,17 +227,17 @@ export function Chart(props: ChartProps) {
     const y0 = layout.itemY.get(id);
     const home = layout.rows.find((r) => r.kind === 'initiative' && r.initiativeId === it.initiativeId);
     const homeLane = home && y0 !== undefined ? Math.round((y0 - home.y - layout.rowH.initiative / 2) / layout.laneH) : 0;
+    const grabY = e.clientY - svg.getBoundingClientRect().top;
+    const laneRows: LaneRow[] = layout.rows.filter((r) => r.kind === 'initiative' && !r.undecided && r.initiativeId)
+      .map((r) => ({ id: r.initiativeId!, title: r.title, y: r.y, h: r.h, count: r.lanes?.count ?? 1 }));
     dragRef.current = { id, mode, x0: e.clientX, moved: false, days: 0 };
-    /** Which initiative and line the pointer is over: a row's height is split evenly between its lines and one new line. */
+    /** Which initiative and line the dragged bar is over (see dropLane). */
     const placeAt = (clientY: number) => {
       if (!vertical || y0 === undefined) return null;
       const y = clientY - svg.getBoundingClientRect().top;
-      const row = layout.rows.find((r) => r.kind === 'initiative' && !r.undecided && r.initiativeId && y >= r.y && y < r.y + r.h);
-      if (!row) return null;
-      const count = row.lanes?.count ?? 1;
-      const lane = Math.max(0, Math.min(count, Math.floor((y - row.y) / (row.h / (count + 1)))));
-      if (row.initiativeId === it.initiativeId && lane === homeLane) return null;
-      return { initiativeId: row.initiativeId!, lane, dy: row.y + layout.rowH.initiative / 2 + lane * layout.laneH - y0, title: row.title };
+      const hit = dropLane({ y, grabY, barY: y0, home: { id: it.initiativeId, lane: homeLane }, rows: laneRows, firstLine: layout.rowH.initiative / 2, laneH: layout.laneH });
+      if (!hit) return null;
+      return { initiativeId: hit.row.id, lane: hit.lane, dy: hit.row.y + layout.rowH.initiative / 2 + hit.lane * layout.laneH - y0, title: hit.row.title };
     };
     // Weeks: every phase has its own row, so dragging up or down changes the order (or the initiative).
     const order = mode === 'move' && layout.zoom === 'week' && props.onMovePhase ? phaseSlots(id) : [];
@@ -572,14 +601,18 @@ export function Chart(props: ChartProps) {
     window.addEventListener('pointerup', up);
   };
 
-  /** The hovered phase's link handle, a line being drawn, and × buttons on the lines of the hovered or selected phase. */
-  const LinkEditor = () => {
+  /**
+   * The hovered phase's link handles, a line being drawn, and × buttons on the lines of the hovered or selected phase.
+   * What you press (the lines' wide hit areas, the × buttons, the handles) goes `under` the bars and launches, so it
+   * never covers a launch or a bar's resize end: where they overlap, the bar wins. The line being drawn goes `over`.
+   */
+  const LinkEditor = ({ layer }: { layer: 'under' | 'over' }) => {
     const owner = hover ?? selected;
     const lines = owner ? layout.deps.filter((d) => d.mid && (d.from === owner || d.to === owner) && !d.from.startsWith('#')) : [];
     const handleAt = hover && props.onLink && !link ? endOf(hover) : null;
     const inAt = hover && props.onLink && !link ? startOf(hover) : null;
     const toName = (id: string) => { const it = doc.itemById.get(id); return it ? itemTitle(doc, it) : id; };
-    return (
+    if (layer === 'under') return (
       <g>
         {props.onUnlink && lines.map((d) => {
           const key = `${d.from}>${d.to}`;
@@ -612,6 +645,10 @@ export function Chart(props: ChartProps) {
             <circle cx={inAt.x - 16} cy={inAt.y} r="4.5" fill={theme.surface} stroke={theme.text} strokeWidth="1.5" />
           </g>
         )}
+      </g>
+    );
+    return (
+      <g>
         {link?.to && (() => {
           // The phase it will link to if you let go now: outlined, so it is clear which one it is.
           for (const r of layout.rows) for (const sg of r.segs) {
@@ -703,9 +740,10 @@ export function Chart(props: ChartProps) {
             {layout.months.map((m) => (
               <div key={m.x} className={m.current ? 'month current' : 'month'} style={{ left: m.x, width: m.w }}>{m.label}</div>
             ))}
-            {layout.todayX !== null && <div className="today-label" style={{ left: layout.todayX - 18 }}>Today</div>}
+            {/* Centred on the line, but kept inside the chart so it never reads "day" at either edge (the label is 36px wide). */}
+            {layout.todayX !== null && <div className="today-label" style={{ left: todayLabelLeft(layout.todayX, layout.width) }}>Today</div>}
           </div>
-          <svg width={layout.width} height={layout.height + 8} className="chart-svg" fontFamily={theme.font}
+          <svg width={layout.width} height={layout.height + 8} className={`chart-svg${linkEditing && (hover || selected) ? ' linking' : ''}`} fontFamily={theme.font}
             onMouseMove={onSvgMove} onMouseLeave={() => setPeek(null)} onPointerDown={onPointerDown} onDoubleClick={onSvgDoubleClick} onContextMenu={onSvgDoubleClick}
             onClick={(e) => {
               if ((e.target as Element).closest('[role="button"]') || suppressClick.current) return;
@@ -717,9 +755,10 @@ export function Chart(props: ChartProps) {
             {layout.todayX !== null && <line x1={layout.todayX} x2={layout.todayX} y1={0} y2={layout.height + 8} stroke={theme.text} strokeWidth="1" opacity="0.7" />}
             <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="under" />
             {(props.baseline || props.ghost) && <Overlays doc={doc} layout={layout} theme={theme} ghost={props.ghost ?? null} baseline={props.baseline ?? null} />}
+            {linkEditing && !drag && <LinkEditor layer="under" />}
             {layout.rows.map((r) => <RowMarks key={r.key} row={r} theme={theme} handlers={props.readOnly && !selected ? { ...handlers } : handlers} drag={drag} scale={layout.scale} />)}
             <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="over" />
-            {linkEditing && !drag && <LinkEditor />}
+            {linkEditing && !drag && <LinkEditor layer="over" />}
           </svg>
           {barTip && !busy && !renaming && (
             <div className="bar-tip" role="tooltip" style={{ left: Math.max(4, Math.min(barTip.x, layout.width - 360)), top: HEADER_H + barTip.y - 6 }}><span className="bar-tip-name">{barTip.text}</span>{barTip.when && <span className="bar-tip-when">{barTip.when}</span>}</div>
@@ -779,9 +818,16 @@ export function Chart(props: ChartProps) {
           {cards && ini && iniPop && anchor && (
             <div className="popover" role="dialog" aria-label={ini.title} style={{ left: popX, top: HEADER_H + popY, width: popW }}>
               <div className="popover-head">
-                <span className="chip" style={{ background: toneColor(theme, iniPop.st.tone === 'risk' ? 'watch' : iniPop.st.tone) + '22', color: toneColor(theme, iniPop.st.tone === 'risk' ? 'watch' : iniPop.st.tone) }}>
-                  {{ risk: 'At risk', watch: 'Watch', ok: 'On track', done: 'Done', maybe: 'Not committed' }[iniPop.st.tone]}
-                </span>
+                {(() => {
+                  // Blocked gets its own red chip; other risks read as "At risk" in amber.
+                  const blocked = !!ini.blocked && !ini.maybe && iniPop.st.tone === 'risk';
+                  const c = toneColor(theme, blocked ? 'risk' : iniPop.st.tone === 'risk' ? 'watch' : iniPop.st.tone);
+                  return (
+                    <span className="chip" style={{ background: c + '22', color: c }}>
+                      {blocked ? 'Blocked' : { risk: 'At risk', watch: 'Watch', ok: 'On track', done: 'Done', maybe: 'Not committed' }[iniPop.st.tone]}
+                    </span>
+                  );
+                })()}
                 <button className="icon-btn close-btn" aria-label="Close" onClick={() => props.onSelect(null)}><Icon name="close" size={16} strokeWidth={1.75} /></button>
               </div>
               <div className="popover-title">{ini.title}</div>

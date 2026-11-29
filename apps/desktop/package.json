@@ -1,13 +1,13 @@
 {
   "name": "@gantt/desktop",
   "productName": "Roadmap",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Roadmap: timelines in plain-text files, edited by commenting.",
   "main": "out/main/index.js",
   "scripts": {
-    "dev": "pnpm --filter @gantt/viewer build && electron-vite dev",
-    "build": "pnpm --filter @gantt/viewer build && electron-vite build",
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
     "typecheck": "tsc -p tsconfig.json",
     "notes": "node ../../scripts/release-notes.mjs",
     "dist": "pnpm notes && pnpm build && electron-builder --publish never",
@@ -46,12 +46,6 @@
     "files": [
       "out/**/*",
       "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": "../viewer/dist/viewer.js",
-        "to": "viewer.js"
-      }
     ],
     "fileAssociations": [
       {

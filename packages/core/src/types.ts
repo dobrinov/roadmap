@@ -22,7 +22,11 @@ export interface Brand {
   theme?: 'light' | 'dark';
 }
 
-export type Rule = { kind: 'buffer'; days: number; phase: string; line: number };
+export type Rule = {
+  kind: 'buffer'; days: number; phase: string; line: number;
+  /** Company view: applies only to this team's items (ids "<team>--<id>"). Unset: every item. */
+  team?: string;
+};
 
 export type WhenForm = 'single' | 'range' | 'duration';
 
@@ -45,6 +49,11 @@ export interface Item {
   done: boolean;
   /** A date agreed by all stakeholders (`fixed` in the file). Goal dates, which may move, are the default. */
   fixed: boolean;
+  /**
+   * A buffer or dependency warning someone has looked at and accepted (`accepted "reason"` in the file). The warning
+   * stays in the list, greyed out with the reason, but no longer counts as a problem.
+   */
+  accepted?: string;
   /** 0-based line index in the file. */
   line: number;
   /** [start, end) character offsets of the date expression within the line. */
@@ -66,12 +75,14 @@ export interface Initiative {
   visionId: string;
   items: Item[];
   maybe?: MaybeWindow;
-  /** Flagged as blocked on its heading: `## Title  blocked "reason"`. The reason may be empty. */
+  /** Flagged as blocked on its heading: `## Title  blocked "reason"`. The reason may be empty (`blocked ""`). */
   blocked?: { reason: string };
   /** A planned timeframe written on the heading (`## Title  Jan .. Mar 2027`), with or without phases. */
   window?: { start: Day; end: Day; text: string };
   /** How its phases are laid out on the chart: `## Title  lanes one`. Unset follows the plan's `lanes` line. */
   lanes?: LaneMode;
+  /** Required phases this initiative doesn't need (`## Title  no ga`), so it gets no "has no GA" note. */
+  skips?: string[];
 }
 
 /**
@@ -95,11 +106,25 @@ export interface Vision {
  */
 export interface DateChange {
   id: string;
-  from: { start: Day; end: Day };
-  to: { start: Day; end: Day };
+  from: DateSpan;
+  to: DateSpan;
   /** The day it was logged. */
   on: Day;
   line: number;
+  /** Why it moved: `because "…"`, or a trailing `// comment` (how teams wrote reasons before there was a field). */
+  reason?: string;
+  /** `rescope`: the work itself changed, so a shorter or earlier phase isn't shown as progress. */
+  rescope?: boolean;
+  /** `as "…"`: the phase's name when it was logged, so a later rename doesn't rewrite the log. */
+  name?: string;
+}
+
+/** Logged dates, with the soft end (`~`) and tentative (`?`) marks they had. */
+export interface DateSpan {
+  start: Day;
+  end: Day;
+  softEnd?: boolean;
+  tentative?: boolean;
 }
 
 export interface Diagnostic {
@@ -136,6 +161,8 @@ export interface Doc {
    */
   sections: Array<{ title: string; visionIds: string[]; line: number }>;
   diagnostics: Diagnostic[];
-  /** Reference day used to infer years for "Mon D" dates. */
+  /** The first day of `yearWindow`. */
   refDay: Day;
+  /** Where dates written without a year are placed: the `range`, or the twelve months around today (see `resolveYear`). */
+  yearWindow: { start: Day; end: Day };
 }
