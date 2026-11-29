@@ -251,7 +251,7 @@ button{font-family:inherit;cursor:pointer}
 
           <!-- rows -->
           <div style="position: absolute; top: 34px; left: 0; right: 0">
-            <sc-for list="{{ rows }}" as="row" hint-placeholder-count="9">
+            <sc-for list="{{ rows }}" as="row" key="key" hint-placeholder-count="9">
               <div style="{{ row.style }}">
                 <div style="{{ row.labStyle }}">
                   <sc-if value="{{ row.chip }}" hint-placeholder-val="{{ false }}">
@@ -275,7 +275,7 @@ button{font-family:inherit;cursor:pointer}
                   <sc-for list="{{ row.ghosts }}" as="g">
                     <div class="bar" style="{{ g.style }}" aria-hidden="true"></div>
                   </sc-for>
-                  <sc-for list="{{ row.bars }}" as="b">
+                  <sc-for list="{{ row.bars }}" as="b" key="id">
                     <div class="{{ b.cls }}" style="{{ b.style }}" onPointerDown="{{ b.down }}" title="{{ b.title }}">
                       <span class="t">{{ b.label }}</span>
                       <sc-if value="{{ b.badge }}" hint-placeholder-val="{{ false }}">
@@ -283,7 +283,7 @@ button{font-family:inherit;cursor:pointer}
                       </sc-if>
                     </div>
                   </sc-for>
-                  <sc-for list="{{ row.diamonds }}" as="dm">
+                  <sc-for list="{{ row.diamonds }}" as="dm" key="id">
                     <div style="{{ dm.style }}" title="{{ dm.title }}">
                       <span style="{{ dm.shape }}"></span>
                       <span style="font-size: 12px; font-weight: 500; color: #166534; white-space: nowrap">{{ dm.label }}</span>
@@ -738,28 +738,32 @@ function layout(groups, view, opts) {
   var rows = [], pos = {}, y = 0;
   groups.forEach(function (g, gi) {
     var shut = opts.open && opts.open.indexOf(gi) < 0;
-    if (view === 'Q') {
+    var Q = view === 'Q';
+    if (Q) {
       var h = 56;
       var dms = g.items.filter(function (it) { return it.launch; }).map(function (it, i) {
         var top = i % 2 === 0 ? 8 : 30;
         pos[it.launch.id] = { top: y + top, h: 18, l: pct(it.launch.at), px: 90 };
         return diamond(it.launch, top, 18, it.name.split(' ').slice(0, 2).join(' ') + ' · ' + fmt(it.launch.at));
       });
-      rows.push({ group: false, name: g.name, h: h, bars: [], ghosts: [], diamonds: dms, links: [], bold: true });
+      // Same key as the goal's header row in the other views, so its launches move rather than jump.
+      rows.push({ key: 'g' + gi, group: false, name: g.name, h: h, bars: [], ghosts: [], diamonds: dms, links: [], bold: true });
       y += h;
-      return;
+      shut = true;
     }
     // A collapsed goal keeps its header row and shows a summary: one span bar plus its launches.
     var gs = [], gd = [];
-    if (shut) {
+    if (shut && !Q) {
       var s0 = Infinity, e0 = -Infinity;
       g.items.forEach(function (it) { it.phases.forEach(function (p) { s0 = Math.min(s0, p.s); e0 = Math.max(e0, p.e); }); });
       var sl = pct(s0), sw = Math.max(0.6, pct(e0) - sl);
       gs = [{ id: 'goal-' + gi, l: sl, w: sw, top: 13, bh: 10, cls: 'bar', style: 'left:' + sl + '%;width:' + sw + '%;top:13px;height:10px;padding:0;background:#E4E4E7;border:0;border-radius:999px;', label: '', title: g.name + ': ' + fmt(s0) + ' – ' + fmt(e0), badge: '', badgeStyle: '' }];
       gd = g.items.filter(function (it) { return it.launch; }).map(function (it) { return diamond(it.launch, 9, 18, fmt(it.launch.at) + (it.launch.q ? '?' : '')); });
     }
-    rows.push({ group: true, name: g.name, h: 36, bars: gs, ghosts: [], diamonds: gd, links: [], shut: shut });
-    y += 36;
+    if (!Q) {
+      rows.push({ key: 'g' + gi, group: true, name: g.name, h: 36, bars: gs, ghosts: [], diamonds: gd, links: [], shut: shut });
+      y += 36;
+    }
     g.items.forEach(function (it) {
       var W = view === 'W';
       // lanes: in Weeks every phase gets its own; otherwise overlapping work stacks
@@ -836,7 +840,8 @@ function layout(groups, view, opts) {
       }
       pos['row:' + it.id] = { top: y, h: h, full: true };
       if (shut) h = 0;
-      rows.push({ group: false, name: it.name, blocked: !!it.blocked, h: h, bars: bars, ghosts: [], diamonds: dms, links: links, shut: shut });
+      // In Quarters the initiative rows stay, folded to nothing, so they animate like a collapsed goal.
+      rows.push({ key: it.id, group: false, name: it.name, blocked: !!it.blocked, h: h, bars: bars, ghosts: [], diamonds: dms, links: links, shut: shut });
       y += h;
     });
   });
@@ -847,7 +852,7 @@ function diamond(ln, top, h, label) {
     ? 'width:12px;height:12px;transform:rotate(45deg);background:#16A34A;border-radius:2px;flex-shrink:0'
     : 'width:10px;height:10px;transform:rotate(45deg);border:2px dashed #16A34A;background:#fff;border-radius:2px;flex-shrink:0';
   return {
-    style: 'position:absolute;left:' + pct(ln.at) + '%;top:' + top + 'px;height:' + h + 'px;margin-left:-8px;display:flex;align-items:center;gap:7px;transition:left .45s cubic-bezier(.2,.8,.2,1)',
+    id: ln.id, style: 'position:absolute;left:' + pct(ln.at) + '%;top:' + top + 'px;height:' + h + 'px;margin-left:-8px;display:flex;align-items:center;gap:7px;transition:left .45s cubic-bezier(.2,.8,.2,1)',
     shape: shape, label: label, title: ln.fixed ? 'Agreed date' : 'Goal date'
   }
 }
@@ -890,7 +895,7 @@ var CROSS = [
 function companyLayout(st, g, sel) {
   var cm = companyModel(st, g), rows = [], pos = {}, y = 0, geo = {};
   TEAMS.forEach(function (t) {
-    rows.push({ group: true, name: t.name, file: t.file, chip: 'width:10px;height:10px;border-radius:3px;flex-shrink:0;background:' + t.bd, h: 36, bars: [], ghosts: [], diamonds: [], links: [] });
+    rows.push({ key: 'team:' + t.id, group: true, name: t.name, file: t.file, chip: 'width:10px;height:10px;border-radius:3px;flex-shrink:0;background:' + t.bd, h: 36, bars: [], ghosts: [], diamonds: [], links: [] });
     y += 36;
     cm[t.id].forEach(function (it) {
       var h = 38, top = 8, bh = 22, l = pct(it.s), wd = Math.max(0.6, pct(it.e) - l);
@@ -899,7 +904,7 @@ function companyLayout(st, g, sel) {
       var k = it.done ? KIND.done : 'background:' + t.bg + ';border:1.5px solid ' + t.bd + ';color:' + t.fg + ';';
       var bars = [{ id: it.id, l: l, w: wd, top: top, bh: bh, cls: 'bar', style: 'left:' + l + '%;width:' + wd + '%;top:' + top + 'px;height:' + bh + 'px;font-size:11.5px;' + k, label: fmt(it.s) + ' – ' + fmt(it.e), title: it.name, badge: '', badgeStyle: '' }];
       var dms = it.launch ? [diamond({ at: it.launch, fixed: it.fixed }, top, bh, fmt(it.launch) + (it.q ? '?' : ''))] : [];
-      rows.push({ group: false, name: it.name, h: h, bars: bars, ghosts: [], diamonds: dms, links: [], team: t.id });
+      rows.push({ key: 'team:' + it.id, group: false, name: it.name, h: h, bars: bars, ghosts: [], diamonds: dms, links: [], team: t.id });
       y += h;
     });
   });

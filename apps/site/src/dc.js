@@ -97,8 +97,10 @@ function build(node, scope, inSvg, key) {
     const m = ONLY_HOLE.exec(node.getAttribute('list') || '');
     const list = (m && lookup(m[1], scope)) || [];
     const as = node.getAttribute('as') || 'item';
+    // key="field" keys each item by item[field], so an item keeps its elements when the list changes shape
+    const by = node.getAttribute('key');
     return createElement(Fragment, { key }, ...list.map((item, i) =>
-      createElement(Fragment, { key: i }, ...children(node, Object.assign(Object.create(scope), { [as]: item }), inSvg))));
+      createElement(Fragment, { key: by && item && item[by] != null ? 'k:' + item[by] : i }, ...children(node, Object.assign(Object.create(scope), { [as]: item }), inSvg))));
   }
   const svg = inSvg || tag === 'svg';
   const kids = children(node, scope, svg);
