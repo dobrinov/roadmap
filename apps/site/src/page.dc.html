@@ -57,6 +57,7 @@ button{font-family:inherit;cursor:pointer}
 .tb.on{background:#fff;color:#18181B;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .line{display:block;width:100%;text-align:left;border:0;background:transparent;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:11.5px;line-height:20px;padding:0 12px;white-space:pre;color:#3F3F46;border-radius:4px;min-height:20px}
 .line:hover{background:#F4F4F5}
+.dep{opacity:0;transition:opacity .2s}.drow:hover .dep,.dep.on{opacity:1}
 .opt{display:block;width:100%;text-align:left;border:1px solid #E4E4E7;background:#fff;border-radius:10px;padding:10px 12px;font-size:13px;color:#18181B}
 .opt:hover:not(:disabled){border-color:#18181B}
 .opt:disabled{cursor:default;opacity:.6}
@@ -267,9 +268,9 @@ button{font-family:inherit;cursor:pointer}
                     <span class="hide-md" style="font-size: 10px; font-weight: 700; letter-spacing: .04em; color: #B91C1C; background: #FEE2E2; border-radius: 4px; padding: 2px 5px; flex-shrink: 0">BLOCKED</span>
                   </sc-if>
                 </div>
-                <div style="flex: 1; min-width: 0; position: relative; height: 100%">
+                <div class="drow" style="flex: 1; min-width: 0; position: relative; height: 100%">
                   <sc-for list="{{ row.links }}" as="lk">
-                    <div style="{{ lk.style }}" aria-hidden="true"></div>
+                    <div class="{{ lk.cls }}" style="{{ lk.style }}" aria-hidden="true"></div>
                   </sc-for>
                   <sc-for list="{{ row.ghosts }}" as="g">
                     <div class="bar" style="{{ g.style }}" aria-hidden="true"></div>
@@ -790,8 +791,10 @@ function layout(groups, view, opts) {
       }
       // dependency links (elbow connectors drawn from plain positioned segments)
       var links = [], strong = opts.depsFocus;
+      // Lines stay hidden until the row is hovered, unless the step is about them or a link is broken (red).
+      var on = function (c) { return strong || c === '#DC2626' ? 'dep on' : 'dep'; };
       function seg(c, w, l, t, wd, ht) {
-        links.push({ style: 'position:absolute;pointer-events:none;background:' + c + ';left:' + l + ';top:' + t + 'px;width:' + wd + ';height:' + ht + ';transition:left .45s cubic-bezier(.2,.8,.2,1),width .45s cubic-bezier(.2,.8,.2,1),top .45s ease,height .45s ease' });
+        links.push({ cls: on(c), style: 'position:absolute;pointer-events:none;background:' + c + ';left:' + l + ';top:' + t + 'px;width:' + wd + ';height:' + ht + ';transition:left .45s cubic-bezier(.2,.8,.2,1),width .45s cubic-bezier(.2,.8,.2,1),top .45s ease,height .45s ease' });
       }
       function connect(a, b, c) {
         var w = strong ? 2 : 1.5;
@@ -803,7 +806,7 @@ function layout(groups, view, opts) {
         // into the successor's start
         var l = Math.min(xm, b.x1), r = Math.max(xm, b.x1);
         seg(c, w, l + '%', b.y - w / 2, (r - l) + '%', w + 'px');
-        links.push({ style: 'position:absolute;pointer-events:none;width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:6px solid ' + c + ';left:' + b.x1 + '%;top:' + (b.y - 4) + 'px;margin-left:-6px;transition:left .45s cubic-bezier(.2,.8,.2,1),top .45s ease' });
+        links.push({ cls: on(c), style: 'position:absolute;pointer-events:none;width:0;height:0;border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:6px solid ' + c + ';left:' + b.x1 + '%;top:' + (b.y - 4) + 'px;margin-left:-6px;transition:left .45s cubic-bezier(.2,.8,.2,1),top .45s ease' });
       }
       it.phases.forEach(function (p) {
         (p.after || []).forEach(function (aid) {
