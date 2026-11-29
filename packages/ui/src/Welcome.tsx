@@ -51,7 +51,9 @@ export function Welcome({ platform, connected, onOpen, onNew, onNewSpace }: {
           return { path: r.path, name: r.name, title: doc.title ?? r.name, space: false, doc, problems: healthOf(iss).total, errors: healthOf(iss).errors };
         } catch { return null; }
       }));
-      if (live) setCards(out.filter((c): c is Card => !!c));
+      // Company roadmaps go last: opening one and then a team plan from it would otherwise reshuffle the list.
+      const found = out.filter((c): c is Card => !!c);
+      if (live) setCards([...found.filter((c) => !c.space), ...found.filter((c) => c.space)]);
     }).catch(() => {});
     return () => { live = false; };
   }, [platform]);
