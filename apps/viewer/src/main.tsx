@@ -22,7 +22,7 @@ if (data && host) {
   createRoot(host).render(<Viewer text={data.text} logo={data.logo} mode={data.theme ?? 'light'} company={!!data.company} view={data.view} allDeps={!!data.deps} />);
 }
 
-// 2) Embed: <plan-chart src="roadmap.plan"></plan-chart> (or the plan text inside the tag).
+// 2) Embed: <plan-chart src="roadmap.roadmap"></plan-chart> (or the plan text inside the tag).
 class PlanChart extends HTMLElement {
   private root?: Root;
   static get observedAttributes() { return ['src', 'theme']; }

@@ -1,9 +1,9 @@
-# The `.plan` file format
+# The `.roadmap` file format
 
 A plan is a plain-text file. One line per piece of work, so every change is a one-line diff
 that you can review, revert, keep in git or send to someone.
 
-Plans used to be saved as `.gantt` (and company views as `.ganttspace`). The app still opens those files; new ones are saved as `.plan` and `.planspace`.
+Plans used to be saved as `.plan`, and before that `.gantt` (company views as `.ganttspace`). The app still opens those files; new ones are saved as `.roadmap`, and company views as `.planspace`.
 
 ```plan
 plan "Payments"
@@ -151,7 +151,7 @@ Plan health lists the most serious first: agreed dates at risk, then other probl
 
 ## Company view (`.planspace`)
 
-A `.planspace` file combines several team plans into one company roadmap. It only lists the plans; each team keeps editing its own `.plan` file.
+A `.planspace` file combines several team plans into one company roadmap. It only lists the plans; each team keeps editing its own `.roadmap` file.
 
 ```
 space "Company roadmap"
@@ -160,8 +160,8 @@ range Aug 2026 .. Jun 2027            // optional
 brand name "Acme"                     // optional, like in a plan
 rule buffer 2w before ga              // optional: a rule for every team
 
-team payments  payments-h2.plan  "Payments"
-team platform  ../platform/platform.plan
+team payments  payments-h2.roadmap  "Payments"
+team platform  ../platform/platform.roadmap
 ```
 
 `team <id> <path> ["Name"]`: the path is relative to the `.planspace` file; the name defaults to the plan's title.

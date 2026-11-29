@@ -8,7 +8,7 @@ import { Icon } from '../icons';
 
 const FORMATS: Array<{ kind: ExportKind; name: string; desc: string }> = [
   { kind: 'html', name: 'HTML', desc: 'One interactive file. Zoom, hover and click work offline, no server needed.' },
-  { kind: 'js', name: 'Embed', desc: 'A script that shows any .plan file inside Confluence, Notion or your own pages.' },
+  { kind: 'js', name: 'Embed', desc: 'A script that shows any .roadmap file inside Confluence, Notion or your own pages.' },
   { kind: 'svg', name: 'SVG', desc: 'A sharp picture for docs, Figma and slides. Text stays selectable.' },
   { kind: 'png', name: 'PNG', desc: 'An image at 2× for Slack, email and presentations.' },
 ];
@@ -36,7 +36,7 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
   const svg = useMemo(() => exportSvg(doc, {
     view, theme: exportTheme, logo, dependencies: deps, todayLine: today, legend, transparent: look === 'transparent',
   }), [doc, view, exportTheme, logo, deps, today, legend, look]);
-  const base = file.name.replace(/\.(plan|gantt)(space)?$/i, '');
+  const base = file.name.replace(/\.(roadmap|(plan|gantt)(space)?)$/i, '');
   const formats = view.company ? FORMATS.filter((f) => f.kind !== 'js') : FORMATS;
   const current = FORMATS.find((f) => f.kind === kind)!;
 
@@ -55,7 +55,7 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
       } else if (kind === 'js') {
         ok = await platform.saveExport('plan-embed.js', 'js', await platform.viewerScript());
       }
-      setStatus(ok ? (kind === 'js' ? 'Saved. Paste this next to your .plan file:' : 'Saved.') : '');
+      setStatus(ok ? (kind === 'js' ? 'Saved. Paste this next to your .roadmap file:' : 'Saved.') : '');
     } catch (e) {
       setStatus(`Export failed: ${(e as Error).message}`);
     }

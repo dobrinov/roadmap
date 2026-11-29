@@ -78,7 +78,7 @@ function calmColours(f: Record<string, string>): boolean {
   try { if (localStorage.getItem(DONE)) return false; localStorage.setItem(DONE, '1'); } catch { return false; }
   let changed = false;
   for (const [name, text] of Object.entries(f)) {
-    if (!name.endsWith('.plan')) continue;
+    if (!/\.(roadmap|plan)$/.test(name)) continue;
     const lines = text.split('\n');
     const phase = (l: string) => /^phase\s+(\S+)\s+"[^"]*"\s+(\S+)\s+(\S+)/.exec(l);
     const colours = new Set(lines.map(phase).filter(Boolean).map((m) => m![2]));
@@ -111,7 +111,7 @@ function workReleaseColours(f: Record<string, string>): boolean {
   const RELEASE = new Set(['beta', 'pilot', 'rollout', 'ga', 'launch', 'live', 'release', 'ship']);
   let changed = false;
   for (const [name, text] of Object.entries(f)) {
-    if (!name.endsWith('.plan')) continue;
+    if (!/\.(roadmap|plan)$/.test(name)) continue;
     let touched = false;
     const next = text.split('\n').map((l) => {
       const m = /^(phase\s+(\S+)\s+"([^"]*)"\s+)(\S+)(\s.*)$/.exec(l);
@@ -166,7 +166,7 @@ export function createBrowserPlatform(): Platform {
   return {
     kind: 'web',
     async openFile() {
-      const f = await pickFile('.plan,.planspace,.gantt,.ganttspace,text/plain');
+      const f = await pickFile('.roadmap,.planspace,.plan,.gantt,.ganttspace,text/plain');
       if (!f) return null;
       const text = await f.text();
       const all = files();
@@ -195,7 +195,7 @@ export function createBrowserPlatform(): Platform {
     async createFile(name, text) {
       const all = files();
       let path = name;
-      for (let n = 2; all[path] !== undefined; n++) path = name.replace(/\.((plan|gantt)(space)?)$/, `-${n}.$1`);
+      for (let n = 2; all[path] !== undefined; n++) path = name.replace(/\.(roadmap|(plan|gantt)(space)?)$/, `-${n}.$1`);
       all[path] = text;
       write(FILES, all);
       record(path, text, { author: 'you', source: 'new', message: 'Created the plan' });
@@ -218,7 +218,7 @@ export function createBrowserPlatform(): Platform {
       return { path, name: path, text };
     },
     async pickPlans() {
-      const picked = await pickFiles('.plan,.gantt,text/plain', true);
+      const picked = await pickFiles('.roadmap,.plan,.gantt,text/plain', true);
       const all = files();
       for (const f of picked) all[f.name] = await f.text();
       write(FILES, all);
@@ -227,7 +227,7 @@ export function createBrowserPlatform(): Platform {
     async createSpace() {
       // Every plan stored in this browser becomes a team.
       const all = files();
-      const plans = Object.keys(all).filter((p) => /\.(plan|gantt)$/.test(p));
+      const plans = Object.keys(all).filter((p) => /\.(roadmap|plan|gantt)$/.test(p));
       const taken: string[] = [];
       const teams = plans.map((p) => { const id = teamIdFor(p, taken); taken.push(id); return { id, path: p, name: parse(all[p]!).title }; });
       return this.createFile('company.planspace', newSpaceText('Company roadmap', teams));

@@ -224,17 +224,17 @@ today 2026-11-27
 year starts Feb
 range Aug 2026 .. Jul 2027
 
-team shop      shop.plan      "Shopping"
-team delivery  delivery.plan  "Delivery"
-team platform  platform.plan  "Platform"
-team data      data.plan      "Data and pricing"
+team shop      shop.roadmap      "Shopping"
+team delivery  delivery.roadmap  "Delivery"
+team platform  platform.roadmap  "Platform"
+team data      data.roadmap      "Data and pricing"
 `;
 
 /** The example company: file name → text. */
 export const SAMPLE_COMPANY: Record<string, string> = {
   'company.planspace': SAMPLE_SPACE,
-  'shop.plan': SAMPLE_PLAN,
-  'delivery.plan': SAMPLE_DELIVERY,
-  'platform.plan': SAMPLE_PLATFORM,
-  'data.plan': SAMPLE_DATA,
+  'shop.roadmap': SAMPLE_PLAN,
+  'delivery.roadmap': SAMPLE_DELIVERY,
+  'platform.roadmap': SAMPLE_PLATFORM,
+  'data.roadmap': SAMPLE_DATA,
 };

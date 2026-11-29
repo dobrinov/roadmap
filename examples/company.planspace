@@ -3,7 +3,7 @@ today 2026-11-27
 year starts Feb
 range Aug 2026 .. Jul 2027
 
-team shop      shop.plan      "Shopping"
-team delivery  delivery.plan  "Delivery"
-team platform  platform.plan  "Platform"
-team data      data.plan      "Data and pricing"
+team shop      shop.roadmap      "Shopping"
+team delivery  delivery.roadmap  "Delivery"
+team platform  platform.roadmap  "Platform"
+team data      data.roadmap      "Data and pricing"

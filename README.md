@@ -49,12 +49,12 @@ Timelines that live in plain-text files. Comment on the chart, and Claude update
 
 ![The plan in dark mode](docs/screenshots/dark.png)
 
-The file format is documented in [docs/format.md](docs/format.md). The examples are an online grocer, Example Inc.: see [examples/shop.plan](examples/shop.plan) and the company view of all four teams, [examples/company.planspace](examples/company.planspace).
+The file format is documented in [docs/format.md](docs/format.md). The examples are an online grocer, Example Inc.: see [examples/shop.roadmap](examples/shop.roadmap) and the company view of all four teams, [examples/company.planspace](examples/company.planspace).
 
 ## For people using it
 
 1. Download the installer for your computer (`.dmg` for Mac, `.exe` for Windows) and open it.
-2. Open Roadmap and choose **New plan**, or double-click any `.plan` file. To see several teams together, choose **Company view…** and pick their plans.
+2. Open Roadmap and choose **New plan**, or double-click any `.roadmap` file. To see several teams together, choose **Company view…** and pick their plans.
 3. To let Claude draft and edit plans, open **Customise** (the sliders icon) → **Claude** and paste a Claude API key. It's stored in your system keychain.
 
 Plans are ordinary files. Put them in a shared drive or a git repository and everyone sees the same thing. If someone edits a file elsewhere (a text editor, a git pull, Claude Code), the app updates straight away and records the change in history.
@@ -86,7 +86,7 @@ If Electron's binary fails to download, run `node node_modules/electron/install.
 ### Layout
 
 ```
-packages/core     The .plan and .planspace parsers, scheduling, plan-health checks, edits, diffs. Pure TypeScript, no dependencies.
+packages/core     The .roadmap and .planspace parsers, scheduling, plan-health checks, edits, diffs. Pure TypeScript, no dependencies.
 packages/ui       React UI: chart, popovers, panels, presentation, export, themes. Talks to its host only via `Platform`.
 packages/agent    Claude integration: turns a comment or a problem into file edits, using a small set of tools.
 apps/desktop      Electron shell: files, file watching, history, keychain, menus, installers, auto-update.
@@ -98,7 +98,7 @@ apps/viewer       A standalone read-only viewer, bundled into HTML exports and t
 
 - **Electron for the desktop app.** Everything is TypeScript: the chart, the parser and the Claude agent run unchanged in the desktop app today and in a server or browser for the web version tomorrow. That is the same approach Figma takes. Installers come from electron-builder (signed `.dmg` and `.exe` once certificates are added), and updates arrive through electron-updater.
 - **The file is the source of truth.** Every edit (yours, Claude's, or one made outside the app) is a minimal change to the text that keeps ids, comments and alignment. History is stored next to the app, so the folder you share stays clean.
-- **`Platform` interface (`packages/ui/src/platform.ts`).** The UI never touches the file system or network directly. The desktop implements it over IPC; a hosted web version implements it over an API, with company accounts, shared workspaces and real-time collaboration. `.plan` files stay exportable and importable, like `.fig` files.
+- **`Platform` interface (`packages/ui/src/platform.ts`).** The UI never touches the file system or network directly. The desktop implements it over IPC; a hosted web version implements it over an API, with company accounts, shared workspaces and real-time collaboration. `.roadmap` files stay exportable and importable, like `.fig` files.
 - **Claude.** The agent uses `claude-opus-5-5` through the Anthropic SDK's tool runner. Its tools are `shift_item` (moves dependents, never fixed dates), `set_flag`, `edit_lines`, `check_plan` and, in replan mode, `propose_option`. Every result is re-parsed, and a broken file is never saved. Server-side refusal fallbacks are enabled. On desktop the API key lives in the OS keychain; the hosted version will call Claude from its own backend.
 
 ### Roadmap

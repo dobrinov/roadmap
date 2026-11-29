@@ -54,14 +54,14 @@ export function NewPlanDialog({ platform, brand, description = '', connected, on
       setError('');
       setBusy('Reading your note…');
       const res = await platform.askClaude({
-        path: `${slugify(name)}.plan`, text, mode: 'edit',
+        path: `${slugify(name)}.roadmap`, text, mode: 'edit',
         instruction: `This is a brand-new, empty plan. Draft it from the person's description below. Replace the placeholder vision and initiative with real ones: one or more visions (# headings) for the goals, and an initiative (## heading) for each piece of work they mention. Give each initiative phases from the plan's process, starting no earlier than today, in a sensible order with realistic lengths, linked with ids and \`after\`. Use an external wait (\`by …\`) for anything they say depends on someone else, such as a review or an approval. Put a date they mention on the matching launch, and only mark it \`fixed\` if they say it is agreed. Anything they're unsure about goes under a "# Undecided" vision as \`## Title maybe\`. Keep the header lines as they are.\n\nDescription: "${description}"`,
       }, setBusy);
       setBusy('');
       if (!res.ok || !res.text) { setError(res.error ?? res.summary ?? 'Claude couldn’t draft it.'); return; }
       text = res.text;
     }
-    const f = await platform.createFile(`${slugify(name)}.plan`, text);
+    const f = await platform.createFile(`${slugify(name)}.roadmap`, text);
     if (f) { onCreated(f, useDraft ? { template: empty } : undefined); onClose(); }
   };
 

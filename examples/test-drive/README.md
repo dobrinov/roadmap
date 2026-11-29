@@ -1,10 +1,10 @@
 # Test drive: Lumen
 
-A made-up bank with four teams, built to show every feature. Open `cards.plan` for a single plan, and `company.planspace` for the company view.
+A made-up bank with four teams, built to show every feature. Open `cards.roadmap` for a single plan, and `company.planspace` for the company view.
 
 Every plan pins `today 2026-11-27` so the warnings stay the same while you test. Delete that line to use the real date.
 
-## cards.plan: one plan, every feature
+## cards.roadmap: one plan, every feature
 
 | Where | What it shows |
 |---|---|

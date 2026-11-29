@@ -73,11 +73,11 @@ export function parseSpace(text: string, opts: { today?: Day } = {}): Space {
     const id = toks[1]?.text;
     const path = toks[2]?.text;
     if (!id || toks[1]!.quoted || !TEAM_ID.test(id)) {
-      diagnostics.push({ line: ln, severity: 'error', message: 'team needs a short id, e.g. team payments payments.plan' });
+      diagnostics.push({ line: ln, severity: 'error', message: 'team needs a short id, e.g. team payments payments.roadmap' });
       return;
     }
     if (!path) {
-      diagnostics.push({ line: ln, severity: 'error', message: `team ${id} needs the path of its .plan file` });
+      diagnostics.push({ line: ln, severity: 'error', message: `team ${id} needs the path of its .roadmap file` });
       return;
     }
     if (teams.some((t) => t.id === id)) {
@@ -103,10 +103,10 @@ export function newSpaceText(title: string, teams: Array<{ id: string; path: str
   ].join('\n');
 }
 
-/** A team id from a file name: "payments-h2.plan" → "payments-h2". */
+/** A team id from a file name: "payments-h2.roadmap" → "payments-h2". */
 export function teamIdFor(fileName: string, taken: Iterable<string> = []): string {
   const used = new Set(taken);
-  const base = fileName.replace(/\.(plan|gantt)$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'team';
+  const base = fileName.replace(/\.(roadmap|plan|gantt)$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'team';
   let id = base;
   for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
   return id;

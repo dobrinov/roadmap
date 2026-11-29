@@ -8,6 +8,7 @@ hasn't seen yet after it updates, and the newest section becomes the release not
 
 ## 0.2.0 — 2026-11-28
 
+- **Plans are saved as `.roadmap`.** New plans get the `.roadmap` extension. Existing `.plan` and `.gantt` files still open.
 - **Dates land in the right year.** A date written without a year now goes where it falls inside the plan's dates, so "Nov .. Dec 2027" and "Nov 9 .. Feb 2" mean what you'd expect. The plan warns when work falls outside the chart, or is marked done but hasn't started yet.
 - **Date fields in the phase card** read dates the same way the file does, and end dates always land after their start.
 - **Say why a date moved.** When you log a change, you can add a reason and mark it as a re-scope. Reasons show in the Date log, when you copy it, and on the "Dates that moved" slide. Moving the same phase twice in a day gives one entry, not two.

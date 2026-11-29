@@ -3,7 +3,7 @@ today 2026-11-27
 year starts Apr
 range Sep 2026 .. Aug 2027
 
-team cards     cards.plan     "Cards"
-team platform  platform.plan  "Platform"
-team risk      risk.plan      "Risk and compliance"
-team growth    growth.plan    "Growth"
+team cards     cards.roadmap     "Cards"
+team platform  platform.roadmap  "Platform"
+team risk      risk.roadmap      "Risk and compliance"
+team growth    growth.roadmap    "Growth"
