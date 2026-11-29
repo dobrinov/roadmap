@@ -6,6 +6,7 @@ import { SAMPLE_COMPANY, SAMPLE_PLAN, newSpaceText, parse, teamIdFor } from '@ga
 import {
   addRecent, getApiKey, getHistory, getSettings, recordRevision, setApiKey, setBaseline, updateSettings, writeAtomic,
 } from './store';
+import windowIcon from '../../build/icon.png?asset';
 import { check as checkForUpdates, currentUpdateState, installNow, setupUpdates } from './updates';
 
 const isMac = process.platform === 'darwin';
@@ -25,7 +26,7 @@ function readPlan(path: string): PlanFile {
   return { path, name: basename(path), text };
 }
 
-const PLAN_FILE = /\.(plan|gantt)(space)?$/i;
+const PLAN_FILE = /\.(roadmap|plan(space)?|gantt(space)?)$/i;
 const watchers: FSWatcher[] = [];
 /** What the app itself last wrote (or read) per file, so its own saves aren't reported as outside changes. */
 const lastWritten = new Map<string, string>();
@@ -75,7 +76,7 @@ const relPath = (from: string, to: string) => {
 async function pickPlanFiles(defaultDir?: string): Promise<string[]> {
   const r = await dialog.showOpenDialog(win!, {
     title: 'Choose team plans', buttonLabel: 'Choose', defaultPath: defaultDir,
-    properties: ['openFile', 'multiSelections'], filters: [{ name: 'Plans', extensions: ['plan', 'gantt'] }],
+    properties: ['openFile', 'multiSelections'], filters: [{ name: 'Plans', extensions: ['roadmap', 'plan', 'gantt'] }],
   });
   return r.canceled ? [] : r.filePaths;
 }
@@ -94,7 +95,7 @@ function sendOpen(path: string) {
 }
 
 async function showOpenDialog(): Promise<PlanFile | null> {
-  const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'Plans and company views', extensions: ['plan', 'planspace', 'gantt', 'ganttspace'] }, { name: 'All files', extensions: ['*'] }] });
+  const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'Plans and company views', extensions: ['roadmap', 'planspace', 'plan', 'gantt', 'ganttspace'] }, { name: 'All files', extensions: ['*'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
   const f = readPlan(r.filePaths[0]);
   lastWritten.set(f.path, f.text);
@@ -135,9 +136,9 @@ function registerIpc() {
     return { path, name: basename(path), text };
   });
   ipcMain.handle('file:create', async (_e, suggested: string, text: string) => {
-    const r = await dialog.showSaveDialog(win!, { defaultPath: join(app.getPath('documents'), suggested), filters: [{ name: 'Plans', extensions: ['plan'] }] });
+    const r = await dialog.showSaveDialog(win!, { defaultPath: join(app.getPath('documents'), suggested), filters: [{ name: 'Plans', extensions: ['roadmap'] }] });
     if (r.canceled || !r.filePath) return null;
-    const path = extname(r.filePath) ? r.filePath : `${r.filePath}.plan`;
+    const path = extname(r.filePath) ? r.filePath : `${r.filePath}.roadmap`;
     lastWritten.set(path, text);
     writeAtomic(path, text);
     recordRevision(path, text, { author: 'you', source: 'new', message: 'Created the plan' });
@@ -197,7 +198,7 @@ function registerIpc() {
   ipcMain.on('agent:cancel', () => agentAbort?.abort());
 
   ipcMain.handle('export:save', async (_e, name: string, kind: string, data: string | Uint8Array) => {
-    const filters = { svg: ['svg'], png: ['png'], html: ['html'], js: ['js'], plan: ['plan'] }[kind] ?? ['*'];
+    const filters = { svg: ['svg'], png: ['png'], html: ['html'], js: ['js'], plan: ['roadmap'] }[kind] ?? ['*'];
     const r = await dialog.showSaveDialog(win!, { defaultPath: join(app.getPath('documents'), name), filters: [{ name: kind.toUpperCase(), extensions: filters }] });
     if (r.canceled || !r.filePath) return false;
     writeAtomic(r.filePath, typeof data === 'string' ? data : Buffer.from(data));
@@ -250,6 +251,8 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 720, minHeight: 480, show: false,
     title: 'Roadmap',
+    // Windows and Linux show it in the title bar and taskbar; on a Mac the app bundle's icon is used.
+    ...(isMac ? {} : { icon: windowIcon }),
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#111113' : '#FFFFFF',
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true },
@@ -287,7 +290,7 @@ function buildMenu() {
         { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: async () => { const f = await showOpenDialog(); if (f) send({ kind: 'open', file: f }); } },
         {
           label: 'Open Example Plan', click: async () => {
-            const r = await dialog.showSaveDialog(win!, { defaultPath: join(app.getPath('documents'), 'example-inc.plan'), message: 'Save the example plan where you like' });
+            const r = await dialog.showSaveDialog(win!, { defaultPath: join(app.getPath('documents'), 'example-inc.roadmap'), message: 'Save the example plan where you like' });
             if (r.canceled || !r.filePath) return;
             writeAtomic(r.filePath, SAMPLE_PLAN);
             sendOpen(r.filePath);
@@ -333,7 +336,7 @@ function buildMenu() {
         { label: "What's New", click: () => send({ kind: 'whats-new' }) },
         ...(isMac ? [] : [{ label: 'Check for Updates…', click: () => void checkForUpdates(true) }]),
         { type: 'separator' },
-        { label: 'The .plan file format', click: () => shell.openExternal('https://github.com/REPLACE_ME/roadmap/blob/main/docs/format.md') },
+        { label: 'The .roadmap file format', click: () => shell.openExternal('https://github.com/REPLACE_ME/roadmap/blob/main/docs/format.md') },
       ],
     },
   ];
@@ -342,7 +345,7 @@ function buildMenu() {
 
 // ── App lifecycle ──────────────────────────────────────────────────────────
 
-// Double-clicking a .plan file: macOS sends open-file; Windows/Linux pass it in argv.
+// Double-clicking a .roadmap file: macOS sends open-file; Windows/Linux pass it in argv.
 app.on('open-file', (e, path) => {
   e.preventDefault();
   if (win) sendOpen(path); else pendingOpen = path;
@@ -360,6 +363,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
+    // Running from source (pnpm dev) there is no app bundle, so the Dock would show Electron's icon.
+    if (isMac && !app.isPackaged) app.dock?.setIcon(join(app.getAppPath(), 'build/icon-mac.png'));
     nativeTheme.themeSource = getSettings().theme;
     registerIpc();
     buildMenu();

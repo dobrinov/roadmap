@@ -49,9 +49,16 @@
     ],
     "fileAssociations": [
       {
-        "ext": "plan",
+        "ext": "roadmap",
         "name": "Plan",
         "description": "Roadmap plan",
+        "role": "Editor",
+        "mimeType": "text/x-roadmap"
+      },
+      {
+        "ext": "plan",
+        "name": "Plan",
+        "description": "Roadmap plan (old format name)",
         "role": "Editor",
         "mimeType": "text/x-plan"
       },
@@ -79,9 +86,11 @@
           ]
         }
       ],
-      "identity": null
+      "identity": null,
+      "icon": "build/icon.icns"
     },
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         "nsis"
       ]
@@ -95,7 +104,8 @@
       "target": [
         "AppImage"
       ],
-      "category": "Office"
+      "category": "Office",
+      "icon": "build/icon.png"
     },
     "publish": [
       {
