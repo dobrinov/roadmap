@@ -191,6 +191,7 @@ function registerIpc() {
     agentAbort = new AbortController();
     const res = await runAgent({
       claudePath: status.path, text: req.text, instruction: req.instruction, focus: req.focus, mode: req.mode, signal: agentAbort.signal,
+      readApps: getSettings().claudeReadApps ?? false,
       onProgress: (m) => e.sender.send('agent:progress', m),
     });
     agentAbort = null;
@@ -269,7 +270,7 @@ function openTerminal(file: string, args: string[]) {
 
 function publicSettings() {
   const s = getSettings();
-  return { theme: s.theme, brand: s.brand, logo: s.logo ?? null, claudeApply: s.claudeApply ?? 'preview', claude: claudeConnection() };
+  return { theme: s.theme, brand: s.brand, logo: s.logo ?? null, claudeApply: s.claudeApply ?? 'preview', claudeReadApps: s.claudeReadApps ?? false, claude: claudeConnection() };
 }
 
 // ── Window & menu ──────────────────────────────────────────────────────────

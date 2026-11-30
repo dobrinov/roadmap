@@ -77,6 +77,8 @@ export interface Settings {
   logo?: string | null;
   /** What happens to a change Claude suggests: shown on the chart to apply or discard (default), or applied straight away. */
   claudeApply?: 'preview' | 'auto';
+  /** Let Claude read your connected apps (Jira, Confluence, Slack, meetings) to update the plan. Read only; off by default. */
+  claudeReadApps?: boolean;
 }
 
 export interface AppInfo {

@@ -20,6 +20,8 @@ export interface StoredSettings {
   brand: { name?: string; accent?: string; font?: string };
   logo?: string | null;
   claudeApply?: 'preview' | 'auto';
+  /** Let Claude read connected apps (Jira, Slack…) through Claude Code. Off by default. */
+  claudeReadApps?: boolean;
   recent: string[];
   lastOpen?: string;
   /** The app version whose "What's new" the person has seen. */

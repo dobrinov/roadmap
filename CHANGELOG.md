@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.2 — 2026-11-30
+
+- **Claude can read your connected apps.** Turn on **Read your connected apps** in Customise › Claude, and Claude can look up dates, status and dependencies in Jira, Confluence, Slack and your meetings when it updates the plan. It uses the apps connected to your Claude account, it only reads, and it tells you where the facts came from. It's off until you turn it on.
+
 ## 0.2.1 — 2026-11-30
 
 - **Roadmap tells you when a new version is out.** Checking for updates didn't work before. Now it does: on Windows updates install when you restart, and on a Mac a note says a new version is out, with a button to download it.

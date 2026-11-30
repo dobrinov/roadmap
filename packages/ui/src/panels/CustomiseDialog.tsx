@@ -288,6 +288,14 @@ function ClaudePane({ platform, settings, onSettings }: { platform: Platform; se
       </div>
       )}
       {settings.claude.state === 'ready' && (
+      <Row title="Read your connected apps" hint="Claude can look up dates, status and dependencies in Jira, Confluence, Slack and your meetings, using the apps connected to your Claude account. It can only read: it never posts, edits or creates anything there.">
+        <button className="switch-btn" role="switch" aria-checked={!!settings.claudeReadApps} aria-label="Read your connected apps"
+          onClick={async () => onSettings(await platform.setSettings({ claudeReadApps: !settings.claudeReadApps }))}>
+          <span className="switch" data-on={!!settings.claudeReadApps} />
+        </button>
+      </Row>
+      )}
+      {settings.claude.state === 'ready' && (
       <Row title="Agreed dates" hint="Claude never moves a date everyone agreed on unless you ask for that date to change.">
         <span className="tag">Always on</span>
       </Row>
