@@ -129,7 +129,7 @@ function workReleaseColours(f: Record<string, string>): boolean {
   return changed;
 }
 
-function pickFiles(accept: string, multiple = false): Promise<File[]> {
+export function pickFiles(accept: string, multiple = false): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -139,12 +139,34 @@ function pickFiles(accept: string, multiple = false): Promise<File[]> {
     input.click();
   });
 }
-const pickFile = async (accept: string) => (await pickFiles(accept))[0] ?? null;
+export const pickFile = async (accept: string) => (await pickFiles(accept))[0] ?? null;
+
+const PLAN_FILE = /\.(roadmap|planspace|plan|gantt|ganttspace)$/i;
+const TEXT_FILE = /\.(txt|md|text)$/i;
+
+/**
+ * Picks plan files from this computer. The picker isn't filtered: macOS doesn't know .roadmap or .plan as file
+ * types, so a filter greys those files out in some browsers. Plain-text files come in as .roadmap; anything
+ * else is refused with a message.
+ */
+export async function pickPlanFiles(multiple = false): Promise<Array<{ name: string; text: string }>> {
+  const picked = await pickFiles('', multiple);
+  const out = [];
+  for (const f of picked) {
+    if (!PLAN_FILE.test(f.name) && !TEXT_FILE.test(f.name)) {
+      throw new Error(`${f.name} isn’t a plan. Choose a .roadmap, .plan or .planspace file.`);
+    }
+    const text = await f.text();
+    if (text.includes('\0')) throw new Error(`${f.name} isn’t a text file, so it can’t be a plan.`);
+    out.push({ name: PLAN_FILE.test(f.name) ? f.name : f.name.replace(TEXT_FILE, '.roadmap'), text });
+  }
+  return out;
+}
 
 /** Stored "files" are a flat namespace here, so a relative path is just its last part. */
 const linked = (ref: string) => ref.replace(/^(\.\/)+/, '').split('/').pop()!;
 
-function download(name: string, data: string | Uint8Array, type: string) {
+export function download(name: string, data: string | Uint8Array, type: string) {
   const blob = new Blob([data as BlobPart], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -166,15 +188,15 @@ export function createBrowserPlatform(): Platform {
   return {
     kind: 'web',
     async openFile() {
-      const f = await pickFile('.roadmap,.planspace,.plan,.gantt,.ganttspace,text/plain');
+      const [f] = await pickPlanFiles();
       if (!f) return null;
-      const text = await f.text();
+      const { name, text } = f;
       const all = files();
-      all[f.name] = text;
+      all[name] = text;
       write(FILES, all);
-      record(f.name, text, { author: 'you', source: 'file', message: 'Opened' });
-      localStorage.setItem('gantt:last', f.name);
-      return { path: f.name, name: f.name, text };
+      record(name, text, { author: 'you', source: 'file', message: 'Opened' });
+      localStorage.setItem('gantt:last', name);
+      return { path: name, name, text };
     },
     async restore() {
       const last = localStorage.getItem('gantt:last');
@@ -218,9 +240,9 @@ export function createBrowserPlatform(): Platform {
       return { path, name: path, text };
     },
     async pickPlans() {
-      const picked = await pickFiles('.roadmap,.plan,.gantt,text/plain', true);
+      const picked = await pickPlanFiles(true);
       const all = files();
-      for (const f of picked) all[f.name] = await f.text();
+      for (const f of picked) all[f.name] = f.text;
       write(FILES, all);
       return picked.map((f) => ({ path: f.name, name: f.name, title: parse(all[f.name]!).title }));
     },

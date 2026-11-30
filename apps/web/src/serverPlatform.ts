@@ -1,0 +1,168 @@
+import { newSpaceText, parse, teamIdFor } from '@gantt/core';
+import type { PlanFile, Platform, Revision } from '@gantt/ui';
+import { createBrowserPlatform, pickPlanFiles } from './browserPlatform';
+
+/**
+ * The hosted version: plans and their history live on a server (apps/web/server), so everyone with
+ * access sees and edits the same plans. Works with any host that runs that server; `apiBase` is
+ * where its routes are. Per-person things (theme, branding defaults, the last plan open) stay in the browser.
+ */
+
+const LAST = 'gantt:server:last';
+const POLL_MS = 20_000;
+
+class ServerError extends Error {}
+
+let apiBase = '/api';
+
+async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  const res = await fetch(`${apiBase}${path}`, {
+    method: init?.method ?? (init?.body ? 'POST' : 'GET'),
+    credentials: 'same-origin',
+    headers: init?.body ? { 'content-type': 'application/json' } : undefined,
+    body: init?.body ? JSON.stringify(init.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.login_url) {
+    location.href = data.login_url;
+    throw new ServerError('Signing in…');
+  }
+  if (!res.ok) throw new ServerError(data.message ?? `The roadmap server answered ${res.status}.`);
+  return data as T;
+}
+
+const enc = encodeURIComponent;
+const remember = (path: string) => { try { localStorage.setItem(LAST, path); } catch { /* blocked storage */ } };
+
+/** "jane.doe@example.com" → "Jane Doe". */
+function displayName(email: string): string {
+  return email.split('@')[0]!.split(/[._-]+/).filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ');
+}
+
+type Plan = { path: string; text: string; version: number };
+type Listing = { path: string; version: number };
+
+export function createServerPlatform(options: { apiBase: string }): Platform {
+  apiBase = options.apiBase.replace(/\/+$/, '');
+  const base = createBrowserPlatform();
+  let me: string | null = null;
+  const meReady = api<{ email: string }>('/me').then((r) => { me = r.email; }).catch(() => {});
+
+  // Someone else's changes reach an open plan by polling the versions of the plans being watched.
+  const seen = new Map<string, number>();
+  const changeListeners = new Set<(f: PlanFile) => void>();
+  let watched: string[] = [];
+  let timer: ReturnType<typeof setInterval> | null = null;
+
+  async function poll() {
+    if (document.hidden || !watched.length || !changeListeners.size) return;
+    const { files } = await api<{ files: Listing[] }>('/files').catch(() => ({ files: [] as Listing[] }));
+    for (const f of files) {
+      if (!watched.includes(f.path)) continue;
+      const known = seen.get(f.path);
+      if (known === undefined || f.version <= known) continue;
+      const plan = await api<Plan>(`/file?path=${enc(f.path)}`).catch(() => null);
+      if (!plan) continue;
+      seen.set(plan.path, plan.version);
+      for (const cb of changeListeners) cb({ path: plan.path, name: plan.path, text: plan.text });
+    }
+  }
+
+  const loaded = (p: Plan): PlanFile => {
+    seen.set(p.path, p.version);
+    return { path: p.path, name: p.path, text: p.text };
+  };
+  const linked = (ref: string) => ref.replace(/^(\.\/)+/, '').split('/').pop()!;
+
+  const platform: Platform = {
+    ...base,
+
+    async openFile() {
+      // Bring a plan file from this computer onto the server.
+      const [f] = await pickPlanFiles();
+      if (!f) return null;
+      return this.createFile(f.name, f.text);
+    },
+    async restore() {
+      let last: string | null = null;
+      try { last = localStorage.getItem(LAST); } catch { /* blocked storage */ }
+      const { files } = await api<{ files: Listing[] }>('/files');
+      // The last plan this person had open, or else the one changed most recently.
+      const path = files.find((f) => f.path === last)?.path ?? files[0]?.path;
+      return path ? this.readFile(path) : null;
+    },
+    async peekFile(path) {
+      return (await api<Plan>(`/file?path=${enc(path)}`)).text;
+    },
+    async readFile(path) {
+      const plan = await api<Plan>(`/file?path=${enc(path)}`);
+      remember(plan.path);
+      return loaded(plan);
+    },
+    async createFile(name, text) {
+      const plan = await api<Plan>('/create', { body: { name, text, meta: { author: 'you', source: 'new', message: 'Created the plan' } } });
+      remember(plan.path);
+      return loaded(plan);
+    },
+    async saveFile(path, text, meta) {
+      const r = await api<{ version: number }>('/save', { body: { path, text, meta } });
+      seen.set(path, r.version);
+    },
+    async recent() {
+      const { files } = await api<{ files: Listing[] }>('/files');
+      return files.map((f) => ({ path: f.path, name: f.path }));
+    },
+    async readLinked(_from, ref) {
+      return this.readFile(linked(ref));
+    },
+    async pickPlans() {
+      const picked = await pickPlanFiles(true);
+      const out = [];
+      for (const f of picked) {
+        const plan = await this.createFile(f.name, f.text);
+        if (plan) out.push({ path: plan.path, name: plan.path, title: parse(plan.text).title });
+      }
+      return out;
+    },
+    async createSpace() {
+      // Every plan on the server becomes a team.
+      const { files } = await api<{ files: Listing[] }>('/files');
+      const plans = files.map((f) => f.path).filter((p) => /\.(roadmap|plan|gantt)$/.test(p));
+      const taken: string[] = [];
+      const teams = [];
+      for (const p of plans) {
+        const id = teamIdFor(p, taken);
+        taken.push(id);
+        teams.push({ id, path: p, name: parse(await this.peekFile(p)).title });
+      }
+      return this.createFile('company.planspace', newSpaceText('Company roadmap', teams));
+    },
+
+    onExternalChange(cb) {
+      changeListeners.add(cb);
+      return () => changeListeners.delete(cb);
+    },
+    watch(paths) {
+      watched = paths === null ? [] : Array.isArray(paths) ? paths : [paths];
+      if (watched.length && !timer) timer = setInterval(() => void poll(), POLL_MS);
+      if (!watched.length && timer) { clearInterval(timer); timer = null; }
+    },
+
+    async history(path) {
+      await meReady;
+      const { revisions } = await api<{ revisions: Array<Revision & { by?: string | null }> }>(`/history?path=${enc(path)}`);
+      // Changes made by other people carry their name; yours stay "you".
+      return revisions.map(({ by, ...r }) => (by && by !== me ? { ...r, by: displayName(by) } : r));
+    },
+    async setBaseline(path, id, name) {
+      await api('/baseline', { body: { path, id, name } });
+    },
+
+    async viewerScript() {
+      const res = await fetch('/viewer.js', { cache: 'no-cache' });
+      if (!res.ok) throw new Error('The viewer for HTML exports is missing from this server.');
+      return res.text();
+    },
+  };
+  return platform;
+}

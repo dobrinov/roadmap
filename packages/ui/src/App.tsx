@@ -242,7 +242,7 @@ function Workspace({ platform }: { platform: Platform }) {
   useEffect(() => platform.onExternalChange((f) => {
     if (f.path === fileRef.current?.path) { setText((cur) => (cur === f.text ? cur : f.text)); setProposal(null); }
     else setTeams((ts) => ts.map((t) => (t.file?.path === f.path ? { ...t, file: f } : t)));
-    setToast({ message: `Updated from ${f.name} on disk` });
+    setToast({ message: platform.kind === 'desktop' ? `Updated from ${f.name} on disk` : `${f.name} was just changed by someone else; showing their version` });
   }), [platform]);
 
   const startSpace = useCallback(async () => {
@@ -580,7 +580,8 @@ function Workspace({ platform }: { platform: Platform }) {
   };
 
   const addTeams = async () => {
-    const picked = await platform.pickPlans(file.path);
+    let picked: Awaited<ReturnType<Platform['pickPlans']>>;
+    try { picked = await platform.pickPlans(file.path); } catch (e) { setToast({ message: (e as Error).message }); return; }
     if (!picked.length || !space) return;
     const taken = space.teams.map((t) => t.id);
     const lines = picked.filter((p) => !space.teams.some((t) => t.path === p.path)).map((p) => {

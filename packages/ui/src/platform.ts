@@ -20,6 +20,8 @@ export interface Revision {
   message: string;
   text: string;
   baseline?: string;
+  /** Who made the change, when several people share the plans (the hosted version); absent for your own. */
+  by?: string;
 }
 
 export interface SaveMeta {

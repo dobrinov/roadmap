@@ -17,7 +17,8 @@ function dayLabel(at: number): string {
 
 /** Who made a change, when it wasn't you. */
 function who(r: Revision): string | null {
-  if (r.author === 'claude') return 'Claude';
+  if (r.author === 'claude') return r.by ? `Claude, for ${r.by}` : 'Claude';
+  if (r.by) return r.by;
   if (r.source === 'file') return 'Edited elsewhere';
   return null;
 }

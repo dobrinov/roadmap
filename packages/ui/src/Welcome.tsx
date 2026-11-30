@@ -70,7 +70,7 @@ export function Welcome({ platform, connected, onOpen, onNew, onNewSpace, claude
         <div className="welcome-top">
           <AppMark size={28} /><span className="welcome-name">Roadmap</span><span className="grow" />
           {claudeChip}
-          <button className="small ghost" onClick={async () => { const f = await platform.openFile(); if (f) onOpen(f); }}><Icon name="open" size={14} /> Open a file…</button>
+          <button className="small ghost" onClick={async () => { try { const f = await platform.openFile(); if (f) onOpen(f); } catch (e) { setError((e as Error).message); } }}><Icon name="open" size={14} /> Open a file…</button>
           <button className="small ghost" onClick={onNewSpace}><Icon name="company" size={14} /> Company view…</button>
         </div>
         <div className="hero">

@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:server": "VITE_ROADMAP_API=/api vite build",
+    "serve": "node server/node.js",
+    "test": "node --test server/handler.test.js",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
