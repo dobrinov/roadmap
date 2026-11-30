@@ -5,7 +5,9 @@ import { type Theme, themedColors } from './theme';
 export interface MarkHandlers {
   selected?: string | null;
   /** `y` is the bottom of what was clicked and `top` its top, both in chart coordinates. */
-  onPick?: (itemId: string, anchor: { x: number; y: number; top: number }) => void;
+  onPick?: (itemId: string, anchor: { x: number; y: number; top: number }, additive?: boolean) => void;
+  /** Phases and launches picked with Cmd/Ctrl+click: outlined like the selection. */
+  multi?: Set<string> | null;
   onEnter?: (itemId: string) => void;
   onLeave?: () => void;
   /** Hovering a bar: its whole name, its dates and where the bar is (chart coordinates). `null` on leaving. */
@@ -93,7 +95,7 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
   const s = themedSeg(s0, theme);
   const interactive = !!h.onPick;
   const pick = (id: string, x: number, y: number, top: number = y) => (interactive ? {
-    onClick: () => h.onPick!(id, { x, y: rowY + y, top: rowY + top }),
+    onClick: (e: React.MouseEvent) => h.onPick!(id, { x, y: rowY + y, top: rowY + top }, e.metaKey || e.ctrlKey),
     onMouseEnter: () => h.onEnter?.(id),
     onMouseLeave: () => h.onLeave?.(),
     style: { cursor: 'pointer' },
@@ -104,7 +106,7 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
 
   switch (s.kind) {
     case 'bar': {
-      const sel = !s.compact && !!h.selected && s.itemIds.includes(h.selected);
+      const sel = !s.compact && ((!!h.selected && s.itemIds.includes(h.selected)) || s.itemIds.some((id) => !!h.multi?.has(id)));
       const r = s.compact ? 3 : 5;
       const fill = s.style === 'hatched' ? `url(#hatch-${safeId(s.colors.border)})` : s.soft ? `url(#soft-${safeId(s.colors.fill)})` : s.colors.fill;
       // Waiting on blocked work: its own colour inside a red dashed outline (the blocked work itself is filled red).
@@ -159,7 +161,7 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
       );
     }
     case 'ms': {
-      const sel = h.selected === s.itemId;
+      const sel = h.selected === s.itemId || !!h.multi?.has(s.itemId);
       const half = s.size / 2;
       return (
         // The grey diamonds of a folded group stand for work you can't see, so they can't be dragged.

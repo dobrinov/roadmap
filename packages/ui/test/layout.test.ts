@@ -517,6 +517,16 @@ describe('collapsed groups', () => {
     expect(cx('a')).toBe(cx('g'));
   });
 
+  it('a selection shows only the picked phases and launches, their rows, and their own months', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Dec 2027\n\n# G\n## I\nbuild Mar 1 .. Mar 20  a\nga Apr 2  b  after a\n## J\nbuild Jan 4 .. Jan 20  c\n# H\n## K\nbeta Sep 1 .. Sep 30  d\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false, onlyItems: ['a', 'b'] }, []);
+    const ids = l.rows.flatMap((r) => r.segs.flatMap((g) => (g.kind === 'bar' ? g.itemIds : g.kind === 'ms' ? [g.itemId] : [])));
+    expect(new Set(ids)).toEqual(new Set(['a', 'b']));
+    expect(l.rows.map((r) => r.title)).toEqual(['G', 'I']);
+    expect(l.months.map((m) => m.label)).toEqual(['March', 'April', 'May']);
+    expect(l.deps.map((x) => `${x.from}>${x.to}`)).toEqual(['a>b']);
+  });
+
   it('dependency lines are straight pieces with rounded corners, and go round work in the way', () => {
     // a ends where c begins on the line below, but b sits on that line in between: the line must not cross b.
     const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 29  a\n## J\nbeta Feb 1 .. Mar 12  b\n## K\nga Mar 1  c  after a\n');

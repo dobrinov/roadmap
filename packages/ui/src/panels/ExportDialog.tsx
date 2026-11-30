@@ -14,12 +14,14 @@ const FORMATS: Array<{ kind: ExportKind; name: string; desc: string }> = [
 ];
 
 /** Share: present it, or export it as a file. */
-export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, platform, onClose, onPresent, initialTab = 'present' }: {
+export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, platform, onClose, onPresent, initialTab = 'present', selection }: {
   doc: Doc; file: PlanFile; view: ViewState;
   /** Whether the app shows every dependency line: the export starts the same way. */
   allDeps?: boolean;
   theme: Theme; logo: string | null; platform: Platform; onClose: () => void;
   onPresent: () => void; initialTab?: 'present' | 'export';
+  /** Exporting only the phases and launches picked with Cmd/Ctrl+click: how many. Present and the link don't apply. */
+  selection?: number;
 }) {
   const [tab, setTab] = useState<'present' | 'export'>(initialTab);
   // The last format and options chosen come back next time.
@@ -27,7 +29,8 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
   const set = (patch: Partial<ExportPrefs>) => setPrefs((p) => { const next = { ...p, ...patch }; saveExportPrefs(next); return next; });
   const { look, today, legend } = prefs;
   // The embed isn't offered for the company view; fall back to HTML there.
-  const kind: ExportKind = view.company && prefs.kind === 'js' ? 'html' : prefs.kind;
+  // A selection is exported as a picture only: an HTML file carries the whole plan's text, not just what was picked.
+  const kind: ExportKind = selection ? (prefs.kind === 'svg' ? 'svg' : 'png') : view.company && prefs.kind === 'js' ? 'html' : prefs.kind;
   const [deps, setDeps] = useState(allDeps);
   const [showOpts, setShowOpts] = useState(false);
   const [status, setStatus] = useState('');
@@ -44,8 +47,8 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
   const svg = useMemo(() => exportSvg(doc, {
     view, theme: exportTheme, logo, dependencies: deps, todayLine: today, legend, transparent: look === 'transparent',
   }), [doc, view, exportTheme, logo, deps, today, legend, look]);
-  const base = file.name.replace(/\.(roadmap|(plan|gantt)(space)?)$/i, '');
-  const formats = view.company ? FORMATS.filter((f) => f.kind !== 'js') : FORMATS;
+  const base = file.name.replace(/\.(roadmap|(plan|gantt)(space)?)$/i, '') + (selection ? '-selection' : '');
+  const formats = selection ? FORMATS.filter((f) => f.kind === 'svg' || f.kind === 'png') : view.company ? FORMATS.filter((f) => f.kind !== 'js') : FORMATS;
   const current = FORMATS.find((f) => f.kind === kind)!;
 
   const run = async () => {
@@ -73,13 +76,13 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
     <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal share" role="dialog" aria-label="Share">
         <div className="modal-head">
-          <h2>Share {doc.title ?? ''}</h2>
+          <h2>{selection ? `Export ${selection} selected` : `Share ${doc.title ?? ''}`}</h2>
           <button className="icon-btn close-btn" aria-label="Close" onClick={onClose}><Icon name="close" size={16} strokeWidth={1.75} /></button>
         </div>
-        <div className="segmented self-start" role="tablist">
+        {!selection && <div className="segmented self-start" role="tablist">
           <button role="tab" aria-selected={tab === 'present'} aria-pressed={tab === 'present'} onClick={() => setTab('present')}><Icon name="play" size={12} /> Present</button>
           <button role="tab" aria-selected={tab === 'export'} aria-pressed={tab === 'export'} onClick={() => setTab('export')}><Icon name="export" size={12} /> Export</button>
-        </div>
+        </div>}
         {tab === 'present' && (
           <>
             <div className="export-preview" dangerouslySetInnerHTML={{ __html: svg.replace(/^<\?xml[^>]*>/, '') }} />

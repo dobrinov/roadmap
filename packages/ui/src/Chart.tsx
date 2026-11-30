@@ -66,6 +66,11 @@ export interface ChartProps {
   onAddAt?: (initiativeId: string, day: Day, phaseId: string) => void;
   /** Adding, answering or removing a question on a phase's card: the plan's new text, what changed, and the phase's id after. Without it questions are read-only. */
   onQuestions?: (text: string, message: string, id: string) => void;
+  /** Phases and launches picked with Cmd/Ctrl+click, and changing that selection. */
+  multi?: string[];
+  onMulti?: (ids: string[]) => void;
+  /** Export only the picked phases and launches. */
+  onExportSelection?: () => void;
   /** A proposed version of the plan: what would move is outlined. */
   ghost?: Doc | null;
   /** An earlier version to compare with: where things were is drawn as a line under each bar. */
@@ -203,6 +208,13 @@ export function Chart(props: ChartProps) {
   }, [layout.ppd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (!selected) setAnchor(null); }, [selected]);
+  // Esc lets go of a selection of several.
+  useEffect(() => {
+    if (!props.multi?.length) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') props.onMulti?.([]); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [props.multi?.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Selected from elsewhere (a side panel, plan health): bring it into view.
   useEffect(() => {
@@ -331,13 +343,24 @@ export function Chart(props: ChartProps) {
   const shownRelated = useMemo(() => (related && linkTo ? new Set([...related, linkTo]) : related), [related, linkTo]);
   const handlers = {
     selected,
+    multi: props.multi?.length ? new Set(props.multi) : null,
     related: shownRelated,
     draggable: !!props.onMove,
     onEnter: enter,
     onLeave: leave,
     onTip: (t: { text: string; when?: string; x: number; y: number; w: number } | null) => setBarTip(t && !busyRef.current && !selected ? t : null),
-    onPick: (id: string, a: { x: number; y: number; top: number }) => {
+    onPick: (id: string, a: { x: number; y: number; top: number }, additive?: boolean) => {
       if (suppressClick.current) return;
+      // Cmd/Ctrl+click: add it to (or take it out of) a selection of several, starting from what was selected.
+      if (additive && props.onMulti) {
+        const cur = new Set(props.multi ?? []);
+        if (!cur.size && selected && doc.itemById.has(selected)) cur.add(selected);
+        if (cur.has(id)) cur.delete(id); else cur.add(id);
+        if (selected) props.onSelect(null);
+        props.onMulti([...cur]);
+        return;
+      }
+      if (props.multi?.length) props.onMulti?.([]);
       if (selected === id) { props.onSelect(null); return; }
       setAnchor(a);
       props.onSelect(id);
@@ -872,6 +895,7 @@ export function Chart(props: ChartProps) {
                 }
               }
               if (selected) props.onSelect(null);
+              if (props.multi?.length) props.onMulti?.([]);
             }}>
             <MarkDefs layout={layout} theme={theme} />
             {lane && <rect x={0} y={lane.y} width={layout.width} height={lane.h} fill={theme.hover} style={{ pointerEvents: 'none' }} />}
@@ -888,6 +912,14 @@ export function Chart(props: ChartProps) {
             <div className="bar-tip" role="tooltip" style={{ left: Math.max(4, Math.min(barTip.x, layout.width - 360)), top: HEADER_H + barTip.y - 6 }}><span className="bar-tip-name">{barTip.text}</span>{barTip.when && <span className="bar-tip-when">{barTip.when}</span>}</div>
           )}
           {drag && <div className="drag-tip" style={{ left: drag.x + 14, top: drag.y + 16 }}>{drag.label}</div>}
+          {!!props.multi?.length && props.onMulti && (
+            // Several picked with Cmd/Ctrl+click: what you can do with them.
+            <div className="multi-bar" role="toolbar" aria-label="Selection">
+              <span>{props.multi.length} selected</span>
+              {props.onExportSelection && <button className="primary small" onClick={props.onExportSelection}><Icon name="export" size={12} /> Export…</button>}
+              <button className="small" onClick={() => props.onMulti!([])}>Clear</button>
+            </div>
+          )}
           {renaming && (
             <input className="bar-edit" autoFocus defaultValue={renaming.value} placeholder={renaming.placeholder} aria-label="Name"
               style={{ left: renaming.x, top: HEADER_H + renaming.y - 13, width: renaming.w }}

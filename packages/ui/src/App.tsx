@@ -34,7 +34,7 @@ import { ClaudeChip, ClaudeSetupDialog } from './ClaudeSetup';
 
 /** Side panels beside the chart. Details for the selection open there too, when nothing else is open. */
 type Side = null | 'health' | 'history' | 'company';
-type Modal = null | 'customise' | 'share' | 'new' | 'present' | 'claude';
+type Modal = null | 'customise' | 'share' | 'share-selection' | 'new' | 'present' | 'claude';
 
 export interface Toast {
   message: string;
@@ -79,6 +79,8 @@ function Workspace({ platform }: { platform: Platform }) {
   }, []);
   /** An item id, "#<initiative>" or "@<vision>". */
   const [selected, setSelected] = useState<string | null>(null);
+  /** Phases and launches picked with Cmd/Ctrl+click (for exporting just those). */
+  const [multi, setMulti] = useState<string[]>([]);
   const [side, setSide] = useState<Side>(null);
   const [modal, setModal] = useState<Modal>(null);
   const [customiseTab, setCustomiseTab] = useState<CustomiseTab>('process');
@@ -847,7 +849,8 @@ function Workspace({ platform }: { platform: Platform }) {
               onSelectInitiative: (id: string) => select(`#${id}`),
               onSelectVision: (id: string) => select(`@${id}`),
               onAddRow, onMove, onAddAt, onMoveVision, onMoveInitiative, onMovePhase, onLink, onUnlink, onRename, onRenamePhase, ghost,
-              onQuestions: (t: string, m: string, id: string) => change(t, m, () => id), baseline: compare ? baseline : null,
+              onQuestions: (t: string, m: string, id: string) => change(t, m, () => id),
+              multi, onMulti: setMulti, onExportSelection: () => setModal('share-selection'), baseline: compare ? baseline : null,
             })}
           />
           {!company && (connected || proposal) && (
@@ -884,6 +887,12 @@ function Workspace({ platform }: { platform: Platform }) {
         )}
       </div>
 
+      {modal === 'share-selection' && multi.length > 0 && (
+        // Only what was picked with Cmd/Ctrl+click: its goals and initiatives open, on its own months.
+        <ExportDialog doc={doc} file={file} view={{ ...view, sections, onlyItems: multi, collapsed: {}, collapseByDefault: false, hideUndecided: true }} allDeps={allDeps}
+          theme={theme} logo={logo} platform={platform} onClose={() => setModal(null)} onPresent={() => setModal('present')} initialTab="export"
+          selection={multi.length} />
+      )}
       {modal === 'share' && (
         <ExportDialog doc={doc} file={file} view={{ ...view, sections }} allDeps={allDeps} theme={theme} logo={logo} platform={platform} onClose={() => setModal(null)} onPresent={() => setModal('present')} />
       )}

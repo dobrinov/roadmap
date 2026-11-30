@@ -37,7 +37,9 @@ type KeyEntry = { name: string; mark: ReactElement; w: number };
  * health colours).
  */
 function legendEntries(doc: Doc, layout: Layout, theme: Theme, hidden: Record<string, boolean>): KeyEntry[] {
-  const used = new Set(doc.items.map((it) => it.phase));
+  // Only the phases this picture shows (a selection, or with some phases switched off, leaves the rest out).
+  const drawn = new Set(layout.rows.flatMap((r) => r.segs.flatMap((g) => (g.kind === 'bar' && !g.compact && !g.neutral ? g.itemIds : g.kind === 'ms' && !g.neutral && g.showLabel ? [g.itemId] : []))));
+  const used = new Set(doc.items.filter((it) => drawn.has(it.id)).map((it) => it.phase));
   const out: KeyEntry[] = doc.phases.filter((p) => used.has(p.id) && !hidden[p.id]).map((p) => {
     const c = themedColors(phaseColors(p.color), theme);
     return p.style === 'milestone'

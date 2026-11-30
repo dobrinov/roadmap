@@ -30,6 +30,8 @@ export interface ViewState {
   hiddenPhases: Record<string, boolean>;
   /** Only show this vision (presentation slides). */
   onlyVision?: string;
+  /** Only show these phases and launches (exporting a selection): everything else, and rows left empty, are left out. */
+  onlyItems?: string[];
   /** Company view: visions are teams, initiatives are summarised as one bar each. */
   company?: boolean;
   /**
@@ -362,7 +364,11 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const doneLanes = doc.initiatives.filter(isFinished).length;
   const openItems = hideDone ? doc.initiatives.filter((i) => !finished(i)).flatMap((i) => i.items) : doc.items;
   // Trim the timeline to what's left, so finished months don't take up the left of the chart.
-  const range = docRange(hideDone && openItems.length ? { ...doc, items: openItems } : doc);
+  const picked = view.onlyItems ? doc.items.filter((it) => view.onlyItems!.includes(it.id)) : [];
+  // A selection is shown on its own months: from the month its first item starts, to a month past its last (room for labels).
+  const range = picked.length
+    ? (() => { const a = ymd(Math.min(...picked.map((i) => i.start))), b = Math.max(...picked.map((i) => i.end)); return { start: dayFromYMD(a.year, a.month0, 1), end: addMonths(dayFromYMD(ymd(b).year, ymd(b).month0, 1), 2) - 1 }; })()
+    : docRange(hideDone && openItems.length ? { ...doc, items: openItems } : doc);
   const start = view.window ? Math.max(range.start, view.window.start) : range.start;
   const end = view.window ? Math.min(range.end, view.window.end) : range.end;
   const k = view.scale ?? 1;
@@ -375,7 +381,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const X = (d: Day) => Math.round((Math.max(start, Math.min(end + 1, d)) - start) * ppd);
   const today = docToday(doc);
   const inWindow = (it: Item) => !view.window || (it.end >= start && it.start <= end);
-  const visible = (it: Item) => !view.hiddenPhases[it.phase] && inWindow(it);
+  const only = view.onlyItems ? new Set(view.onlyItems) : null;
+  const visible = (it: Item) => !view.hiddenPhases[it.phase] && inWindow(it) && (!only || only.has(it.id));
   /** Done work in an active initiative stays on its line, greyed out. */
   const held = blockedItems(doc);
   // Done is grey, blocked red, late amber; everything else its phase colour.
@@ -671,7 +678,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     : undecidedLast(doc.visions);
   const visions = view.onlyVision ? ordered.filter((v) => v.id === view.onlyVision) : ordered;
   const keep = (ini: Initiative) => !finished(ini) && !(view.hideUndecided && ini.maybe) && (!view.attention || needsAttention(ini))
-    && (!view.window || !!ini.maybe || ini.items.some(inWindow));
+    && (!view.window || !!ini.maybe || ini.items.some(inWindow)) && (!only || ini.items.some((it) => only.has(it.id)));
   let lastSection: string | null = null;
   for (const v0 of visions) {
     const kept = v0.initiatives.filter(keep);
@@ -919,7 +926,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const months = unitsBetween(start, end, ppd, view.zoom, today, doc.yearStart);
   const todayX = today >= start && today <= end ? X(today) + Math.round(ppd / 2) : null;
   return { zoom: view.zoom, rows, width, height, ppd, start, end, months, todayX, deps, itemY, doneLanes, yearStart: doc.yearStart, yearMarks: yearMarksBetween(start, end, ppd, view.zoom), scale: k, rowH: RH, laneH: LANE,
-    rangeEnd: doc.range && !view.window ? doc.range.end : undefined };
+    rangeEnd: doc.range && !view.window && !picked.length ? doc.range.end : undefined };
 }
 
 function yearMarksBetween(start: Day, end: Day, ppd: number, zoom: Zoom): Layout['yearMarks'] {
