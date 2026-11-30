@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.11 — 2026-11-30
+
+- **Every dependency arrow is the same size.** The selected phase's own links still stand out with a heavier line.
+
 ## 0.2.10 — 2026-11-30
 
 - **Launches on the same date line up**, whether or not one sits on the end of a phase.
