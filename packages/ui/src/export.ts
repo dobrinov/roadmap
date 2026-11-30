@@ -47,29 +47,26 @@ export function labelColumnWidth(layout: Layout): number {
   return width;
 }
 
-/** Rasterises an SVG string in the browser. */
+/**
+ * Rasterises an SVG string in the browser. The SVG goes in as a data: URL, not a blob: one: sites that limit images
+ * to `'self' data: https:` with a Content-Security-Policy (as Dext Share does) refuse to load blob: images.
+ */
 export async function svgToPng(svg: string, scale = 2): Promise<Uint8Array> {
-  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  try {
-    const img = new Image();
-    img.decoding = 'async';
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve();
-      img.onerror = () => reject(new Error('Could not render the chart as an image'));
-      img.src = url;
-    });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.ceil(img.width * scale);
-    canvas.height = Math.ceil(img.height * scale);
-    const ctx = canvas.getContext('2d')!;
-    ctx.scale(scale, scale);
-    ctx.drawImage(img, 0, 0);
-    const out: Blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png'));
-    return new Uint8Array(await out.arrayBuffer());
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  const img = new Image();
+  img.decoding = 'async';
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error('Could not render the chart as an image'));
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(img.width * scale);
+  canvas.height = Math.ceil(img.height * scale);
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(scale, scale);
+  ctx.drawImage(img, 0, 0);
+  const out: Blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png'));
+  return new Uint8Array(await out.arrayBuffer());
 }
 
 const escapeScript = (s: string) => s.replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
