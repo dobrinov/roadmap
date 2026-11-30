@@ -41,7 +41,7 @@ function displayName(email: string): string {
   return email.split('@')[0]!.split(/[._-]+/).filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ');
 }
 
-type Plan = { path: string; text: string; version: number };
+type Plan = { path: string; text: string; version: number; updated_at?: number; updated_by?: string };
 type Listing = { path: string; version: number };
 
 export function createServerPlatform(options: { apiBase: string }): Platform {
@@ -77,9 +77,10 @@ export function createServerPlatform(options: { apiBase: string }): Platform {
   const linked = (ref: string) => ref.replace(/^(\.\/)+/, '').split('/').pop()!;
 
   /**
-   * Brings a plan from this computer onto the server. When the same plan is already here, and the file is it
-   * or an earlier version of it (someone opening their file again after editing it here), that plan opens with
-   * its latest changes instead of a copy. A different file with the same name becomes a "-2" copy.
+   * Brings a plan from this computer onto the server. When a plan with the same name is already here:
+   * - the file is it, or an earlier version of it (opened again after editing it here): that plan opens, with its latest changes;
+   * - the file is different (updated on this computer): the person chooses to replace the plan here with it, as a new
+   *   version (the one it replaces stays in History), or to keep both, which adds the file as a "-2" copy.
    */
   const same = (a: string, b: string) => a.replace(/\r\n/g, '\n').trimEnd() === b.replace(/\r\n/g, '\n').trimEnd();
   async function bringIn(name: string, text: string): Promise<PlanFile | null> {
@@ -88,6 +89,16 @@ export function createServerPlatform(options: { apiBase: string }): Platform {
       const earlier = same(here.text, text)
         || (await api<{ revisions: Revision[] }>(`/history?path=${enc(name)}`).catch(() => ({ revisions: [] }))).revisions.some((r) => same(r.text, text));
       if (earlier) { remember(here.path); return loaded(here); }
+      await meReady;
+      const other = here.updated_by && here.updated_by !== me
+        ? ` It was last changed here by ${displayName(here.updated_by)}${here.updated_at ? ` on ${new Date(here.updated_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : ''}; replacing it drops those changes from the plan.`
+        : '';
+      const replace = confirm(`${name} is already here. Replace it with the file from your computer?${other}\n\nThe version here stays in History, so you can go back to it. Cancel keeps both: the file is added as a copy.`);
+      if (replace) {
+        const r = await api<{ version: number }>('/save', { body: { path: here.path, text, meta: { author: 'you', source: 'file', message: 'Replaced with the file from my computer' } } });
+        remember(here.path);
+        return loaded({ ...here, text, version: r.version });
+      }
     }
     return platform.createFile(name, text);
   }

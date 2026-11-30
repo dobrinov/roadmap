@@ -47,7 +47,7 @@ export function CustomiseDialog({ platform, settings, onSettings, doc, text, pat
             {tab === 'rules' && <RulesPane doc={doc} onPlanChange={onPlanChange} onProcess={() => setTab('process')} />}
             {tab === 'claude' && <ClaudePane platform={platform} settings={settings} onSettings={onSettings} />}
             {tab === 'app' && <AppPane platform={platform} settings={settings} onSettings={onSettings} />}
-            {tab === 'file' && <FilePane text={text} fileName={fileName} />}
+            {tab === 'file' && <FilePane text={text} fileName={fileName} platform={platform} />}
           </div>
         </div>
       </div>
@@ -304,7 +304,7 @@ function ClaudePane({ platform, settings, onSettings }: { platform: Platform; se
   );
 }
 
-function FilePane({ text, fileName }: { text: string; fileName: string }) {
+function FilePane({ text, fileName, platform }: { text: string; fileName: string; platform: Platform }) {
   const [copied, setCopied] = useState(false);
   return (
     <>
@@ -312,6 +312,8 @@ function FilePane({ text, fileName }: { text: string; fileName: string }) {
       <p className="lead">This is the whole plan. Edit it in any text editor, keep it in git, or ask Claude Code to change it. The app picks up changes straight away and keeps them in History.</p>
       <div className="row gap"><Icon name="file" size={14} /><span className="small">{fileName}</span><span className="grow" />
         <button className="small" onClick={() => { navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false)); }}><Icon name="copy" size={13} /> {copied ? 'Copied' : 'Copy'}</button>
+        {/* In the browser the plan isn't a file on this computer: download it to edit it here, then open it again to replace it. */}
+        {platform.kind === 'web' && <button className="small" onClick={() => void platform.saveExport(fileName, 'plan', text)}><Icon name="export" size={13} /> Download</button>}
       </div>
       <pre className="filetext">{text}</pre>
     </>
