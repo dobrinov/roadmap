@@ -6,6 +6,12 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.7 — 2026-11-30
+
+- **Dependency lines connect neatly to every side.** Lines can start and end on any side of a phase or launch, and each side has one connection point, so lines that leave or arrive the same way join there.
+- **Arrows always have room.** Lines turn towards the work early enough for the arrowhead to sit on a straight stretch.
+- **No more hidden lines.** A line into a launch that sits on the end of a bar no longer disappears inside the bar.
+
 ## 0.2.6 — 2026-11-30
 
 - **Dependency lines are easier to follow.** Each line ends in a small arrow pointing at the work that waits. Lines into the same phase or launch join into one just before it, so you can see at a glance what feeds it. Other lines keep apart instead of running on top of each other.
