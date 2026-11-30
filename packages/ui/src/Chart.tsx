@@ -677,7 +677,7 @@ export function Chart(props: ChartProps) {
    */
   const LinkEditor = ({ layer }: { layer: 'under' | 'over' }) => {
     const owner = hover ?? selected;
-    const lines = owner ? layout.deps.filter((d) => d.mid && (d.from === owner || d.to === owner) && !d.from.startsWith('#')) : [];
+    const lines = owner ? layout.deps.filter((d) => d.mid && (d.from === owner || d.to === owner) && !d.from.startsWith('#') && (!d.far || props.allDeps)) : [];
     const handleAt = hover && props.onLink && !link ? knobOf(hover, 'out') : null;
     const inAt = hover && props.onLink && !link ? knobOf(hover, 'in') : null;
     const toName = (id: string) => { const it = doc.itemById.get(id); return it ? itemTitle(doc, it) : id; };
@@ -906,11 +906,11 @@ export function Chart(props: ChartProps) {
             {lane && <rect x={0} y={lane.y} width={layout.width} height={lane.h} fill={theme.hover} style={{ pointerEvents: 'none' }} />}
             <Grid layout={layout} theme={theme} />
             {layout.todayX !== null && <line x1={layout.todayX} x2={layout.todayX} y1={0} y2={layout.height + 8} stroke={theme.text} strokeWidth="1" opacity="0.7" />}
-            <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="under" />
+            <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="under" onJump={selectItem} />
             {(props.baseline || props.ghost) && <Overlays doc={doc} layout={layout} theme={theme} ghost={props.ghost ?? null} baseline={props.baseline ?? null} />}
             {linkEditing && !drag && <LinkEditor layer="under" />}
             {layout.rows.map((r) => <RowMarks key={r.key} row={r} theme={theme} handlers={props.readOnly && !selected ? { ...handlers } : handlers} drag={drag} scale={layout.scale} />)}
-            <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="over" />
+            <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="over" onJump={selectItem} />
             {linkEditing && !drag && <LinkEditor layer="over" />}
           </svg>
           {barTip && !busy && !renaming && (

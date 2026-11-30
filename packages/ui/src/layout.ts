@@ -11,6 +11,13 @@ export { routeDep } from './route';
 
 export type Zoom = 'week' | 'month' | 'quarter';
 
+/** A name short enough for a chip: cut at a word, with an ellipsis. */
+function cut(text: string, n = 34): string {
+  if (text.length <= n) return text;
+  const at = text.lastIndexOf(' ', n - 1);
+  return `${text.slice(0, at > n / 2 ? at : n - 1).replace(/[\s·,:;(&-]+$/, '')}…`;
+}
+
 export interface ViewState {
   zoom: Zoom;
   /** Vision ids that are expanded (default: everything except undecided). */
@@ -128,6 +135,11 @@ export interface Dep {
   slack?: number;
   /** The work it waits on is done: nothing left to watch. */
   done?: boolean;
+  /**
+   * The two ends are in different goals, far apart: instead of a line across the chart, each end gets a short stub and
+   * a chip naming the other end (`start` is where the line leaves, heading `dx`,`dy`).
+   */
+  far?: { fromLabel: string; toLabel: string; start: { x: number; y: number; dx: number; dy: number } };
 }
 
 export interface Layout {
@@ -872,7 +884,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   /** The way a line heads as it arrives through each kind of side, as "dx,dy" (to tell which side a line used). */
   const DIR_OF: Record<string, 'right' | 'left' | 'down' | 'up'> = { '1,0': 'right', '-1,0': 'left', '0,1': 'down', '0,-1': 'up' };
   /** The links to draw, by the work that waits: routed together, so the lines into one item can join. */
-  const pending = new Map<string, Array<{ from: string; to: string; blocked: boolean; s: string; ss: DepShape; ts: DepShape; slack?: number; done?: boolean }>>();
+  const pending = new Map<string, Array<{ from: string; to: string; blocked: boolean; s: string; ss: DepShape; ts: DepShape; slack?: number; done?: boolean; far?: boolean }>>();
   if (view.zoom !== 'quarter') {
     for (const t of doc.items) {
       for (const sid of t.after) {
@@ -891,6 +903,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         seen.add(`${from}>${to}`);
         const blocked = held.has(s.id) && held.has(t.id);
         const slack = summarised ? undefined : t.start - earliestAfter(doc, s, t);
+        const goalOf = (x: Item) => doc.initiatives.find((i) => i.id === x.initiativeId)?.visionId;
+        const far = !summarised && goalOf(s) !== goalOf(t) && Math.abs(y1 - y2) > 150 * k;
         const done = summarised ? undefined : s.done;
         const ss = shapes.get(s.id) ?? (isMs(s) ? msShape(X(s.start), y1, 9) : { ms: false, l: X(s.start), r: X(s.end + 1), cy: y1, top: y1 - 9, bottom: y1 + 9 });
         const ts = shapes.get(t.id) ?? (isMs(t) ? msShape(X(t.start), y2, 9) : { ms: false, l: X(t.start), r: X(t.end + 1), cy: y2, top: y2 - 9, bottom: y2 + 9 });
@@ -898,7 +912,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         // The link is kept (undrawn) so selecting one still highlights the other.
         if (!summarised && y1 === y2 && ts.l - ss.r < 4 && ts.l >= ss.l) { deps.push({ from, to, blocked, d: '', touching: true, slack, done }); continue; }
         const group = pending.get(t.id) ?? [];
-        group.push({ from, to, blocked, s: s.id, ss, ts, slack, done });
+        group.push({ from, to, blocked, s: s.id, ss, ts, slack, done, far });
         pending.set(t.id, group);
       }
     }
@@ -909,7 +923,17 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
       const ts = group[0]!.ts;
       const free = (g: (typeof group)[number]) => routeDep(g.ss, ts, { obstacles, lanes: laneGaps, drawn, from: g.s, to: tid });
       const push = (g: (typeof group)[number], route: NonNullable<ReturnType<typeof routeDep>>) => {
-        deps.push({ from: g.from, to: g.to, blocked: g.blocked, d: route.d, mid: route.mid, end: route.end, slack: g.slack, done: g.done });
+        const far = g.far && route.pts.length > 1 ? (() => {
+          const s = doc.itemById.get(g.s)!, t = doc.itemById.get(tid)!;
+          const [a, b] = [route.pts[0]!, route.pts[1]!];
+          const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+          return {
+            fromLabel: `${cut(itemTitle(doc, s))} · ${formatShort(isEvent(doc, s) ? s.start : s.end)}`,
+            toLabel: `${cut(itemTitle(doc, t))} · ${formatShort(t.start)}`,
+            start: { x: a[0], y: a[1], dx: (b[0] - a[0]) / len, dy: (b[1] - a[1]) / len },
+          };
+        })() : undefined;
+        deps.push({ from: g.from, to: g.to, blocked: g.blocked, d: route.d, mid: route.mid, end: route.end, slack: g.slack, done: g.done, far });
         for (let j = 1; j < route.pts.length; j++) drawn.push({ a: route.pts[j - 1]!, b: route.pts[j]!, from: g.s, to: tid });
       };
       // A line that can go straight (one piece, no corners) does: nothing reads more simply. On a launch, the corner it

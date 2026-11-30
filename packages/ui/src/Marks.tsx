@@ -264,10 +264,6 @@ export function RowMarks({ row, theme, handlers = {}, drag, scale = 1 }: { row: 
   );
 }
 
-/**
- * Dependency lines. Drawn in two layers: the highlighted chain ("over") goes on top of the bars so faded
- * bars never cover it; everything else ("under") stays beneath them.
- */
 /** A small arrowhead where a dependency line arrives: it points into the work that waits. */
 function Arrow({ end, color, size }: { end: { x: number; y: number; dx: number; dy: number }; color: string; size: number }) {
   const { x, y, dx, dy } = end;
@@ -293,16 +289,49 @@ export function slackText(d: { slack?: number; done?: boolean }): string | null 
   return d.slack < 0 ? `${-d.slack}d late` : `${d.slack}d`;
 }
 
-export function DepLines({ layout, theme, focus, peek, all, related, layer }: { layout: Layout; theme: Theme; focus?: string | null; peek?: string | null; all?: boolean; related?: Set<string> | null; layer?: 'under' | 'over' }) {
+/**
+ * Dependency lines. Drawn in two layers: the highlighted chain ("over") goes on top of the bars so faded bars never
+ * cover it; everything else ("under") stays beneath them. A link between far-apart goals is drawn as a stub at each end
+ * with a chip naming the other end (clicking it goes there), unless every line is asked for.
+ */
+export function DepLines({ layout, theme, focus, peek, all, related, layer, onJump }: { layout: Layout; theme: Theme; focus?: string | null; peek?: string | null; all?: boolean; related?: Set<string> | null; layer?: 'under' | 'over'; onJump?: (id: string) => void }) {
   // A link is part of the chain when both its ends are. Hovering (peek) shows a phase's own links without fading anything.
   const inChain = (d: { from: string; to: string }) => !!related && related.has(d.from) && related.has(d.to);
   const peeked = (d: { from: string; to: string }) => !!peek && (d.from === peek || d.to === peek);
   /** The selected (or hovered) work's own links: drawn a little heavier than the rest of its chain, with the days to spare on them. */
-  const direct = (d: { from: string; to: string }) => { const id = peek ?? focus; return !!id && (d.from === id || d.to === id); };
+  const own = peek ?? focus ?? null;
+  const direct = (d: { from: string; to: string }) => !!own && (d.from === own || d.to === own);
   const isHot = (d: { from: string; to: string }) => inChain(d) || peeked(d) || (!related && !!focus && (d.from === focus || d.to === focus));
   const shown = layout.deps.filter((d) => !d.touching && (all || inChain(d) || peeked(d) || (focus && (d.from === focus || d.to === focus)))
     && (!layer || (layer === 'over') === isHot(d)));
   const k = layout.scale;
+  const STUB = 16 * k;
+  /** A chip naming the other end of a far link, beside the point (x, y), on the side the line comes from or goes to. */
+  const chip = (key: string, x: number, y: number, dx: number, dy: number, text: string, c: string, target: string, above = false) => {
+    const w = text.length * 5.7 * k + 14 * k, h = 18 * k;
+    // Carries on the way the line heads. Leaving sideways, it sits just above the line, clear of the label beside the work.
+    const cx = dx > 0.5 ? x + w / 2 : dx < -0.5 ? x - w / 2 : x;
+    const cy = dy > 0.5 ? y + h / 2 : dy < -0.5 ? y - h / 2 : above ? y - h / 2 - 7 * k : y;
+    return (
+      <g key={key} role={onJump ? 'button' : undefined} aria-label={onJump ? `Go to ${text}` : undefined} tabIndex={onJump ? 0 : undefined}
+        style={{ pointerEvents: onJump ? 'auto' : 'none', cursor: onJump ? 'pointer' : undefined }}
+        onClick={onJump ? (e) => { e.stopPropagation(); onJump(target); } : undefined}
+        onKeyDown={onJump ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onJump(target); } } : undefined}>
+        <rect x={cx - w / 2} y={cy - h / 2} width={w} height={h} rx={h / 2} fill={theme.surface} stroke={c} strokeWidth="1" />
+        <text x={cx} y={cy + 3.6 * k} textAnchor="middle" fontSize={10.5 * k} fontWeight="600" fill={theme.text} stroke="none">{text}</text>
+      </g>
+    );
+  };
+  /** Where days-to-spare labels already sit. */
+  const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
+  // Lines into the selected work that join before it: how many, by the arrowhead.
+  const joined = new Map<string, { n: number; end: NonNullable<(typeof shown)[number]['end']> }>();
+  for (const d of shown) {
+    if (!own || d.to !== own || !d.end || (d.far && !all)) continue;
+    const key = `${Math.round(d.end.x)},${Math.round(d.end.y)}`;
+    const j = joined.get(key);
+    joined.set(key, { n: (j?.n ?? 0) + 1, end: d.end });
+  }
   return (
     <g fill="none" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>
       {shown.map((d) => {
@@ -311,11 +340,32 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer }: { 
         // Colour only where there is something to act on: too late or blocked in red, no room to spare in amber.
         const c = tone === 'late' || tone === 'blocked' ? theme.risk : tone === 'tight' ? theme.watch : tone === 'done' ? theme.faint : hot ? theme.text : theme.faint;
         const faded = !!related && !inChain(d) && !peeked(d);
-        const label = hot && direct(d) && d.mid ? slackText(d) : null;
+        const dash = tone === 'blocked' ? '5 4' : undefined;
+        if (d.far && !all && d.end) {
+          const { end, far } = d;
+          const s = far.start;
+          const gap = slackText(d);
+          return (
+            <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : 1}>
+              <path d={`M${end.x - end.dx * STUB} ${end.y - end.dy * STUB}L${end.x} ${end.y}`} strokeWidth={direct(d) ? 2 : undefined} strokeDasharray={dash} />
+              <Arrow end={end} color={c} size={4.6} />
+              <path d={`M${s.x} ${s.y}L${s.x + s.dx * STUB} ${s.y + s.dy * STUB}`} strokeWidth={direct(d) ? 2 : undefined} strokeDasharray={dash} />
+              {chip('in', end.x - end.dx * (STUB + 2), end.y - end.dy * (STUB + 2), -end.dx, -end.dy, `${far.fromLabel}${gap ? ` · ${gap}` : ''}`, c, d.from)}
+              {chip('out', s.x + s.dx * (STUB + 2), s.y + s.dy * (STUB + 2), s.dx, s.dy, `→ ${far.toLabel}`, c, d.to, true)}
+            </g>
+          );
+        }
+        let label = hot && direct(d) && d.mid ? slackText(d) : null;
         const w = label ? (label.length * 5.6 + 10) * k : 0;
+        // Lines that share a stretch would stack their labels: the first one placed there stays, the phase card lists them all.
+        if (label && d.mid) {
+          const box = { x: d.mid.x - w / 2, y: d.mid.y - 8 * k, w, h: 16 * k };
+          if (placed.some((b) => box.x < b.x + b.w + 2 && box.x + box.w + 2 > b.x && box.y < b.y + b.h + 2 && box.y + box.h + 2 > b.y)) label = null;
+          else placed.push(box);
+        }
         return (
           <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : hot ? 1 : 0.6}>
-            <path d={d.d} strokeWidth={direct(d) ? 2 : undefined} strokeDasharray={tone === 'blocked' ? '5 4' : undefined} />
+            <path d={d.d} strokeWidth={direct(d) ? 2 : undefined} strokeDasharray={dash} />
             {/* One size for every arrowhead: the selection's own links stand out by their heavier line alone. */}
             {d.end && <Arrow end={d.end} color={c} size={4.6} />}
             {label && d.mid && (
@@ -324,6 +374,20 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer }: { 
                 <text x={d.mid.x} y={d.mid.y + 3.6 * k} textAnchor="middle" fontSize={10 * k} fontWeight="600" fill={tone === 'done' ? theme.muted : theme.text} stroke="none">{label}</text>
               </g>
             )}
+          </g>
+        );
+      })}
+      {[...joined.values()].filter((j) => j.n >= 3).map((j) => {
+        // "5 in", just before the arrowhead, beside the line.
+        const { x, y, dx, dy } = j.end;
+        const text = `${j.n} in`;
+        const w = text.length * 5.8 * k + 10 * k, h = 15 * k;
+        const cx = x - dx * 24 * k + (dy !== 0 ? w / 2 + 6 * k : 0);
+        const cy = y - dy * 24 * k - (dx !== 0 ? h / 2 + 5 * k : 0);
+        return (
+          <g key={`n${x},${y}`}>
+            <rect x={cx - w / 2} y={cy - h / 2} width={w} height={h} rx={h / 2} fill={theme.accent} stroke="none" />
+            <text x={cx} y={cy + 3.4 * k} textAnchor="middle" fontSize={9.5 * k} fontWeight="700" fill={theme.accentText} stroke="none">{text}</text>
           </g>
         );
       })}
