@@ -5,8 +5,8 @@ import { viewerPlugin } from '../viewer/bundle';
 
 export default defineConfig({
   main: {
-    // Workspace packages and the Claude SDK are bundled in; only electron-updater stays external.
-    plugins: [externalizeDepsPlugin({ exclude: ['@gantt/core', '@gantt/agent', '@anthropic-ai/sdk', 'zod'] })],
+    // Workspace packages and the Claude Agent SDK are bundled in; only electron-updater stays external.
+    plugins: [externalizeDepsPlugin({ exclude: ['@gantt/core', '@gantt/agent', '@anthropic-ai/claude-agent-sdk', 'zod'] })],
     build: { rollupOptions: { input: resolve(__dirname, 'src/main/index.ts') } },
   },
   preload: {

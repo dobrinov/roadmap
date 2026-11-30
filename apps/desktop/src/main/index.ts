@@ -1,10 +1,11 @@
 import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, shell, type MenuItemConstructorOptions } from 'electron';
 import { copyFileSync, existsSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { runAgent, verifyApiKey } from '@gantt/agent';
+import { type ClaudeStatus, claudeStatus, runAgent } from '@gantt/agent';
+import { spawn } from 'node:child_process';
 import { SAMPLE_COMPANY, SAMPLE_PLAN, newSpaceText, parse, teamIdFor } from '@gantt/core';
 import {
-  addRecent, getApiKey, getHistory, getSettings, recordRevision, setApiKey, setBaseline, updateSettings, writeAtomic,
+  addRecent, getHistory, getSettings, recordRevision, setBaseline, updateSettings, writeAtomic,
 } from './store';
 import windowIcon from '../../build/icon.png?asset';
 import { check as checkForUpdates, currentUpdateState, installNow, setupUpdates } from './updates';
@@ -184,12 +185,12 @@ function registerIpc() {
   });
 
   ipcMain.handle('agent:run', async (e, req: { path: string; text: string; instruction: string; focus?: object; mode: 'edit' | 'options' }) => {
-    const apiKey = getApiKey();
-    if (!apiKey) return { ok: false, summary: '', error: 'Connect Claude first: open Customise (the sliders icon) → Claude, and paste your Claude API key.' };
+    const status = await refreshClaude();
+    if (status.state !== 'ready') return { ok: false, summary: '', error: status.state === 'missing' ? 'Claude Code isn’t installed on this computer.' : 'Claude Code isn’t signed in.' };
     agentAbort?.abort();
     agentAbort = new AbortController();
     const res = await runAgent({
-      apiKey, text: req.text, instruction: req.instruction, focus: req.focus, mode: req.mode, signal: agentAbort.signal,
+      claudePath: status.path, text: req.text, instruction: req.instruction, focus: req.focus, mode: req.mode, signal: agentAbort.signal,
       onProgress: (m) => e.sender.send('agent:progress', m),
     });
     agentAbort = null;
@@ -219,17 +220,18 @@ function registerIpc() {
     return readFileSync(built, 'utf8');
   });
 
-  ipcMain.handle('settings:get', () => publicSettings());
+  ipcMain.handle('settings:get', async () => { if (!claude) await refreshClaude(); return publicSettings(); });
   ipcMain.handle('settings:set', (_e, patch: Record<string, unknown>) => {
     const { recent: _r, lastOpen: _l, lastSeenVersion: _v, ...safe } = patch as Record<string, unknown>;
     updateSettings(safe);
     if (safe.theme) nativeTheme.themeSource = safe.theme as 'system' | 'light' | 'dark';
     return publicSettings();
   });
-  ipcMain.handle('settings:apiKey', async (_e, key: string) => {
-    if (key && !(await verifyApiKey(key))) return { ...publicSettings(), hasApiKey: false };
-    setApiKey(key);
-    return publicSettings();
+  ipcMain.handle('claude:check', async () => { await refreshClaude(); return publicSettings(); });
+  ipcMain.handle('claude:signIn', async () => {
+    const status = await refreshClaude();
+    if (status.state === 'missing') return;
+    openTerminal(status.path, ['auth', 'login']);
   });
   ipcMain.on('window:fullscreen', (_e, on: boolean) => win?.setFullScreen(on));
 
@@ -240,9 +242,34 @@ function registerIpc() {
   ipcMain.on('update:install', () => installNow());
 }
 
+// Claude works through Claude Code on this computer, with the person's own sign-in. Checked at launch and on request.
+let claude: ClaudeStatus | null = null;
+let claudeCheck: Promise<ClaudeStatus> | null = null;
+function refreshClaude(): Promise<ClaudeStatus> {
+  claudeCheck ??= claudeStatus().then((s) => { claude = s; return s; }).finally(() => { claudeCheck = null; });
+  return claudeCheck;
+}
+
+function claudeConnection() {
+  if (!claude || claude.state === 'missing') return { state: 'missing' as const };
+  return claude.state === 'ready' ? { state: 'ready' as const, email: claude.email } : { state: 'signed-out' as const };
+}
+
+/** Runs a command in a terminal window the person can see and type into (sign-in asks questions). */
+function openTerminal(file: string, args: string[]) {
+  const line = [file, ...args].map((a) => (/[^\w@%+=:,./-]/.test(a) ? `'${a.replace(/'/g, `'\\''`)}'` : a)).join(' ');
+  if (isMac) {
+    spawn('osascript', ['-e', `tell application "Terminal" to do script "${line.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`, '-e', 'tell application "Terminal" to activate'], { detached: true, stdio: 'ignore' }).unref();
+  } else if (process.platform === 'win32') {
+    spawn('cmd.exe', ['/c', 'start', 'cmd.exe', '/k', `"${file}" ${args.join(' ')}`], { detached: true, stdio: 'ignore', shell: false }).unref();
+  } else {
+    spawn('x-terminal-emulator', ['-e', line], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+  }
+}
+
 function publicSettings() {
   const s = getSettings();
-  return { theme: s.theme, brand: s.brand, logo: s.logo ?? null, claudeApply: s.claudeApply ?? 'preview', hasApiKey: !!getApiKey() };
+  return { theme: s.theme, brand: s.brand, logo: s.logo ?? null, claudeApply: s.claudeApply ?? 'preview', claude: claudeConnection() };
 }
 
 // ── Window & menu ──────────────────────────────────────────────────────────
@@ -367,6 +394,7 @@ if (!app.requestSingleInstanceLock()) {
     if (isMac && !app.isPackaged) app.dock?.setIcon(join(app.getAppPath(), 'build/icon-mac.png'));
     nativeTheme.themeSource = getSettings().theme;
     registerIpc();
+    void refreshClaude();
     buildMenu();
     createWindow();
     app.on('activate', () => { if (!win) createWindow(); });

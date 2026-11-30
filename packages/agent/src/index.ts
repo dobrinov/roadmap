@@ -1,23 +1,23 @@
-import Anthropic from '@anthropic-ai/sdk';
-import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod';
+import { createSdkMcpServer, query, tool, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import {
   computeIssues, countable, docToday, editLines, formatIso, formatLong, itemTitle, numbered, parse,
   openBefore, setDone, setFixed, shiftItem,
 } from '@gantt/core';
 
-export const MODEL = 'claude-opus-5-5';
+export { claudeStatus, findClaude, type ClaudeStatus } from './claude';
 
 export interface AgentInput {
-  apiKey: string;
+  /** The Claude Code executable on this machine; it brings the person's own Claude sign-in. */
+  claudePath: string;
   text: string;
   instruction: string;
   focus?: { itemId?: string; initiativeId?: string; issueId?: string };
   mode: 'edit' | 'options';
   onProgress?: (message: string) => void;
   signal?: AbortSignal;
-  /** For tests: a fetch implementation to use instead of the network. */
-  fetch?: typeof fetch;
+  /** For tests: stands in for Claude Code, calling the plan tools itself. */
+  run?: Runner;
 }
 
 export interface AgentOutput {
@@ -84,13 +84,12 @@ function describeIssues(text: string): string {
   ].join('\n');
 }
 
-export async function runAgent(input: AgentInput): Promise<AgentOutput> {
-  const client = new Anthropic({ apiKey: input.apiKey, ...(input.fetch ? { fetch: input.fetch, maxRetries: 0 } : {}) });
-  const original = input.text;
-  let working = original;
-  const options: NonNullable<AgentOutput['options']> = [];
-  const progress = (m: string) => input.onProgress?.(m);
-  const docNow = () => parse(working);
+const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
+
+/** The plan tools Claude works with, over a working copy of the file. */
+export function planTools(original: string, mode: AgentInput['mode'], progress: (m: string) => void) {
+  const state = { working: original, options: [] as NonNullable<AgentOutput['options']> };
+  const docNow = () => parse(state.working);
   const nameOf = (id: string) => {
     const d = docNow();
     const it = d.itemById.get(id);
@@ -98,144 +97,147 @@ export async function runAgent(input: AgentInput): Promise<AgentOutput> {
   };
 
   const tools = [
-    betaZodTool({
-      name: 'check_plan',
-      description: 'Returns the current working copy of the plan with line numbers, plus any syntax or plan problems.',
-      inputSchema: z.object({}),
-      run: () => `${numbered(working)}\n\n${describeIssues(working)}`,
-    }),
-    betaZodTool({
-      name: 'shift_item',
-      description: 'Moves an item by a number of days. start_days moves the start, end_days moves the end (use the same number to move the whole item, or only end_days to stretch it). Everything that waits on it (via after) moves later by the same amount, except fixed items, which are reported instead.',
-      inputSchema: z.object({
-        id: z.string().describe('The item id from the file'),
-        start_days: z.number().int(),
-        end_days: z.number().int(),
-      }),
-      run: ({ id, start_days, end_days }) => {
+    tool('check_plan', 'Returns the current working copy of the plan with line numbers, plus any syntax or plan problems.', {},
+      async () => text(`${numbered(state.working)}\n\n${describeIssues(state.working)}`)),
+    tool('shift_item', 'Moves an item by a number of days. start_days moves the start, end_days moves the end (use the same number to move the whole item, or only end_days to stretch it). Everything that waits on it (via after) moves later by the same amount, except fixed items, which are reported instead.',
+      { id: z.string().describe('The item id from the file'), start_days: z.number().int(), end_days: z.number().int() },
+      async ({ id, start_days, end_days }) => {
         const doc = docNow();
         const it = doc.itemById.get(id);
-        if (!it) return `No item has the id "${id}". Items without an id can be changed with edit_lines.`;
-        if (it.fixed) return `"${itemTitle(doc, it)}" is a date agreed by all stakeholders. Only move it if the person explicitly asked; if so, remove "fixed" with set_flag first.`;
+        if (!it) return text(`No item has the id "${id}". Items without an id can be changed with edit_lines.`);
+        if (it.fixed) return text(`"${itemTitle(doc, it)}" is a date agreed by all stakeholders. Only move it if the person explicitly asked; if so, remove "fixed" with set_flag first.`);
         progress(`Moving ${itemTitle(doc, it)}…`);
         const r = shiftItem(doc, id, start_days, end_days);
-        working = r.text;
+        state.working = r.text;
         const moved = r.moves.map((m) => `${nameOf(m.id)}: ${formatIso(m.to.start)}${m.to.end !== m.to.start ? ` .. ${formatIso(m.to.end)}` : ''}`);
-        return [`Moved:\n${moved.join('\n')}`, r.blocked.length ? `Not moved because they are fixed (now at risk): ${r.blocked.map(nameOf).join(', ')}` : '', describeIssues(working)].filter(Boolean).join('\n\n');
-      },
-    }),
-    betaZodTool({
-      name: 'set_flag',
-      description: 'Marks an item done/not done, or fixed (agreed by all stakeholders)/a goal that may move.',
-      inputSchema: z.object({ id: z.string(), flag: z.enum(['done', 'fixed']), value: z.boolean() }),
-      run: ({ id, flag, value }) => {
+        return text([`Moved:\n${moved.join('\n')}`, r.blocked.length ? `Not moved because they are fixed (now at risk): ${r.blocked.map(nameOf).join(', ')}` : '', describeIssues(state.working)].filter(Boolean).join('\n\n'));
+      }),
+    tool('set_flag', 'Marks an item done/not done, or fixed (agreed by all stakeholders)/a goal that may move.',
+      { id: z.string(), flag: z.enum(['done', 'fixed']), value: z.boolean() },
+      async ({ id, flag, value }) => {
         const doc = docNow();
-        if (!doc.itemById.get(id)) return `No item has the id "${id}".`;
+        if (!doc.itemById.get(id)) return text(`No item has the id "${id}".`);
         progress(`Updating ${nameOf(id)}…`);
         if (flag === 'done' && value) {
           // Nothing is done while work before it is still open.
           const before = openBefore(doc, id);
-          if (before.length) return `Not marked done: ${before.map((b) => itemTitle(doc, b)).join(', ')} ${before.length === 1 ? 'comes' : 'come'} before it and ${before.length === 1 ? 'is' : 'are'} not done. Mark ${before.length === 1 ? 'it' : 'them'} done first, but only if the person said so.`;
+          if (before.length) return text(`Not marked done: ${before.map((b) => itemTitle(doc, b)).join(', ')} ${before.length === 1 ? 'comes' : 'come'} before it and ${before.length === 1 ? 'is' : 'are'} not done. Mark ${before.length === 1 ? 'it' : 'them'} done first, but only if the person said so.`);
         }
-        working = flag === 'done' ? setDone(doc, id, value) : setFixed(doc, id, value);
-        return `OK. ${describeIssues(working)}`;
-      },
-    }),
-    betaZodTool({
-      name: 'edit_lines',
-      description: 'Replaces lines from..to (1-based, inclusive) with new text (may be several lines, or empty to delete). To insert without replacing, use to = from - 1. Returns the updated area and any problems.',
-      inputSchema: z.object({
-        from: z.number().int().min(1),
-        to: z.number().int().min(0),
-        text: z.string().describe('Replacement text; use \\n between lines'),
+        state.working = flag === 'done' ? setDone(doc, id, value) : setFixed(doc, id, value);
+        return text(`OK. ${describeIssues(state.working)}`);
       }),
-      run: ({ from, to, text }) => {
+    tool('edit_lines', 'Replaces lines from..to (1-based, inclusive) with new text (may be several lines, or empty to delete). To insert without replacing, use to = from - 1. Returns the updated area and any problems.',
+      { from: z.number().int().min(1), to: z.number().int().min(0), text: z.string().describe('Replacement text; use \\n between lines') },
+      async ({ from, to, text: replacement }) => {
         try {
           progress('Editing the plan…');
-          working = editLines(working, from, to, text);
+          state.working = editLines(state.working, from, to, replacement);
         } catch (e) {
-          return (e as Error).message;
+          return text((e as Error).message);
         }
-        const lines = working.split('\n');
+        const lines = state.working.split('\n');
         const a = Math.max(0, from - 3);
-        const b = Math.min(lines.length, from + text.split('\n').length + 2);
+        const b = Math.min(lines.length, from + replacement.split('\n').length + 2);
         const area = lines.slice(a, b).map((l, i) => `${String(a + i + 1).padStart(3)}| ${l}`).join('\n');
-        return `Updated:\n${area}\n\n${describeIssues(working)}`;
-      },
-    }),
-  ];
-  if (input.mode === 'options') {
-    tools.push(betaZodTool({
-      name: 'propose_option',
-      description: 'Saves the current working copy as one replan option, then resets the working copy to the original plan.',
-      inputSchema: z.object({
-        title: z.string(),
-        outcome: z.string(),
-        summary: z.string(),
-        recommended: z.boolean(),
+        return text(`Updated:\n${area}\n\n${describeIssues(state.working)}`);
       }),
-      run: ({ title, outcome, summary, recommended }) => {
-        if (working === original) return 'This option has no changes yet. Edit the plan first.';
-        if (parse(working).diagnostics.length > parse(original).diagnostics.length) return `The working copy has syntax problems; fix them first.\n${describeIssues(working)}`;
-        options.push({ title, outcome, summary, recommended, text: working });
-        progress(`Option ${options.length}: ${title}`);
-        working = original;
-        return `Saved option ${options.length}. The working copy is back to the original.`;
-      },
-    }) as unknown as (typeof tools)[number]);
+  ];
+  if (mode === 'options') {
+    tools.push(tool('propose_option', 'Saves the current working copy as one replan option, then resets the working copy to the original plan.',
+      { title: z.string(), outcome: z.string(), summary: z.string(), recommended: z.boolean() },
+      async ({ title, outcome, summary, recommended }) => {
+        if (state.working === original) return text('This option has no changes yet. Edit the plan first.');
+        if (parse(state.working).diagnostics.length > parse(original).diagnostics.length) return text(`The working copy has syntax problems; fix them first.\n${describeIssues(state.working)}`);
+        state.options.push({ title, outcome, summary, recommended, text: state.working });
+        progress(`Option ${state.options.length}: ${title}`);
+        state.working = original;
+        return text(`Saved option ${state.options.length}. The working copy is back to the original.`);
+      }) as unknown as (typeof tools)[number]);
   }
+  return { tools, state };
+}
+
+const SERVER = 'plan';
+
+type PlanTool = ReturnType<typeof planTools>['tools'][number];
+/** Runs one request with the plan tools and yields Claude Code's messages. */
+export type Runner = (args: { prompt: string; system: string; tools: PlanTool[]; claudePath: string; abort: AbortController }) => AsyncIterable<SDKMessage>;
+
+/** The real runner: Claude Code on this machine, with only the plan tools. */
+const claudeCode: Runner = ({ prompt, system, tools, claudePath, abort }) => query({
+  prompt,
+  options: {
+    pathToClaudeCodeExecutable: claudePath,
+    systemPrompt: system,
+    // Only the plan tools: no files, shell or other connectors, and none of the person's own Claude Code settings.
+    tools: [],
+    mcpServers: { [SERVER]: createSdkMcpServer({ name: SERVER, tools, alwaysLoad: true }) },
+    strictMcpConfig: true,
+    settingSources: [],
+    allowedTools: tools.map((t) => `mcp__${SERVER}__${t.name}`),
+    permissionMode: 'dontAsk',
+    effort: 'medium',
+    maxTurns: 30,
+    persistSession: false,
+    abortController: abort,
+    env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'roadmap-app' },
+  },
+});
+
+export async function runAgent(input: AgentInput): Promise<AgentOutput> {
+  const original = input.text;
+  const progress = (m: string) => input.onProgress?.(m);
+  const { tools, state } = planTools(original, input.mode, progress);
+  const abort = new AbortController();
+  const onAbort = () => abort.abort();
+  input.signal?.addEventListener('abort', onAbort);
 
   progress(input.mode === 'options' ? 'Working out options…' : 'Reading the plan…');
-  let final: Anthropic.Beta.Messages.BetaMessage;
+  let result: Extract<SDKMessage, { type: 'result' }> | undefined;
+  let reply = '';
   try {
-    final = await client.beta.messages.toolRunner({
-      model: MODEL,
-      max_tokens: 16000,
-      max_iterations: 24,
-      output_config: { effort: 'medium' },
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
+    const run = (input.run ?? claudeCode)({
+      prompt: `${context(original, input.focus)}\n\nRequest: ${input.instruction}`,
       system: input.mode === 'options' ? SYSTEM + OPTIONS_ADDENDUM : SYSTEM,
-      tools,
-      messages: [{ role: 'user', content: `${context(original, input.focus)}\n\nRequest: ${input.instruction}` }],
-    }, { signal: input.signal });
+      tools, claudePath: input.claudePath, abort,
+    });
+    for await (const m of run) {
+      if (m.type === 'assistant') {
+        const said = m.message.content.filter((b) => b.type === 'text').map((b) => (b as { text: string }).text).join(' ').trim();
+        if (said) reply = said;
+      } else if (m.type === 'result') result = m;
+    }
   } catch (err) {
+    if (abort.signal.aborted) return { ok: false, summary: '', error: 'Cancelled.' };
     return { ok: false, summary: '', error: describeError(err) };
+  } finally {
+    input.signal?.removeEventListener('abort', onAbort);
   }
-
-  if (final.stop_reason === 'refusal') return { ok: false, summary: '', error: 'Claude declined this request.' };
-  const reply = final.content.filter((b) => b.type === 'text').map((b) => (b as { text: string }).text).join(' ').trim();
+  if (abort.signal.aborted) return { ok: false, summary: '', error: 'Cancelled.' };
+  if (!result) return { ok: false, summary: '', error: 'Claude Code stopped without an answer.' };
+  if (result.subtype === 'success' && !result.is_error) reply = result.result.trim() || reply;
+  else if (!(result.subtype === 'error_max_turns' && (state.working !== original || state.options.length))) {
+    const why = result.subtype === 'success' ? result.result : result.errors?.join(' ');
+    return { ok: false, summary: '', error: describeError(new Error(why || result.subtype)) };
+  }
 
   if (input.mode === 'options') {
-    if (!options.length) return { ok: false, summary: reply, error: reply || 'Claude did not come up with options.' };
-    if (!options.some((o) => o.recommended)) options[0]!.recommended = true;
-    return { ok: true, summary: reply, options };
+    if (!state.options.length) return { ok: false, summary: reply, error: reply || 'Claude did not come up with options.' };
+    if (!state.options.some((o) => o.recommended)) state.options[0]!.recommended = true;
+    return { ok: true, summary: reply, options: state.options };
   }
-  if (working === original) return { ok: true, summary: reply || 'Nothing needed to change.' };
-  if (parse(working).diagnostics.length > parse(original).diagnostics.length) {
+  if (state.working === original) return { ok: true, summary: reply || 'Nothing needed to change.' };
+  if (parse(state.working).diagnostics.length > parse(original).diagnostics.length) {
     return { ok: false, summary: '', error: 'Claude made an edit the file could not read, so nothing was saved. Try rephrasing the comment.' };
   }
-  return { ok: true, summary: reply || 'Updated the plan.', text: working };
+  return { ok: true, summary: reply || 'Updated the plan.', text: state.working };
 }
 
 function describeError(err: unknown): string {
-  if (err instanceof Anthropic.AuthenticationError) return 'Your Claude API key was not accepted. Check it in Settings.';
-  if (err instanceof Anthropic.PermissionDeniedError) return 'This API key is not allowed to use Claude. Check your account.';
-  if (err instanceof Anthropic.RateLimitError) return 'Claude is busy right now (rate limit). Try again in a minute.';
-  if (err instanceof Anthropic.APIConnectionError) return 'Could not reach Claude. Check your internet connection.';
-  if (err instanceof Anthropic.APIUserAbortError) return 'Cancelled.';
-  if (err instanceof Anthropic.APIError) return `Claude returned an error (${err.status ?? 'unknown'}). ${err.message}`;
-  return (err as Error)?.message ?? 'Something went wrong.';
-}
-
-/** Cheap check that an API key works (used when the user pastes one). */
-export async function verifyApiKey(apiKey: string): Promise<boolean> {
-  try {
-    await new Anthropic({ apiKey }).models.retrieve(MODEL);
-    return true;
-  } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) return false;
-    // Network problems etc.: accept the key, the real request will report the issue.
-    return true;
-  }
+  const msg = (err as Error)?.message ?? '';
+  if (/log ?in|logged in|authenticat|oauth|401/i.test(msg)) return 'Claude Code isn’t signed in. Open Customise › Claude and sign in.';
+  if (/rate limit|usage limit|429|limit reached/i.test(msg)) return `Claude Code has hit a usage limit. ${msg}`;
+  if (/ENOENT|spawn/i.test(msg)) return 'Claude Code could not be started. Check that it is installed (Customise › Claude).';
+  if (/ENOTFOUND|ECONNREFUSED|network|fetch failed/i.test(msg)) return 'Could not reach Claude. Check your internet connection.';
+  return msg || 'Something went wrong.';
 }

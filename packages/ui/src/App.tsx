@@ -30,10 +30,11 @@ import { CompanyPanel } from './panels/CompanyPanel';
 import { Presentation } from './Presentation';
 import { Welcome } from './Welcome';
 import { Updates } from './Updates';
+import { ClaudeChip, ClaudeSetupDialog } from './ClaudeSetup';
 
 /** Side panels beside the chart. Details for the selection open there too, when nothing else is open. */
 type Side = null | 'health' | 'history' | 'company';
-type Modal = null | 'customise' | 'share' | 'new' | 'present';
+type Modal = null | 'customise' | 'share' | 'new' | 'present' | 'claude';
 
 export interface Toast {
   message: string;
@@ -135,7 +136,7 @@ function Workspace({ platform }: { platform: Platform }) {
   const sections = useMemo(() => company?.plans.map((p) => ({ id: p.team, title: p.name, visionIds: p.visionIds })), [company]);
   const layout = useMemo(() => (doc ? computeLayout(doc, { ...view, scale, sections }, issues) : null), [doc, view, issues, scale, sections]);
   const ghost = useMemo(() => (proposal ? parse(proposal.text) : null), [proposal]);
-  const connected = !!settings?.hasApiKey;
+  const connected = settings?.claude.state === 'ready';
   // The browser tab shows the plan's name, and follows a rename.
   useEffect(() => { if (doc?.title) document.title = doc.title; }, [doc?.title]);
 
@@ -478,11 +479,13 @@ function Workspace({ platform }: { platform: Platform }) {
   if (!file || !doc || !layout) {
     return (
       <>
-        <Welcome platform={platform} connected={connected} onOpen={(f) => open(f)} onNew={startNew} onNewSpace={startSpace} />
+        <Welcome platform={platform} connected={connected} onOpen={(f) => open(f)} onNew={startNew} onNewSpace={startSpace}
+          claudeChip={settings && !connected ? <ClaudeChip onClick={() => setModal('claude')} /> : null} />
         {modal === 'new' && (
           <NewPlanDialog platform={platform} brand={settings?.brand} description={newDescription} connected={connected} onClose={() => setModal(null)}
             onCreated={(f, d) => { open(f); if (d) setDraft({ path: f.path, template: d.template }); }} />
         )}
+        {modal === 'claude' && settings && <ClaudeSetupDialog platform={platform} settings={settings} onSettings={setSettings} onClose={() => setModal(null)} />}
       </>
     );
   }
@@ -519,7 +522,7 @@ function Workspace({ platform }: { platform: Platform }) {
           author: 'you', source: 'chart',
           message: reason === null ? `${ini.title} is no longer blocked` : `${ini.title} marked blocked${reason ? `: ${reason}` : ''}`,
         })}
-        comment={(
+        comment={connected && (
           <CommentBox
             placeholder={`What changed? e.g. "Apple needs 2 more weeks"`}
             onSend={async (msg, onProgress) => {
@@ -547,7 +550,7 @@ function Workspace({ platform }: { platform: Platform }) {
       const f = t.file;
       return (
         <div className="popover-actions">
-          <CommentBox
+          {connected && <CommentBox
             key={id}
             placeholder={`Comment, e.g. "Push this to Q2"`}
             onSend={async (msg, onProgress) => {
@@ -555,7 +558,7 @@ function Workspace({ platform }: { platform: Platform }) {
               if (res.ok && res.text) await saveTo(f.path, res.text, f.text, { author: 'claude', source: 'comment', message: `${teamName(origin.team)}: ${res.summary}` });
               return res;
             }}
-          />
+          />}
           <div className="quick">
             <button className="primary" onClick={() => openTeam(origin.team, origin.id)}>Open {teamName(origin.team)} plan</button>
           </div>
@@ -788,6 +791,7 @@ function Workspace({ platform }: { platform: Platform }) {
           ) : (
             <button className="issues-pill ok" onClick={() => !company && setSide(side === 'health' ? null : 'health')}><span className="dot" /><span className="hide-s">On track</span></button>
           )}
+          {settings && !connected && <ClaudeChip onClick={() => setModal('claude')} />}
           <span className="bar-sep hide-s" />
           <div className="menu-anchor">
             <button className={`icon-btn${menu ? ' on' : ''}`} data-view-menu aria-label="What to show" data-tip="What to show" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="layers" size={17} /></button>
@@ -841,9 +845,9 @@ function Workspace({ platform }: { platform: Platform }) {
               onAddRow, onMove, onAddAt, onMoveVision, onMoveInitiative, onMovePhase, onLink, onUnlink, onRename, onRenamePhase, ghost, baseline: compare ? baseline : null,
             })}
           />
-          {!company && (
+          {!company && (connected || proposal) && (
             <AskBar doc={doc} platform={platform} path={file.path} text={text} selected={selected} proposal={proposal} connected={connected}
-              onProposal={propose} onApply={applyProposal} onDiscard={() => setProposal(null)} onConnect={() => openCustomise('claude')} />
+              onProposal={propose} onApply={applyProposal} onDiscard={() => setProposal(null)} />
           )}
         </main>
         {showInspector && (
@@ -852,7 +856,7 @@ function Workspace({ platform }: { platform: Platform }) {
         )}
         {side === 'health' && !company && (
           <IssuesPanel doc={doc} issues={issues} platform={platform} path={file.path} text={text} connected={connected} focus={healthFocus}
-            onSelect={(id) => setSelected(id)} onApply={commit} onPropose={setProposal} onCustomise={() => openCustomise(connected ? 'rules' : 'claude')} onClose={() => setSide(null)} />
+            onSelect={(id) => setSelected(id)} onApply={commit} onPropose={setProposal} onCustomise={() => openCustomise('rules')} onClose={() => setSide(null)} />
         )}
         {side === 'company' && company && (
           <CompanyPanel company={company} issues={issues} teams={teams.map((t) => ({ ref: t.ref, name: teamName(t.ref.id), loaded: !!t.file, error: t.error }))}
@@ -886,6 +890,7 @@ function Workspace({ platform }: { platform: Platform }) {
         <NewPlanDialog platform={platform} brand={settings?.brand} description={newDescription} connected={connected} onClose={() => setModal(null)}
           onCreated={(f, d) => { open(f); if (d) setDraft({ path: f.path, template: d.template }); }} />
       )}
+      {modal === 'claude' && settings && <ClaudeSetupDialog platform={platform} settings={settings} onSettings={setSettings} onClose={() => setModal(null)} />}
       {modal === 'present' && (
         <Presentation doc={doc} issues={issues} theme={theme} logo={logo} platform={platform} path={file.path} company={!!company} view={view} onExit={() => setModal(null)} />
       )}

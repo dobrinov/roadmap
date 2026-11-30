@@ -60,9 +60,17 @@ export interface AgentResult {
   error?: string;
 }
 
+/** Whether Claude can work for the app: through Claude Code on this computer, signed in to the person's Claude account. */
+export type ClaudeConnection =
+  | { state: 'ready'; email?: string }
+  | { state: 'signed-out' }
+  | { state: 'missing' }
+  /** No way to connect here (the web version, for now). */
+  | { state: 'unavailable' };
+
 export interface Settings {
   theme: 'system' | 'light' | 'dark';
-  hasApiKey: boolean;
+  claude: ClaudeConnection;
   /** Branding applied to plans that don't set their own. */
   brand: Brand;
   /** Logo shown when a plan doesn't set one (data URL). */
@@ -133,9 +141,11 @@ export interface Platform {
   viewerScript(): Promise<string>;
 
   getSettings(): Promise<Settings>;
-  setSettings(patch: Partial<Omit<Settings, 'hasApiKey'>>): Promise<Settings>;
-  /** Stores the Claude API key in the OS keychain. Empty string removes it. */
-  setApiKey(key: string): Promise<Settings>;
+  setSettings(patch: Partial<Omit<Settings, 'claude'>>): Promise<Settings>;
+  /** Looks again for Claude Code and whether it is signed in. */
+  checkClaude(): Promise<Settings>;
+  /** Opens a terminal running `claude auth login`. */
+  signInClaude(): Promise<void>;
   setFullscreen(on: boolean): void;
 
   appInfo(): Promise<AppInfo>;

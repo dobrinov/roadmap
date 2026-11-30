@@ -1,5 +1,5 @@
 import { uiPhaseColors } from './theme';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { type Doc, computeIssues, countable, docRange, docToday, isEvent, isSpacePath, parse, parseSpace } from '@gantt/core';
 import type { PlanFile, Platform } from './platform';
 import { healthOf } from './health';
@@ -29,8 +29,10 @@ function Thumb({ doc }: { doc: Doc }) {
   );
 }
 
-export function Welcome({ platform, connected, onOpen, onNew, onNewSpace }: {
+export function Welcome({ platform, connected, onOpen, onNew, onNewSpace, claudeChip }: {
   platform: Platform; connected: boolean; onOpen: (f: PlanFile) => void; onNew: (description: string) => void; onNewSpace: () => void;
+  /** Shown while Claude isn't connected: the way to set it up. */
+  claudeChip?: ReactNode;
 }) {
   const [cards, setCards] = useState<Card[]>([]);
   const [desc, setDesc] = useState('');
@@ -67,25 +69,31 @@ export function Welcome({ platform, connected, onOpen, onNew, onNewSpace }: {
       <div className="welcome-inner">
         <div className="welcome-top">
           <AppMark size={28} /><span className="welcome-name">Roadmap</span><span className="grow" />
+          {claudeChip}
           <button className="small ghost" onClick={async () => { const f = await platform.openFile(); if (f) onOpen(f); }}><Icon name="open" size={14} /> Open a file…</button>
           <button className="small ghost" onClick={onNewSpace}><Icon name="company" size={14} /> Company view…</button>
         </div>
         <div className="hero">
           <h1>What are you planning?</h1>
-          <p className="muted">Describe it the way you would to a colleague. {connected ? 'Claude drafts the plan with sensible defaults, and you adjust from there.' : 'You start from sensible defaults and adjust from there.'}</p>
+          {connected ? <>
+          <p className="muted">Describe it the way you would to a colleague. Claude drafts the plan with sensible defaults, and you adjust from there.</p>
           <form className="composer" onSubmit={(e) => { e.preventDefault(); onNew(desc.trim()); }}>
             <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} aria-label="Describe your plan"
               placeholder="e.g. Payments H1: Apple Pay in March after Apple’s review, then virtual cards in May"
               onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onNew(desc.trim()); } }} />
             <div className="row gap">
-              <span className="faint small grow">{connected ? 'Nothing is final until you keep it.' : 'Connect Claude in Customise to have it drafted for you.'}</span>
+              <span className="faint small grow">Nothing is final until you keep it.</span>
               <button type="button" className="small" onClick={() => onNew('')}>Start blank</button>
-              <button type="submit" className="primary small" disabled={!desc.trim()}><Icon name="sparkle" size={13} /> {connected ? 'Draft the plan' : 'Set it up'}</button>
+              <button type="submit" className="primary small" disabled={!desc.trim()}><Icon name="sparkle" size={13} /> Draft the plan</button>
             </div>
           </form>
           <div className="examples">
             {EXAMPLES.map((x) => <button key={x} className="example" onClick={() => setDesc(x)}>{x}</button>)}
           </div>
+          </> : <>
+          <p className="muted">Start from sensible defaults: name it, pick how far ahead, and adjust from there.</p>
+          <div className="row gap"><button className="primary" onClick={() => onNew('')}><Icon name="plus" size={14} /> New plan</button></div>
+          </>}
         </div>
         {cards.length > 0 && (
           <>

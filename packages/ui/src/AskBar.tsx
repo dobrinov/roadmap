@@ -33,9 +33,9 @@ function suggestionsFor(doc: Doc, selected: string | null): string[] {
   return out.slice(0, 3);
 }
 
-export function AskBar({ doc, platform, path, text, selected, proposal, connected, onProposal, onApply, onDiscard, onConnect }: {
+export function AskBar({ doc, platform, path, text, selected, proposal, connected, onProposal, onApply, onDiscard }: {
   doc: Doc; platform: Platform; path: string; text: string; selected: string | null; proposal: Proposal | null; connected: boolean;
-  onProposal: (p: Proposal) => void; onApply: () => void; onDiscard: () => void; onConnect: () => void;
+  onProposal: (p: Proposal) => void; onApply: () => void; onDiscard: () => void;
 }) {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState('');
@@ -50,7 +50,7 @@ export function AskBar({ doc, platform, path, text, selected, proposal, connecte
   const send = async (instruction: string) => {
     const q = instruction.trim();
     if (!q || busy) return;
-    if (!connected) { setReply({ text: 'Connect Claude first, in Customise › Claude.', error: true }); return; }
+    if (!connected) return;
     setMsg('');
     setReply(null);
     setBusy('Reading the plan…');
@@ -81,22 +81,21 @@ export function AskBar({ doc, platform, path, text, selected, proposal, connecte
       {!busy && reply && (
         <div className="reply">
           <div className="reply-head"><Icon name="sparkle" size={14} /><span className={reply.error ? 'error-text' : ''}>{reply.text}</span><span className="grow" />
-            {reply.error && !connected && <button className="small" onClick={onConnect}>Connect Claude</button>}
             <button className="icon-btn close-btn" aria-label="Close" onClick={() => setReply(null)}><Icon name="close" size={14} strokeWidth={1.75} /></button></div>
         </div>
       )}
       {!busy && proposal && <ProposalCard doc={doc} text={text} proposal={proposal} showDiff={showDiff} onDiff={() => setShowDiff(!showDiff)} onApply={onApply} onDiscard={onDiscard} />}
-      {!busy && !proposal && !reply && (
+      {connected && !busy && !proposal && !reply && (
         <div className="sugg">
           {suggestions.map((s) => <button key={s} className="sugg-chip" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => send(s)}>{s}</button>)}
         </div>
       )}
-      <form className="askbar" onSubmit={(e) => { e.preventDefault(); void send(msg); }}>
+      {connected && <form className="askbar" onSubmit={(e) => { e.preventDefault(); void send(msg); }}>
         <Icon name="sparkle" size={16} />
         <input id="ask-input" value={msg} onChange={(e) => setMsg(e.target.value)} placeholder={placeholder} aria-label="Ask Claude to change the plan" disabled={!!busy} autoComplete="off" />
         <kbd className="kbd">/</kbd>
         <button className="send" type="submit" aria-label="Send" disabled={!msg.trim() || !!busy}><Icon name="send" size={15} strokeWidth={1.8} /></button>
-      </form>
+      </form>}
     </div>
   );
 }

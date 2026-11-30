@@ -268,14 +268,15 @@ export function createBrowserPlatform(): Platform {
       return res.text();
     },
     async getSettings(): Promise<Settings> {
-      return { theme: 'system', brand: {}, logo: null, ...read<Partial<Settings>>(SETTINGS, {}), hasApiKey: false };
+      return { theme: 'system', brand: {}, logo: null, ...read<Partial<Settings>>(SETTINGS, {}), claude: { state: 'unavailable' } };
     },
     async setSettings(patch) {
       const next = { ...read<Partial<Settings>>(SETTINGS, {}), ...patch };
       write(SETTINGS, next);
-      return { theme: 'system', brand: {}, logo: null, ...next, hasApiKey: false } as Settings;
+      return { theme: 'system', brand: {}, logo: null, ...next, claude: { state: 'unavailable' } } as Settings;
     },
-    async setApiKey() { return this.getSettings(); },
+    async checkClaude() { return this.getSettings(); },
+    async signInClaude() {},
     async appInfo() {
       // The hosted version updates itself on reload; "What's new" still tells people what changed.
       const version = /^## (\d+\.\d+\.\d+)/m.exec(changelog)?.[1] ?? '0.0.0';

@@ -18,8 +18,8 @@ export function ItemToolbar({ done, agreed, initiative, blockedReason, openBefor
   onDone: () => void;
   onAgreed: () => void;
   onBlock: (reason: string | null) => void;
-  /** The comment box, shown when Comment is pressed. */
-  comment: ReactNode;
+  /** The comment box, shown when Comment is pressed; none while Claude isn't connected. */
+  comment?: ReactNode;
   extra?: ReactNode;
 }) {
   const [open, setOpen] = useState<null | 'comment' | 'block' | 'done'>(null);
@@ -48,9 +48,11 @@ export function ItemToolbar({ done, agreed, initiative, blockedReason, openBefor
         </button>
         {extra}
         <span className="grow" />
-        <button className="pc-comment" aria-pressed={open === 'comment'} onClick={() => toggle('comment')}>
-          <Icon name="comment" size={14} strokeWidth={1.6} /> Comment
-        </button>
+        {comment && (
+          <button className="pc-comment" aria-pressed={open === 'comment'} onClick={() => toggle('comment')}>
+            <Icon name="comment" size={14} strokeWidth={1.6} /> Comment
+          </button>
+        )}
       </div>
       {open && (
         <div className="pc-panel" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(null); } }}>

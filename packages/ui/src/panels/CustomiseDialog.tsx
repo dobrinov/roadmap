@@ -5,6 +5,7 @@ import {
 } from '@gantt/core';
 import type { Platform, Settings } from '../platform';
 import { Icon } from '../icons';
+import { ClaudeSetupBody } from '../ClaudeSetup';
 
 export type CustomiseTab = 'process' | 'timeline' | 'look' | 'rules' | 'claude' | 'app' | 'file';
 
@@ -267,32 +268,13 @@ function RulesPane({ doc, onPlanChange, onProcess }: { doc: Doc; onPlanChange: (
 }
 
 function ClaudePane({ platform, settings, onSettings }: { platform: Platform; settings: Settings; onSettings: (s: Settings) => void }) {
-  const [key, setKey] = useState('');
-  const [status, setStatus] = useState('');
   const mode = settings.claudeApply ?? 'preview';
   return (
     <>
       <h3>Claude</h3>
       <p className="lead">Tell Claude what changed, at the bottom of the chart, and it edits the plan for you.</p>
-      <Row title="Connection" hint={settings.hasApiKey ? 'Your key is stored in the system keychain.' : status || 'Paste a key from console.anthropic.com. It’s stored in your system keychain.'}>
-        {settings.hasApiKey ? (
-          <div className="row gap"><span className="tag ok"><Icon name="check" size={11} /> Connected</span><button className="link small" onClick={async () => onSettings(await platform.setApiKey(''))}>Disconnect</button></div>
-        ) : platform.kind === 'web' ? (
-          <span className="faint small">Comes with the hosted version.</span>
-        ) : (
-          <form className="row gap" onSubmit={async (e) => {
-            e.preventDefault();
-            setStatus('Checking…');
-            const s = await platform.setApiKey(key.trim());
-            onSettings(s);
-            setStatus(s.hasApiKey ? '' : 'That key didn’t work. Check it and paste it again.');
-            setKey('');
-          }}>
-            <input type="password" placeholder="Claude API key" value={key} onChange={(e) => setKey(e.target.value)} aria-label="Claude API key" />
-            <button className="primary small" type="submit" disabled={!key.trim()}>Connect</button>
-          </form>
-        )}
-      </Row>
+      <ClaudeSetupBody platform={platform} settings={settings} onSettings={onSettings} />
+      {settings.claude.state === 'ready' && (
       <div className="field">
         <span className="lab">When Claude suggests a change</span>
         <div className="presets" role="radiogroup">
@@ -304,9 +286,12 @@ function ClaudePane({ platform, settings, onSettings }: { platform: Platform; se
           </button>
         </div>
       </div>
+      )}
+      {settings.claude.state === 'ready' && (
       <Row title="Agreed dates" hint="Claude never moves a date everyone agreed on unless you ask for that date to change.">
         <span className="tag">Always on</span>
       </Row>
+      )}
     </>
   );
 }

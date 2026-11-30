@@ -1,6 +1,6 @@
-import { app, safeStorage } from 'electron';
+import { app } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 /** Small JSON stores in the user's app-data folder. */
@@ -28,7 +28,6 @@ export interface StoredSettings {
 
 const dir = () => app.getPath('userData');
 const settingsFile = () => join(dir(), 'settings.json');
-const keyFile = () => join(dir(), 'claude-key.bin');
 const historyDir = () => join(dir(), 'history');
 
 function readJson<T>(file: string, fallback: T): T {
@@ -57,25 +56,6 @@ export function addRecent(path: string) {
   const s = getSettings();
   updateSettings({ recent: [path, ...s.recent.filter((p) => p !== path)].slice(0, 10), lastOpen: path });
   app.addRecentDocument(path);
-}
-
-// The Claude API key is encrypted with the OS keychain (Keychain / DPAPI / libsecret).
-export function getApiKey(): string | null {
-  if (process.env.ANTHROPIC_API_KEY) return process.env.ANTHROPIC_API_KEY;
-  if (!existsSync(keyFile())) return null;
-  try {
-    const raw = readFileSync(keyFile());
-    return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(raw) : raw.toString('utf8');
-  } catch {
-    return null;
-  }
-}
-
-export function setApiKey(key: string) {
-  if (!key) { rmSync(keyFile(), { force: true }); return; }
-  mkdirSync(dir(), { recursive: true });
-  const data = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(key) : Buffer.from(key, 'utf8');
-  writeAtomic(keyFile(), data);
 }
 
 // History: one JSON file per plan, keyed by the plan's path.

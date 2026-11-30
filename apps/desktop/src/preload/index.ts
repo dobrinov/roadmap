@@ -4,7 +4,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 const INVOKE = new Set([
   'file:open', 'file:read', 'file:readLinked', 'file:pickPlans', 'file:createSpace', 'file:create', 'file:save', 'file:recent', 'file:restore',
   'history:list', 'history:baseline', 'asset:resolve', 'asset:pickLogo', 'agent:run',
-  'export:save', 'export:viewer', 'settings:get', 'settings:set', 'settings:apiKey', 'app:info', 'update:state',
+  'export:save', 'export:viewer', 'settings:get', 'settings:set', 'claude:check', 'claude:signIn', 'app:info', 'update:state',
 ]);
 const SEND = new Set(['file:watch', 'agent:cancel', 'window:fullscreen', 'app:seen', 'update:check', 'update:install']);
 const LISTEN = new Set(['file:changed', 'command', 'agent:progress', 'update:state']);

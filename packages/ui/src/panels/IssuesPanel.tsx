@@ -32,7 +32,7 @@ export function IssuesPanel({ doc, issues, platform, path, text, connected, focu
     setOpen(issue.id);
     setOptions(null);
     setError('');
-    if (!connected) { setError('Connect Claude in Customise › Claude to get options.'); return; }
+    if (!connected) return;
     setBusy('Working out options…');
     const res = await platform.askClaude({
       path, text, mode: 'options', focus: { issueId: issue.id, itemId: issue.itemId },
@@ -80,14 +80,14 @@ export function IssuesPanel({ doc, issues, platform, path, text, connected, focu
                         <button className="small" onClick={() => onApply(shiftItem(doc, i.itemId!, 0, 7).text, { author: 'you', source: 'issues', message: `Gave one more week: ${i.title.replace(/ is still open$/, '')}` })}>Give it a week</button>
                       </>
                     )}
-                    {i.kind !== 'diagnostic' && i.kind !== 'stale' && i.severity !== 'note' && i.severity !== 'accepted' && (
+                    {connected && i.kind !== 'diagnostic' && i.kind !== 'stale' && i.severity !== 'note' && i.severity !== 'accepted' && (
                       <button className="small" aria-expanded={open === i.id} onClick={() => findOptions(i)}><Icon name="sparkle" size={12} /> {open === i.id && (options || busy) ? 'Hide options' : 'Find options'}</button>
                     )}
                   </div>
                   {open === i.id && (
                     <div className="opts-list">
                       {busy && <p className="muted small shimmer">{busy}</p>}
-                      {error && <p className="error-text small">{error}{!connected && <> <button className="link small" onClick={onCustomise}>Open Customise</button></>}</p>}
+                      {error && <p className="error-text small">{error}</p>}
                       {options?.map((o, k) => (
                         <button key={k} className="opt" onClick={() => onPropose({ title: o.title, summary: `${o.outcome}. ${o.summary}`, text: o.text, author: 'claude', source: 'replan' })}>
                           <b>{o.title}{o.recommended && <span className="tag rec">Suggested</span>}</b>
