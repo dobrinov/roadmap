@@ -6,6 +6,11 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.13 — 2026-11-30
+
+- **No more lines right across the chart.** A link to work in another goal far away shows as a chip naming it, with its date and days to spare. Click the chip to go there. "Every dependency line" still draws them in full.
+- **Joined lines say how many come in.** When three or more lines join into the selected phase, a count like "5 in" sits by the arrowhead.
+
 ## 0.2.12 — 2026-11-30
 
 - **Dependency lines show how much room they leave.** The selected phase's lines say how many days are to spare, or how many days late. They turn amber with two days or less, red when the next phase starts too early, and grey once the work before is done.
