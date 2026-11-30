@@ -8,9 +8,8 @@ export interface Box { x: number; y: number; w: number; h: number }
 export interface DepShape { ms: boolean; l: number; r: number; cy: number; top: number; bottom: number }
 
 export type Pt = [number, number];
-type Dir = 'right' | 'down' | 'up';
-/** Where a line may leave or arrive, which way it heads there, and how much less natural it is than the first choice. */
-interface Port { x: number; y: number; dir: Dir; cost: number }
+/** Which way a line heads where it leaves or arrives. */
+export type Dir = 'left' | 'right' | 'down' | 'up';
 
 const f = (n: number) => Math.round(n * 10) / 10;
 
@@ -80,89 +79,89 @@ export interface LineEnd { x: number; y: number; dx: number; dy: number }
 
 export interface Route { d: string; mid: { x: number; y: number }; crossings: number; pts: Pt[]; score: number; end: LineEnd }
 
-/** The usual ways into a shape, the ones lines into it from several places can share: its start, its top, its bottom. */
-export function sharedEntries(t: DepShape): Array<{ x: number; y: number; dir: 'right' | 'down' | 'up' }> {
-  const x = t.ms ? (t.l + t.r) / 2 : Math.min(t.r - 6, t.l + 8);
-  return [{ x: t.l, y: t.cy, dir: 'right' }, { x, y: t.top, dir: 'down' }, { x, y: t.bottom, dir: 'up' }];
+const STEP: Record<Dir, Pt> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+
+/**
+ * A shape's connection points, one per side: every line on that side meets there. A bar: the middle of each end, a
+ * point near its start on its top and near its end on its bottom. A launch: its corners (not the right one: its
+ * date label is there). `dir` is the way a line leaving through that side heads; one arriving heads the other way.
+ */
+export function sides(x: DepShape): Array<{ side: 'left' | 'right' | 'top' | 'bottom'; x: number; y: number; out: Dir }> {
+  const cx = (x.l + x.r) / 2;
+  if (x.ms) return [{ side: 'left', x: x.l, y: x.cy, out: 'left' }, { side: 'top', x: cx, y: x.top, out: 'up' }, { side: 'bottom', x: cx, y: x.bottom, out: 'down' }];
+  const inset = Math.min(18, (x.r - x.l) / 2);
+  return [
+    { side: 'left', x: x.l, y: x.cy, out: 'left' }, { side: 'right', x: x.r, y: x.cy, out: 'right' },
+    { side: 'top', x: x.l + inset, y: x.top, out: 'up' }, { side: 'bottom', x: x.r - inset, y: x.bottom, out: 'down' },
+  ];
 }
 
+const OPPOSITE: Record<Dir, Dir> = { left: 'right', right: 'left', up: 'down', down: 'up' };
+
+/** How much less natural each side is for leaving (work flows out of its end) and for arriving (into its start). */
+const EXIT_COST = { right: 0, bottom: 6, top: 24, left: 40 } as const;
+const ENTRY_COST = { left: 0, top: 6, bottom: 24, right: 40 } as const;
+
+/** The ways into a shape, one per side: lines into it from several places can share one. */
+export function sharedEntries(t: DepShape): Array<{ x: number; y: number; dir: Dir }> {
+  return sides(t).map((p) => ({ x: p.x, y: p.y, dir: OPPOSITE[p.out] }));
+}
+
+/**
+ * The line for "`t` waits on `s`": straight pieces at right angles with rounded corners, from one of `s`'s
+ * connection points to one of `t`'s (see `sides`), any side to any side. It tries the simple ways round (one corner,
+ * or two through a lane between lines of work or a column beside them) and takes the one that crosses the fewest
+ * bars, launches and labels (`obstacles`), runs least along other lines, and is shortest with the fewest corners,
+ * favouring leaving from a bar's end and arriving at its start.
+ */
 export function routeDep(s: DepShape, t: DepShape, ctx: {
   obstacles?: Box[]; lanes?: number[]; drawn?: Drawn[];
   /** This link's ends: other lines from the same place or into the same place may share its path. */
   from?: string; to?: string;
   /** Arrive here (one of `sharedEntries(t)`), so lines into `t` from several places join into one. */
-  entry?: { x: number; y: number; dir: 'right' | 'down' | 'up' };
+  entry?: { x: number; y: number; dir: Dir };
 } = {}): Route | null {
-  const GAP = 8, MIN = 5, pad = 2;
-  /** How far before the work a line coming in turns towards it: room for its arrowhead and a rounded corner. */
-  const IN = 16;
-  const covers = (o: Box, x: DepShape) => o.x <= x.l + 1 && o.x + o.w >= x.r - 1 && o.y <= x.top + 1 && o.y + o.h >= x.bottom - 1;
+  const OUT = 10, MIN = 5, pad = 2;
+  /** How far before the work a line turns towards it: room for its arrowhead and a rounded corner. */
+  const IN = 18;
+  // A shape's own box: a launch's starts at its diamond (and runs on over its label); a bar's spans the bar. A bar a
+  // launch sits on the end of is not the launch's, so a line can't hide inside it.
+  const covers = (o: Box, x: DepShape) => {
+    const cx = (x.l + x.r) / 2;
+    if (o.y > x.cy || o.y + o.h < x.cy) return false;
+    return x.ms ? o.x >= x.l - 4 && o.x <= cx : o.x <= x.l + 1 && o.x + o.w >= x.r - 1;
+  };
   // Its own two shapes (with a launch's label) aren't in the way: it starts and ends on them.
   const boxes = (ctx.obstacles ?? []).filter((o) => !covers(o, s) && !covers(o, t)).map((o) => ({ x: o.x - pad, y: o.y - pad, w: o.w + pad * 2, h: o.h + pad * 2 }));
-  const cx = (x: DepShape) => (x.l + x.r) / 2;
-  const inSpan = (x: DepShape, v: number) => (x.ms ? Math.abs(v - cx(x)) < 0.5 : v >= x.l + 6 && v <= x.r - 6);
 
-  // Where it may leave `s` and arrive at `t`. A bar's own end and start come first; a launch uses its corners.
-  const exits: Port[] = [];
-  const entries: Port[] = [];
-  // A diamond's corner, or a point a little to one side on its sloping edge when that lines up with the other end,
-  // so two launches that are a few pixels apart are joined by one straight line instead of a jog.
-  const half = (x: DepShape) => (x.r - x.l) / 2;
-  const onDiamond = (x: DepShape, others: number[]) => [cx(x), ...others.filter((v) => Math.abs(v - cx(x)) > 0.5 && Math.abs(v - cx(x)) <= half(x) - 3)];
-  const otherX = (x: DepShape) => (x.ms ? [cx(x)] : [x.l + GAP, x.r - GAP]);
-  if (s.ms) {
-    for (const x of onDiamond(s, otherX(t))) {
-      const dx = Math.abs(x - cx(s));
-      exits.push({ x, y: s.bottom - dx, dir: 'down', cost: dx ? 2 : 0 }, { x, y: s.top + dx, dir: 'up', cost: dx ? 2 : 0 });
+  const exits = sides(s).map((p) => ({ x: p.x, y: p.y, dir: p.out, cost: EXIT_COST[p.side] }));
+  let entries: Array<{ x: number; y: number; dir: Dir; cost: number }> = sides(t).map((p) => ({ x: p.x, y: p.y, dir: OPPOSITE[p.out], cost: ENTRY_COST[p.side] }));
+  // Two launches a few pixels apart (one drawn at the end of its bar): meet on the slope of the lower one's corner,
+  // so the line between them is straight instead of jogging.
+  if (s.ms && t.ms) {
+    const dx = (t.l + t.r) / 2 - (s.l + s.r) / 2;
+    if (Math.abs(dx) > 0.5 && Math.abs(dx) <= (t.r - t.l) / 2 - 3) {
+      const x = (s.l + s.r) / 2;
+      entries.push({ x, y: t.top + Math.abs(dx), dir: 'down', cost: 1 }, { x, y: t.bottom - Math.abs(dx), dir: 'up', cost: 1 });
     }
   }
-  else {
-    exits.push({ x: s.r, y: s.cy, dir: 'right', cost: 0 });
-    const near = Math.max(s.l + 6, s.r - GAP);
-    for (const x of new Set([near, s.r - GAP * 2.5, s.r - GAP * 4, t.ms ? cx(t) : t.l + GAP].filter((v) => v === near || inSpan(s, v)))) {
-      exits.push({ x, y: s.bottom, dir: 'down', cost: 18 }, { x, y: s.top, dir: 'up', cost: 18 });
-    }
-  }
-  if (t.ms) {
-    entries.push({ x: t.l, y: t.cy, dir: 'right', cost: 0 });
-    for (const x of onDiamond(t, otherX(s))) {
-      const dx = Math.abs(x - cx(t));
-      entries.push({ x, y: t.top + dx, dir: 'down', cost: dx ? 2 : 0 }, { x, y: t.bottom - dx, dir: 'up', cost: dx ? 2 : 0 });
-    }
-  }
-  else {
-    entries.push({ x: t.l, y: t.cy, dir: 'right', cost: 0 });
-    const near = Math.min(t.r - 6, t.l + GAP);
-    for (const x of new Set([near, t.l + GAP * 2.5, t.l + GAP * 4, s.ms ? cx(s) : s.r - GAP].filter((v) => v === near || inSpan(t, v)))) {
-      entries.push({ x, y: t.top, dir: 'down', cost: 12 }, { x, y: t.bottom, dir: 'up', cost: 12 });
-    }
-  }
-
   if (ctx.entry) {
     const want = ctx.entry;
     const kept = entries.filter((n) => n.dir === want.dir && Math.abs(n.x - want.x) < 0.5 && Math.abs(n.y - want.y) < 0.5);
-    entries.length = 0;
-    entries.push(...(kept.length ? kept : [{ ...want, cost: 0 }]));
+    entries = kept.length ? kept : [{ ...want, cost: 0 }];
   }
 
-  const lanes = [...new Set([...(ctx.lanes ?? []), (s.cy + t.cy) / 2, s.bottom + GAP, s.top - GAP, t.top - GAP, t.bottom + GAP])];
-  const cols = (a: number, b: number) => [...new Set([a + GAP * 1.5, b - IN, (a + b) / 2])];
-  const heads = (p: Pt, q: Pt, d: Dir) => (d === 'right' ? q[0] - p[0] >= MIN && Math.abs(q[1] - p[1]) < 0.5
-    : d === 'down' ? q[1] - p[1] >= MIN && Math.abs(q[0] - p[0]) < 0.5
-      : p[1] - q[1] >= MIN && Math.abs(q[0] - p[0]) < 0.5);
-
-  // Other lines already drawn: running along one (on top of it, or right beside it) makes both impossible to follow,
-  // so it costs a lot; crossing one costs a little. The last stretch into a shared entry may be shared.
+  const lanes = [...new Set(ctx.lanes ?? [])];
   const drawn = (ctx.drawn ?? []).filter((x) => !(ctx.from !== undefined && x.from === ctx.from) && !(ctx.to !== undefined && x.to === ctx.to)).map((x) => [x.a, x.b] as [Pt, Pt]);
+  // Other lines already drawn: running along one (on top of it, or right beside it) makes both impossible to follow,
+  // so it costs a lot; crossing one costs a little. The stretches that meet the shapes don't count.
   const tangle = (pts: Pt[]) => {
     if (!drawn.length) return 0;
     let cost = 0;
-    const total = pts.length - 1;
     for (let i = 1; i < pts.length; i++) {
       let [a, b] = [pts[i - 1]!, pts[i]!];
-      // Trim the ends that meet the shapes: lines into one bar meet at its start anyway.
       if (i === 1) a = toward(a, b, 10);
-      if (i === total) b = toward(b, a, 10);
+      if (i === pts.length - 1) b = toward(b, a, 10);
       for (const [c, d] of drawn) {
         const horiz = Math.abs(a[1] - b[1]) < 0.5, dHoriz = Math.abs(c[1] - d[1]) < 0.5;
         if (horiz && dHoriz && Math.abs(a[1] - c[1]) < 5) cost += 4 * span1(a[0], b[0], c[0], d[0]);
@@ -177,70 +176,58 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
     return cost;
   };
 
+  const dirOf = (a: Pt, b: Pt): Dir | null => (Math.abs(a[1] - b[1]) < 0.5 ? (b[0] > a[0] ? 'right' : b[0] < a[0] ? 'left' : null) : Math.abs(a[0] - b[0]) < 0.5 ? (b[1] > a[1] ? 'down' : 'up') : null);
+  const lenOf = (a: Pt, b: Pt) => Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]);
+
   let best: { pts: Pt[]; score: number; crossings: number } | null = null;
-  const consider = (raw: Pt[], e: Port, n: Port) => {
+  const consider = (raw: Pt[], e: { dir: Dir; cost: number }, n: { dir: Dir; cost: number }) => {
     const pts = corners(raw);
     if (pts.length < 2) return;
-    // It leaves heading the way its exit faces and arrives heading the way its entry faces: no doubling back.
-    if (!heads(pts[0]!, pts[1]!, e.dir) || !heads(pts[pts.length - 2]!, pts[pts.length - 1]!, n.dir)) return;
-    // The last stretch is long enough for its arrowhead and the corner before it.
-    const [py, pz] = [pts[pts.length - 2]!, pts[pts.length - 1]!];
-    if (pts.length > 2 && Math.abs(pz[0] - py[0]) + Math.abs(pz[1] - py[1]) < (n.dir === 'right' ? IN - 2 : 12)) return;
-    let crossings = 0, len = 0;
+    // Leaves the way its side faces and arrives the way its side faces, with room for the arrowhead; never doubles
+    // back on itself, and no middle piece too short for its two corners.
     for (let i = 1; i < pts.length; i++) {
-      const piece = Math.abs(pts[i]![0] - pts[i - 1]![0]) + Math.abs(pts[i]![1] - pts[i - 1]![1]);
-      // A middle piece too short for its two corners reads as a kink.
-      if (i > 1 && i < pts.length - 1 && piece < 4) return;
-      crossings += hits(pts[i - 1]!, pts[i]!, boxes);
-      len += piece;
+      const d = dirOf(pts[i - 1]!, pts[i]!);
+      if (!d) return;
+      if (i === 1 && (d !== e.dir || lenOf(pts[0]!, pts[1]!) < MIN)) return;
+      if (i === pts.length - 1 && (d !== n.dir || (pts.length > 2 && lenOf(pts[i - 1]!, pts[i]!) < (d === 'left' || d === 'right' ? IN : 14)))) return;
+      if (i > 1 && dirOf(pts[i - 2]!, pts[i - 1]!) === OPPOSITE[d]) return;
+      if (i > 1 && i < pts.length - 1 && lenOf(pts[i - 1]!, pts[i]!) < 4) return;
     }
+    let crossings = 0, len = 0;
+    for (let i = 1; i < pts.length; i++) { crossings += hits(pts[i - 1]!, pts[i]!, boxes); len += lenOf(pts[i - 1]!, pts[i]!); }
     const score = crossings * 700 + len + (pts.length - 2) * 22 + e.cost + n.cost + tangle(pts);
     if (!best || score < best.score) best = { pts, score, crossings };
   };
 
-  for (const e of exits) {
-    for (const n of entries) {
-      const E: Pt = [e.x, e.y], N: Pt = [n.x, n.y];
-      const out = e.x + GAP * 1.5, into = n.x - IN;
-      if (e.dir === 'right' && n.dir === 'right') {
-        // Along, down (or up), along: through a column between them, or round through a lane when it starts earlier.
-        for (const xm of cols(e.x, n.x)) consider([E, [xm, e.y], [xm, n.y], N], e, n);
-        for (const ym of lanes) consider([E, [out, e.y], [out, ym], [into, ym], [into, n.y], N], e, n);
-      } else if (e.dir === 'right') {
-        // Along, then down (or up) into it; or round through a lane.
-        consider([E, [n.x, e.y], N], e, n);
-        for (const ym of lanes) consider([E, [out, e.y], [out, ym], [n.x, ym], N], e, n);
-      } else if (n.dir === 'right') {
-        // Down (or up), then along into it; or through a lane, then down to it.
-        consider([E, [e.x, n.y], N], e, n);
-        for (const ym of lanes) consider([E, [e.x, ym], [into, ym], [into, n.y], N], e, n);
-      } else {
-        // Corner to corner: straight when they line up, else across through a lane.
-        consider([E, N], e, n);
-        for (const ym of lanes) consider([E, [e.x, ym], [n.x, ym], N], e, n);
-      }
-    }
-  }
-  // Still crossing something: try going round it, through the gaps beside what's in the way. Leave into the first
-  // lane past the start, run along to a clear column, go down (or up) it to the last lane before the end, then in.
-  if (best && (best as { crossings: number }).crossings > 0) {
-    const yLo = Math.min(s.top, t.top), yHi = Math.max(s.bottom, t.bottom);
-    const between = boxes.filter((o) => o.y < yHi && o.y + o.h > yLo);
-    const xs = [...new Set(between.flatMap((o) => [o.x - 7, o.x + o.w + 7]))];
-    const down = t.cy > s.cy;
-    const lanesBy = [...lanes].sort((a, b) => a - b);
+  const step = (p: Pt, d: Dir, by: number): Pt => [p[0] + STEP[d][0] * by, p[1] + STEP[d][1] * by];
+  const routesBetween = (wide: boolean) => {
     for (const e of exits) {
       for (const n of entries) {
         const E: Pt = [e.x, e.y], N: Pt = [n.x, n.y];
-        const first = down ? lanesBy.find((y) => y > s.bottom + 2) : [...lanesBy].reverse().find((y) => y < s.top - 2);
-        const last = down ? [...lanesBy].reverse().find((y) => y < t.top - 2) : lanesBy.find((y) => y > t.bottom + 2);
-        if (first === undefined || last === undefined) continue;
-        const start: Pt[] = e.dir === 'right' ? [E, [e.x + GAP * 1.5, e.y], [e.x + GAP * 1.5, first]] : [E, [e.x, first]];
-        const end: Pt[] = n.dir === 'right' ? [[n.x - IN, last], [n.x - IN, n.y], N] : [[n.x, last], N];
-        for (const xc of xs) consider([...start, [xc, first], [xc, last], ...end], e, n);
+        // A little way out of its side, and a little way before the side it arrives at.
+        const A = step(E, e.dir, OUT), B = step(N, OPPOSITE[n.dir], IN);
+        const via = (mid: Pt[]) => consider([E, A, ...mid, B, N], e, n);
+        consider([E, N], e, n);
+        consider([E, [N[0], E[1]], N], e, n);
+        consider([E, [E[0], N[1]], N], e, n);
+        via([[B[0], A[1]]]);
+        via([[A[0], B[1]]]);
+        for (const ym of lanes) via([[A[0], ym], [B[0], ym]]);
+        const cols = wide ? [...new Set(boxes.flatMap((o) => [o.x - 7, o.x + o.w + 7]))] : [(A[0] + B[0]) / 2];
+        for (const xm of cols) via([[xm, A[1]], [xm, B[1]]]);
+        if (wide) {
+          // Round what's in the way: into the nearest lane, along to a clear column, down it, and in.
+          const down = B[1] > A[1];
+          const sorted = [...lanes].sort((p, q) => p - q);
+          const first = down ? sorted.find((y) => y > Math.max(A[1], s.bottom) + 2) : [...sorted].reverse().find((y) => y < Math.min(A[1], s.top) - 2);
+          const last = down ? [...sorted].reverse().find((y) => y < Math.min(B[1], t.top) - 2) : sorted.find((y) => y > Math.max(B[1], t.bottom) + 2);
+          if (first !== undefined && last !== undefined) for (const xm of cols) via([[A[0], first], [xm, first], [xm, last], [B[0], last]]);
+        }
       }
     }
-  }
+  };
+  routesBetween(false);
+  if (best && (best as { crossings: number }).crossings > 0) routesBetween(true);
   if (!best) return null;
   const { pts, crossings, score } = best as { pts: Pt[]; crossings: number; score: number };
   // The × to remove it sits on the middle of its longest straight piece.

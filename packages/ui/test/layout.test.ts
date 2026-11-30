@@ -460,6 +460,20 @@ describe('collapsed groups', () => {
     if (m && Number(m[1]) === Number(m[3])) expect(Math.abs(Number(m[4]) - Number(m[2]))).toBeGreaterThanOrEqual(10);
   });
 
+  it('each side of a phase has one connection point: lines leaving through the same side start together', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 15  g\n## J\nbuild Feb 1 .. Feb 20  x  after g\n## K\nbuild Feb 8 .. Feb 28  y  after g\n## L\nbuild Feb 15 .. Mar 5  z  after g\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const starts = l.deps.filter((x) => x.from === 'g').map((x) => /^M([\d.]+ [\d.]+)/.exec(x.d)![1]!);
+    expect(starts).toHaveLength(3);
+    // Every line leaves from one of g's four points: the middle of each end, near the start on top, near the end below.
+    const row = l.rows.find((r) => r.segs.some((x) => x.kind === 'bar' && x.itemIds.includes('g')))!;
+    const bar = row.segs.find((x) => x.kind === 'bar' && x.itemIds.includes('g')) as Extract<Seg, { kind: 'bar' }>;
+    const top = row.y + bar.top, cy = top + bar.h / 2, inset = Math.min(18, bar.w / 2);
+    const points = new Set([[bar.x, cy], [bar.x + bar.w, cy], [bar.x + inset, top], [bar.x + bar.w - inset, top + bar.h]].map(([x, y]) => `${x} ${y}`));
+    for (const p of starts) expect(points.has(p)).toBe(true);
+    expect(new Set(starts).size).toBeLessThan(starts.length);
+  });
+
   it('dependency lines are straight pieces with rounded corners, and go round work in the way', () => {
     // a ends where c begins on the line below, but b sits on that line in between: the line must not cross b.
     const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 29  a\n## J\nbeta Feb 1 .. Mar 12  b\n## K\nga Mar 1  c  after a\n');
