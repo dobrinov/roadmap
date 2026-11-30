@@ -734,7 +734,29 @@ export function Chart(props: ChartProps) {
     const p = placeCard(target, { w: el.offsetWidth, h: el.offsetHeight + 40 }, avoid, view, { w: layout.width, h: layout.height });
     setCardPos({ ...p, for: selected });
   });
-  const placed = cardPos && cardPos.for === selected ? cardPos : null;
+  /** Where the card was dragged to, for this selection only: closing it (or picking something else) puts it back. */
+  const [moved, setMoved] = useState<{ x: number; y: number; for: string } | null>(null);
+  useEffect(() => setMoved(null), [selected]);
+  const auto = cardPos && cardPos.for === selected ? cardPos : null;
+  const placed = moved && moved.for === selected ? moved : auto;
+  /** Dragging the card by its top (not its buttons): it stays where you let go until it closes. */
+  const grabCard = (e: React.PointerEvent) => {
+    if (e.button !== 0 || !selected || !placed || (e.target as Element).closest('button, input, textarea, select, a')) return;
+    e.preventDefault();
+    const id = selected;
+    const start = { x: e.clientX, y: e.clientY, px: placed.x, py: placed.y };
+    const el = cardEl.current;
+    const move = (ev: PointerEvent) => {
+      const w = el?.offsetWidth ?? 288;
+      const x = Math.max(0, Math.min(start.px + ev.clientX - start.x, layout.width - Math.min(w, 80)));
+      const y = Math.max(-HEADER_H, start.py + ev.clientY - start.y);
+      setMoved({ x, y, for: id });
+    };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.body.classList.remove('dragging-card'); };
+    document.body.classList.add('dragging-card');
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
 
   return (
     <div className={`chart${busy ? ' busy' : ''}${reorder ? ' busy-reorder' : ''}`} ref={scroller} style={{ '--k': layout.scale } as CSSProperties}>
@@ -875,7 +897,7 @@ export function Chart(props: ChartProps) {
           {cards && ini && iniPop && anchor && (
             <div className="popover" role="dialog" aria-label={ini.title} ref={cardEl}
               style={{ left: placed ? placed.x : popX, top: HEADER_H + (placed ? placed.y : popY), width: popW, visibility: placed ? undefined : 'hidden' }}>
-              <div className="popover-head">
+              <div className="popover-head card-grip" onPointerDown={grabCard}>
                 {(() => {
                   // Blocked gets its own red chip; other risks read as "At risk" in amber.
                   const blocked = !!ini.blocked && !ini.maybe && iniPop.st.tone === 'risk';
@@ -906,7 +928,7 @@ export function Chart(props: ChartProps) {
             <div className="popover phase-card" role="dialog" aria-label={itemTitle(doc, popover.item)} onPointerDown={(e) => e.stopPropagation()}
               ref={cardEl}
               style={placed ? { left: placed.x, top: HEADER_H + placed.y } : { left: Math.max(8, Math.min(cardAt.x, layout.width - 296)), top: HEADER_H + (cardAt.y + 8 + 300 < layout.height + 120 ? cardAt.y + 8 : Math.max(0, cardAt.top - 300)), visibility: 'hidden' }}>
-              <div className="pc-head">
+              <div className="pc-head card-grip" onPointerDown={grabCard}>
                 <div className="pc-name">
                   <span className="pc-type" style={{ background: popover.c.soft, color: popover.c.text, borderColor: popover.c.border }}>
                     {isEvent(doc, popover.item)

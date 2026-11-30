@@ -738,3 +738,8 @@ button.link.strong { color: var(--text); font-weight: 600; }
 /* A goal's or initiative's short description. */
 .about-field { width: 100%; resize: vertical; padding: 7px 10px; min-height: 44px; font: inherit; font-size: 13px; line-height: 18px; }
 .popover-about { margin: 2px 0 0; font-size: 12px; line-height: 18px; color: var(--muted); }
+
+/* A card can be dragged by its top anywhere on the chart; it goes back to its own place once closed. */
+.card-grip { cursor: grab; touch-action: none; }
+.card-grip button { cursor: pointer; }
+body.dragging-card, body.dragging-card * { cursor: grabbing !important; user-select: none; }
