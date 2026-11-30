@@ -12,6 +12,7 @@ hasn't seen yet after it updates, and the newest section becomes the release not
 - **Hover a line to manage it.** A card says the link in words, with Go to and Remove link.
 - **Add links from the phase card.** Search for any phase: it shows how much room the link would leave, and won't let you make a loop. Links are listed tightest first.
 - **Round link handles on either end of a bar**, clear of its name: drag from the start for what it depends on, from the end for what needs it.
+- **Export just some of the plan.** Cmd/Ctrl+click phases and launches to pick several, then export only those as SVG or PNG.
 
 ## 0.2.11 — 2026-11-30
 
