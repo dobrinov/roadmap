@@ -6,6 +6,14 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.4 — 2026-11-30
+
+- **Note what isn't clear yet.** Add questions to any phase or launch from its card. Work with open questions has a small **?** on the chart. Answer a question to resolve it; the answer stays with it, and you can reopen it.
+- **Describe goals and initiatives.** Give each a sentence or two in the side panel. Hover its name on the chart to read it.
+- **Cleaner dependency lines.** Lines now join the bars and diamonds themselves, never the text after a launch, and come in from whichever side is closest. Straight lines with small rounded corners replace the long curves, and two launches on the same day are joined by one straight line.
+- **Cards stay out of the way.** A phase's card opens where it doesn't cover the work linked to it. Drag it by its top to put it anywhere; it goes back to its place once you close it.
+- **Pictures explain themselves.** SVG and PNG exports have a fuller legend: agreed and goal dates, tentative dates, soft ends, late and blocked work, and open questions, only for what the picture shows.
+
 ## 0.2.3 — 2026-11-30
 
 - **Folding goals works the same in every zoom.** Opening a goal leaves the others as they are, and switching between Weeks, Months and Quarters keeps what's open.
