@@ -619,6 +619,12 @@ input.invalid { border-color: var(--risk); }
 /* While a phase's links can be edited, the timeframe track behind it lets the pointer through to the handles and lines. */
 .chart-svg.linking .track { pointer-events: none; }
 
+/* Link handles: a quiet "+" knob; hovered, it opens into a pill that names it ("Depends on" / "Required for"). */
+.chart-svg .link-handle .lh-pill { opacity: 0; transition: opacity 0.12s; }
+.chart-svg .link-handle:hover .lh-pill { opacity: 1; }
+.chart-svg .link-handle .lh-knob { transition: opacity 0.12s; }
+.chart-svg .link-handle:hover .lh-knob { opacity: 0; }
+
 /* While something is dragged, nothing else reacts to the pointer. */
 .chart.busy, .chart.busy * { user-select: none; }
 .chart.busy .label-btn:hover:not(:disabled), .chart.busy button:hover:not(:disabled) { background: transparent; }

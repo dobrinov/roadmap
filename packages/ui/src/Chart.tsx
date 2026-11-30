@@ -153,8 +153,8 @@ export function Chart(props: ChartProps) {
     // Reaching for the hovered phase's handle over something else (the next launch, a label): keep the handles.
     if (hover && hover !== id && pointer.current && props.onLink) {
       const p = pointer.current;
-      const near = (a: { x: number; y: number } | null, dx: number) => !!a && Math.hypot(p.x - (a.x + dx), p.y - a.y) < 22;
-      if (near(endOf(hover), 16) || near(startOf(hover), -16)) { keep(); return; }
+      const near = (a: { x: number; y: number } | null) => !!a && Math.hypot(p.x - a.x, p.y - a.y) < 22;
+      if (near(knobOf(hover, 'out')) || near(knobOf(hover, 'in'))) { keep(); return; }
     }
     keep(); setHover(id);
   };
@@ -597,14 +597,27 @@ export function Chart(props: ChartProps) {
     const X = (d: Day) => (d - layout.start) * layout.ppd;
     return { x: isEvent(doc, it) ? X(it.start) - 8 : X(it.start), y };
   };
+  /**
+   * Where a phase's link handle sits. On a bar: on its bottom corners (end: "Required for", start: "Depends on"), so
+   * it never reaches into the work next to it. On a launch: beside it, as its lines leave from there.
+   */
+  const knobOf = (id: string, dir: 'out' | 'in') => {
+    const it = doc.itemById.get(id);
+    const p = dir === 'out' ? endOf(id) : startOf(id);
+    if (!it || !p) return null;
+    if (isEvent(doc, it)) return { x: dir === 'out' ? p.x + 16 : p.x - 16, y: p.y, corner: false };
+    let h = 22 * layout.scale;
+    for (const r of layout.rows) for (const sg of r.segs) if (sg.kind === 'bar' && !sg.compact && sg.itemIds.includes(id)) h = sg.h;
+    return { x: p.x, y: p.y + h / 2, corner: true };
+  };
   /** Press on a handle and drop on another phase. From the end handle that phase now waits on this one; from the start handle this one waits on it. */
   const startLink = (from: string, e: React.PointerEvent, dir: 'out' | 'in' = 'out') => {
     e.stopPropagation();
     e.preventDefault();
     const svg = (e.currentTarget as SVGElement).ownerSVGElement!;
-    const p0 = dir === 'out' ? endOf(from) : startOf(from);
+    const p0 = knobOf(from, dir);
     if (!p0) return;
-    const x1 = dir === 'out' ? p0.x + 16 : p0.x - 16;
+    const x1 = p0.x;
     const target = (ev: PointerEvent) => {
       const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-drag]');
       const id = el?.getAttribute('data-drag') ?? null;
@@ -633,8 +646,8 @@ export function Chart(props: ChartProps) {
   const LinkEditor = ({ layer }: { layer: 'under' | 'over' }) => {
     const owner = hover ?? selected;
     const lines = owner ? layout.deps.filter((d) => d.mid && (d.from === owner || d.to === owner) && !d.from.startsWith('#')) : [];
-    const handleAt = hover && props.onLink && !link ? endOf(hover) : null;
-    const inAt = hover && props.onLink && !link ? startOf(hover) : null;
+    const handleAt = hover && props.onLink && !link ? knobOf(hover, 'out') : null;
+    const inAt = hover && props.onLink && !link ? knobOf(hover, 'in') : null;
     const toName = (id: string) => { const it = doc.itemById.get(id); return it ? itemTitle(doc, it) : id; };
     if (layer === 'under') return (
       <g>
@@ -657,20 +670,36 @@ export function Chart(props: ChartProps) {
         })}
       </g>
     );
-    /** A handle: a circle with a chain in it, on top of everything so text or another launch never covers it. */
-    const handle = (x: number, y: number, dir: 'out' | 'in', title: string) => (
-      <g className="link-handle" onMouseEnter={keep} onMouseLeave={leave} onPointerDown={(e) => startLink(hover!, e, dir)} style={{ cursor: 'crosshair' }}>
-        <title>{title}</title>
-        <circle cx={x} cy={y} r="13" fill="transparent" />
-        <circle cx={x} cy={y} r="8.5" fill={theme.surface} stroke={theme.text} strokeWidth="1.5" />
-        <path transform={`translate(${x - 5.5} ${y - 5.5}) scale(${11 / 16})`} d="M6.5 9.5l3-3M7.2 4.6l1.1-1.1a2.6 2.6 0 0 1 3.7 3.7l-1.1 1.1M8.8 11.4l-1.1 1.1a2.6 2.6 0 0 1-3.7-3.7l1.1-1.1"
-          fill="none" stroke={theme.text} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'none' }} />
-      </g>
-    );
+    /**
+     * A handle, on top of everything so text or another launch never covers it: a small "+" knob. Hovering it opens
+     * the knob into a pill that says which one it is, "Depends on" (from the start) or "Required for" (from the end),
+     * growing away from the phase.
+     */
+    const handle = (k: { x: number; y: number }, dir: 'out' | 'in', title: string) => {
+      const r = 6.5;
+      const label = dir === 'out' ? 'Required for' : 'Depends on';
+      const w = Math.round(label.length * 6.2) + 30;
+      const px = dir === 'out' ? k.x - 9 : k.x + 9 - w;
+      return (
+        <g className={`link-handle ${dir}`} onMouseEnter={keep} onMouseLeave={leave} onPointerDown={(e) => startLink(hover!, e, dir)} style={{ cursor: 'crosshair' }}>
+          <title>{title}</title>
+          <circle cx={k.x} cy={k.y} r="11" fill="transparent" />
+          <g className="lh-knob">
+            <circle cx={k.x} cy={k.y} r={r} fill={theme.surface} stroke={theme.text} strokeWidth="1.5" />
+            <path d={`M${k.x - 3} ${k.y}H${k.x + 3}M${k.x} ${k.y - 3}V${k.y + 3}`} stroke={theme.text} strokeWidth="1.6" strokeLinecap="round" style={{ pointerEvents: 'none' }} />
+          </g>
+          <g className="lh-pill" style={{ pointerEvents: 'none' }}>
+            <rect x={px} y={k.y - 9.5} width={w} height={19} rx={9.5} fill={theme.accent} />
+            <path d={`M${k.x - 3} ${k.y}H${k.x + 3}M${k.x} ${k.y - 3}V${k.y + 3}`} stroke={theme.accentText} strokeWidth="1.7" strokeLinecap="round" />
+            <text x={dir === 'out' ? k.x + 9 : k.x - 9} y={k.y + 4} textAnchor={dir === 'out' ? 'start' : 'end'} fontSize="11" fontWeight="600" fill={theme.accentText}>{label}</text>
+          </g>
+        </g>
+      );
+    };
     return (
       <g>
-        {handleAt && handle(handleAt.x + 16, handleAt.y, 'out', 'Drag onto the phase that waits on this one')}
-        {inAt && handle(inAt.x - 16, inAt.y, 'in', 'Drag onto the phase this one waits on')}
+        {handleAt && handle(handleAt, 'out', 'Drag onto the phase that needs this one first')}
+        {inAt && handle(inAt, 'in', 'Drag onto the phase this one needs first')}
         {link?.to && (() => {
           // The phase it will link to if you let go now: outlined, so it is clear which one it is.
           for (const r of layout.rows) for (const sg of r.segs) {
