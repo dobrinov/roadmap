@@ -398,9 +398,9 @@ describe('collapsed groups', () => {
     const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbeta Jan 4 .. Feb 26  b\n## J\nga Mar 1  g  after b\n');
     const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
     const dep = l.deps.find((x) => x.to === 'g')!;
-    // Along the bar's line, one rounded bend, then straight down.
-    expect(dep.d).toMatch(/^M[\d.]+ [\d.]+ H[\d.]+ Q[\d. ]+ V[\d.]+$/);
-    const end = Number(/V([\d.]+)$/.exec(dep.d)![1]);
+    // Along the bar's line, one rounded corner, then straight down.
+    expect(dep.d).toMatch(/^M[\d.]+ ([\d.]+) L[\d.]+ \1 Q[\d. ]+ L[\d.]+ [\d.]+$/);
+    const end = Number(/ ([\d.]+)$/.exec(dep.d)![1]);
     expect(end).toBeLessThan(l.itemY.get('g')!);
     expect(end).toBeGreaterThan(l.itemY.get('b')!);
   });
@@ -409,7 +409,7 @@ describe('collapsed groups', () => {
     const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nga Mar 1  a\n## J\nga Mar 1  g  after a\n');
     const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
     const dep = l.deps.find((x) => x.to === 'g')!;
-    const m = /^M([\d.]+) ([\d.]+) V([\d.]+)$/.exec(dep.d)!;
+    const m = /^M([\d.]+) ([\d.]+) L\1 ([\d.]+)$/.exec(dep.d)!;
     expect(Number(m[2])).toBeGreaterThan(l.itemY.get('a')!);
     expect(Number(m[3])).toBeLessThan(l.itemY.get('g')!);
   });
@@ -418,7 +418,25 @@ describe('collapsed groups', () => {
     const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nga Feb 1  a\n## J\nbuild Mar 1 .. Mar 26  g  after a\n');
     const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
     const dep = l.deps.find((x) => x.to === 'g')!;
-    expect(dep.d).toMatch(/^M[\d.]+ [\d.]+ V[\d.]+ Q[\d. ]+ H[\d.]+$/);
+    // Down from the corner, one rounded corner, then along into the bar's start.
+    expect(dep.d).toMatch(/^M([\d.]+) [\d.]+ L\1 [\d.]+ Q[\d. ]+ L[\d.]+ [\d.]+$/);
+  });
+
+  it('dependency lines are straight pieces with rounded corners, and go round work in the way', () => {
+    // a ends where c begins on the line below, but b sits on that line in between: the line must not cross b.
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 29  a\n## J\nbeta Feb 1 .. Mar 12  b\n## K\nga Mar 1  c  after a\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    for (const dep of l.deps) expect(dep.d).not.toMatch(/[CHV]/);
+    const dep = l.deps.find((x) => x.to === 'c')!;
+    const row = l.rows.find((r) => r.segs.some((g) => g.kind === 'bar' && g.itemIds.includes('b')))!;
+    const bar = row.segs.find((g) => g.kind === 'bar' && g.itemIds.includes('b')) as Extract<Seg, { kind: 'bar' }>;
+    const box = { x: bar.x, y: row.y + bar.top, w: bar.w, h: bar.h };
+    const pts = [...dep.d.matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, ay] = pts[i - 1]!, [bx, by] = pts[i]!;
+      const crosses = Math.min(ax, bx) < box.x + box.w && Math.max(ax, bx) > box.x && Math.min(ay, by) < box.y + box.h && Math.max(ay, by) > box.y;
+      expect(crosses).toBe(false);
+    }
   });
 });
 

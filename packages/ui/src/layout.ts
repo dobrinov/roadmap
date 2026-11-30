@@ -5,6 +5,10 @@ import {
 } from '@gantt/core';
 import { isProblem } from './health';
 
+import { type Box, type DepShape, routeDep } from './route';
+export type { Box, DepShape } from './route';
+export { routeDep } from './route';
+
 export type Zoom = 'week' | 'month' | 'quarter';
 
 export interface ViewState {
@@ -796,10 +800,6 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const deps: Dep[] = [];
   const summarised = company && view.zoom === 'month';
   const seen = new Set<string>();
-  const curve = (x1: number, y1: number, x2: number, y2: number) => {
-    const dx = Math.max(24, Math.abs(x2 - x1) / 2);
-    return `M${x1} ${y1} C${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
-  };
   /** Where each phase and launch is drawn, for its links to leave from and arrive at. */
   const shapes = new Map<string, DepShape>();
   for (const r of rows) {
@@ -816,6 +816,24 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         shapes.set(g.itemId, { ms: true, l: g.cx - half, r: g.cx + half, cy, top: cy - half, bottom: cy + half });
       }
     }
+  }
+  /** What a line should keep off: bars, launches with their labels, notes and labelled timeframes. */
+  const obstacles: Box[] = [];
+  for (const r of rows) {
+    for (const g of r.segs) {
+      if (g.kind === 'bar' || g.kind === 'pill' || (g.kind === 'band' && g.variant !== 'track')) obstacles.push({ x: g.x, y: r.y + g.top, w: g.w, h: g.h });
+      else if (g.kind === 'ms') {
+        const x = g.cx - g.size / 2 - 1;
+        obstacles.push({ x, y: r.y + g.cy - g.size / 2 - 1, w: (g.showLabel ? msRight(g, k) : g.cx + g.size / 2) - x, h: g.size + 2 });
+      } else if (g.kind === 'note') obstacles.push({ x: g.x, y: r.y + g.y - 11 * k, w: g.text.length * 6.2 * k, h: 14 * k });
+    }
+  }
+  /** Between rows, and between the lines of a row with several: where a line can run along without crossing work. */
+  const laneGaps: number[] = [];
+  for (const r of rows) {
+    laneGaps.push(r.y);
+    const n = r.lanes?.count ?? 1;
+    for (let i = 1; i < n; i++) laneGaps.push(r.y + (r.h / n) * i);
   }
   if (view.zoom !== 'quarter') {
     for (const t of doc.items) {
@@ -839,10 +857,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         // Neighbours on the same line that touch already read as one after the other; a line would only cross the bar.
         // The link is kept (undrawn) so selecting one still highlights the other.
         if (!summarised && y1 === y2 && ts.l - ss.r < 4 && ts.l >= ss.l) { deps.push({ from, to, blocked, d: '', touching: true }); continue; }
-        const route = routeDep(ss, ts);
-        if (route) { deps.push({ from, to, blocked, ...route }); continue; }
-        const x1 = ss.r, x2 = ts.l;
-        deps.push({ from, to, blocked, d: curve(x1, ss.cy, x2, ts.cy), mid: { x: (x1 + x2) / 2, y: (ss.cy + ts.cy) / 2 } });
+        const route = routeDep(ss, ts, { obstacles, lanes: laneGaps });
+        if (route) deps.push({ from, to, blocked, d: route.d, mid: route.mid });
       }
     }
   }
@@ -926,7 +942,6 @@ export function fillLayout(layout: Layout, width: number, height: number): Layou
   return { ...out, end, months, yearMarks: yearMarksBetween(layout.start, end, layout.ppd, layout.zoom), width: Math.round((end + 1 - layout.start) * layout.ppd) };
 }
 
-export interface Box { x: number; y: number; w: number; h: number }
 
 /** Where each bar and launch is drawn (chart coordinates), with the ids of the work it stands for. Launches include their date label. */
 export function segBoxes(layout: Layout): Array<{ ids: string[]; box: Box }> {
@@ -1009,85 +1024,4 @@ export function placeCard(target: Box, size: { w: number; h: number }, avoid: Ar
   return best;
 }
 
-/** A phase's bar or a launch's diamond, as a link sees it: its left and right ends, its middle line, top and bottom. */
-export interface DepShape { ms: boolean; l: number; r: number; cy: number; top: number; bottom: number }
-
 const msShape = (cx: number, cy: number, half: number): DepShape => ({ ms: true, l: cx - half, r: cx + half, cy, top: cy - half, bottom: cy + half });
-
-/**
- * The line for "`t` waits on `s`", from shape to shape (never from after a launch's label), with as few bends as
- * it can, each a small rounded corner instead of a long curve:
- * - one straight vertical line when the two overlap in time (launch to launch on the same day, corner to corner);
- * - from a bar's end along its line, then down (or up) into the top (or bottom) of what waits on it;
- * - from a launch's bottom (or top) corner down (or up), then along into the left of what waits on it;
- * - back in time: down, across between the rows, and down again; on the same line, under it.
- * Null when none of these fits (a curve is drawn instead).
- */
-export function routeDep(s: DepShape, t: DepShape): { d: string; mid: { x: number; y: number } } | null {
-  const R = 6;
-  const cxOf = (x: DepShape) => (x.l + x.r) / 2;
-  /** Where a vertical line may meet a shape: a diamond's corner, or along a bar away from its rounded ends. */
-  const span = (x: DepShape): [number, number] => (x.ms ? [cxOf(x), cxOf(x)] : x.r - x.l > 16 ? [x.l + 8, x.r - 8] : [cxOf(x), cxOf(x)]);
-  const clamp = (v: number, [lo, hi]: [number, number]) => Math.max(lo, Math.min(v, hi));
-  const out = (pts: Array<[number, number]>, d: string) => {
-    // The × to remove it sits on the middle of its longest straight part.
-    let best = { len: -1, x: pts[0]![0], y: pts[0]![1] };
-    for (let i = 1; i < pts.length; i++) {
-      const [ax, ay] = pts[i - 1]!, [bx, by] = pts[i]!;
-      const len = Math.hypot(bx - ax, by - ay);
-      if (len > best.len) best = { len, x: (ax + bx) / 2, y: (ay + by) / 2 };
-    }
-    return { d, mid: { x: best.x, y: best.y } };
-  };
-  const f = (n: number) => Math.round(n * 10) / 10;
-  const P = (pts: Array<[number, number]>) => pts.map(([x, y]) => `${f(x)} ${f(y)}`);
-
-  if (Math.abs(s.cy - t.cy) < 2) {
-    if (t.l < s.r + 4) return null;
-    // A bar to what follows it on its line: straight across.
-    if (!s.ms) return out([[s.r, s.cy], [t.l, t.cy]], `M${f(s.r)} ${f(s.cy)} H${f(t.l)}`);
-    // A launch: its label is to its right, so go under it, from corner to corner (or to the bar's underside).
-    const sx = cxOf(s);
-    const tx = t.ms ? cxOf(t) : clamp(t.l + 8, span(t));
-    const yb = Math.max(s.bottom, t.bottom) + 6;
-    const [a, b, c, e] = P([[sx, s.bottom], [sx, yb], [tx, yb], [tx, t.bottom]]);
-    return out([[sx, s.bottom], [sx, yb], [tx, yb], [tx, t.bottom]], `M${a} V${f(yb - R)} Q${b} ${f(sx + R)} ${f(yb)} H${f(tx - R)} Q${c} ${f(tx)} ${f(yb - R)} V${f(t.bottom)}`);
-  }
-
-  const down = t.cy > s.cy;
-  const dir = down ? 1 : -1;
-  const sv = down ? s.bottom : s.top;
-  const tv = down ? t.top : t.bottom;
-  if ((tv - sv) * dir < 2) return null;
-  const [slo, shi] = span(s);
-  const [tlo, thi] = span(t);
-
-  // They overlap in time: one straight line between them.
-  const lo = Math.max(slo, tlo), hi = Math.min(shi, thi);
-  if (lo <= hi + 0.5) {
-    const x = t.ms ? cxOf(t) : s.ms ? cxOf(s) : clamp(t.l + 8, [lo, hi]);
-    return out([[x, sv], [x, tv]], `M${f(x)} ${f(sv)} V${f(tv)}`);
-  }
-
-  // A bar: from its end along its line, then down into what waits on it.
-  if (!s.ms) {
-    const xt = t.ms ? cxOf(t) : tlo;
-    if (xt >= s.r + R + 2) {
-      return out([[s.r, s.cy], [xt, s.cy], [xt, tv]], `M${f(s.r)} ${f(s.cy)} H${f(xt - R)} Q${f(xt)} ${f(s.cy)} ${f(xt)} ${f(s.cy + R * dir)} V${f(tv)}`);
-    }
-  }
-  // A launch (or a bar whose follower starts under it): down from it, then along into the left of what waits on it.
-  const xs = s.ms ? cxOf(s) : shi;
-  if (t.l >= xs + R + 2 && Math.abs(t.cy - sv) >= R) {
-    return out([[xs, sv], [xs, t.cy], [t.l, t.cy]], `M${f(xs)} ${f(sv)} V${f(t.cy - R * dir)} Q${f(xs)} ${f(t.cy)} ${f(xs + R)} ${f(t.cy)} H${f(t.l)}`);
-  }
-  // Back in time: down, across between the two, then down into it.
-  const xt = t.ms ? cxOf(t) : tlo;
-  const ym = (sv + tv) / 2;
-  if (Math.abs(tv - sv) >= 4 * R && Math.abs(xt - xs) >= 2 * R) {
-    const h = xt > xs ? 1 : -1;
-    return out([[xs, sv], [xs, ym], [xt, ym], [xt, tv]],
-      `M${f(xs)} ${f(sv)} V${f(ym - R * dir)} Q${f(xs)} ${f(ym)} ${f(xs + R * h)} ${f(ym)} H${f(xt - R * h)} Q${f(xt)} ${f(ym)} ${f(xt)} ${f(ym + R * dir)} V${f(tv)}`);
-  }
-  return null;
-}
