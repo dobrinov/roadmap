@@ -9,6 +9,8 @@ import { createBrowserPlatform, pickPlanFiles } from './browserPlatform';
  */
 
 const LAST = 'gantt:server:last';
+/** The address names the open plan, so it can be copied and shared: https://host/?plan=payments.roadmap */
+const PARAM = 'plan';
 const POLL_MS = 20_000;
 
 class ServerError extends Error {}
@@ -100,6 +102,14 @@ export function createServerPlatform(options: { apiBase: string }): Platform {
       return bringIn(f.name, f.text);
     },
     async restore() {
+      // A link to a plan opens that plan; a link to one that's gone opens the start page.
+      const asked = new URL(location.href).searchParams.get(PARAM);
+      if (asked) {
+        const plan = await api<Plan>(`/file?path=${enc(asked)}`).catch(() => null);
+        if (plan) { remember(plan.path); return loaded(plan); }
+        platform.showing!(null);
+        return null;
+      }
       let last: string | null = null;
       try { last = localStorage.getItem(LAST); } catch { /* blocked storage */ }
       const { files } = await api<{ files: Listing[] }>('/files');
@@ -152,6 +162,17 @@ export function createServerPlatform(options: { apiBase: string }): Platform {
         teams.push({ id, path: p, name: parse(await this.peekFile(p)).title });
       }
       return this.createFile('company.planspace', newSpaceText('Company roadmap', teams));
+    },
+
+    showing(path) {
+      const url = new URL(location.href);
+      if (path) url.searchParams.set(PARAM, path); else url.searchParams.delete(PARAM);
+      if (url.href !== location.href) history.replaceState(history.state, '', url);
+    },
+    planLink(path) {
+      const url = new URL(location.origin + location.pathname);
+      url.searchParams.set(PARAM, path);
+      return url.href;
     },
 
     onExternalChange(cb) {

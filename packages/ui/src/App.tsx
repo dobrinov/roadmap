@@ -204,6 +204,7 @@ function Workspace({ platform }: { platform: Platform }) {
     setSide(null);
     setModal(null);
     if (!spaceFile) platform.watch(f.path);
+    platform.showing?.(f.path);
     document.title = (isSpacePath(f.path) ? parseSpace(f.text).title : parse(f.text).title) ?? f.name.replace(/\.(roadmap|plan|planspace|gantt|ganttspace)$/i, '');
   }, [platform]);
 
@@ -217,6 +218,7 @@ function Workspace({ platform }: { platform: Platform }) {
     setModal(null);
     setProposal(null);
     platform.watch(null);
+    platform.showing?.(null);
     document.title = 'Roadmap';
   }, [platform]);
 

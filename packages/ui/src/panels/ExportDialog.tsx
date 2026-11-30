@@ -31,6 +31,12 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
   const [deps, setDeps] = useState(allDeps);
   const [showOpts, setShowOpts] = useState(false);
   const [status, setStatus] = useState('');
+  const link = platform.planLink?.(file.path) ?? null;
+  const [copied, setCopied] = useState(false);
+  const copyLink = async () => {
+    if (!link) return;
+    try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* clipboard blocked: the link is shown to copy by hand */ }
+  };
 
   const exportTheme: Theme = look === 'light' ? { ...lightTheme, accent: theme.accent, font: theme.font } : look === 'dark' ? { ...darkTheme, accent: theme.accent, font: theme.font } : theme;
   const svg = useMemo(() => exportSvg(doc, {
@@ -76,7 +82,18 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
           <>
             <div className="export-preview" dangerouslySetInnerHTML={{ __html: svg.replace(/^<\?xml[^>]*>/, '') }} />
             <p className="muted small">Full screen, in your colours and with your logo: a title slide with the key dates, a slide for each goal, what changed and what needs attention. You choose the slides before it starts. Arrow keys move between them, Esc leaves.</p>
-            <p className="faint small">Everyone you share the file with sees the same plan: put it in a shared drive or a git repository.</p>
+            {link ? (
+              <div className="field">
+                <span className="lab">Link to this plan</span>
+                <div className="row gap">
+                  <input className="grow" readOnly value={link} aria-label="Link to this plan" onFocus={(e) => e.currentTarget.select()} />
+                  <button className="small" onClick={copyLink}><Icon name={copied ? 'check' : 'copy'} size={12} /> {copied ? 'Copied' : 'Copy link'}</button>
+                </div>
+                <span className="faint small">Everyone who can open this site sees the plan as it is now, and every change.</span>
+              </div>
+            ) : (
+              <p className="faint small">Everyone you share the file with sees the same plan: put it in a shared drive or a git repository.</p>
+            )}
             <div className="modal-foot"><button className="primary" onClick={onPresent}><Icon name="play" size={12} /> Present <kbd className="kbd on-dark">P</kbd></button></div>
           </>
         )}

@@ -115,8 +115,12 @@ export interface Platform {
   createFile(suggestedName: string, text: string): Promise<PlanFile | null>;
   saveFile(path: string, text: string, meta: SaveMeta): Promise<void>;
   recent(): Promise<Array<{ path: string; name: string }>>;
-  /** The plan to reopen on launch (the last one that was open), if any. */
+  /** The plan to reopen on launch (the one a link names, else the last one that was open), if any. */
   restore(): Promise<PlanFile | null>;
+  /** Tells the host which plan is open (null: the start page), so a hosted version can keep it in the address bar. */
+  showing?(path: string | null): void;
+  /** A link that opens this plan, where plans have links (the hosted version). */
+  planLink?(path: string): string | null;
   /** Called when the open file changes on disk (another editor, git pull, Claude Code…). */
   onExternalChange(cb: (file: PlanFile) => void): () => void;
   /** Called when the OS or menu asks to open a file / start a new one. */
