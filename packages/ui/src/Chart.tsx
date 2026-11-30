@@ -122,7 +122,7 @@ export function dropLane(o: { y: number; grabY: number; barY: number; home: { id
 export function Chart(props: ChartProps) {
   const { doc, theme, selected } = props;
   const [anchor, setAnchor] = useState<{ x: number; y: number; top: number } | null>(null);
-  const [peek, setPeek] = useState<{ x: number; y: number; date: string; launches: Spot[]; bars: Spot[]; status?: Row['status'] } | null>(null);
+  const [peek, setPeek] = useState<{ x: number; y: number; top: number; date: string; launches: Spot[]; bars: Spot[]; status?: Row['status'] } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const cards = props.cards !== false;
@@ -478,7 +478,7 @@ export function Chart(props: ChartProps) {
     const onPill = pill && pill.kind === 'pill' ? x >= pill.x && x < pill.x + pill.w : x >= from && x <= to;
     if (!launches.length && !bars.length && !onPill) { if (peek) setPeek(null); return; }
     const day = layout.start + Math.floor(x / layout.ppd);
-    setPeek({ x, y: row.y + row.h, date: formatShort(day), launches, bars, status: row.status });
+    setPeek({ x, y: row.y + row.h, top: row.y, date: formatShort(day), launches, bars, status: row.status });
   };
 
   /** Selects a phase by id (from a link on a card): its card opens and the chart scrolls to it. */
@@ -807,6 +807,25 @@ export function Chart(props: ChartProps) {
     const p = placeCard(target, { w: el.offsetWidth, h: el.offsetHeight + 40 }, avoid, view, { w: layout.width, h: layout.height });
     setCardPos({ ...p, for: selected });
   });
+  /**
+   * The hover card sits under its row, but flips above it (or slides up) when that would run past the bottom of what's
+   * visible, and stays within the visible width: on a short chart, like a presentation slide, it would be cut off.
+   */
+  const peekEl = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = peekEl.current;
+    const sc = scroller.current;
+    if (!el || !sc || !peek) return;
+    const labelsW = sc.querySelector<HTMLElement>('.chart-labels')?.offsetWidth ?? 0;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    const top = sc.scrollTop + HEADER_H, bottom = sc.scrollTop + sc.clientHeight;
+    const left = sc.scrollLeft, right = sc.scrollLeft + sc.clientWidth - labelsW;
+    const below = HEADER_H + peek.y + 6, above = HEADER_H + peek.top - 6 - h;
+    const y = below + h <= bottom ? below : above >= top ? above : Math.max(top, bottom - h);
+    const x = Math.max(left + 8, Math.min(peek.x - 12, right - w - 8));
+    el.style.top = `${y}px`;
+    el.style.left = `${Math.max(8, x)}px`;
+  });
   /** Where the card was dragged to, for this selection only: closing it (or picking something else) puts it back. */
   const [moved, setMoved] = useState<{ x: number; y: number; for: string } | null>(null);
   useEffect(() => setMoved(null), [selected]);
@@ -977,7 +996,7 @@ export function Chart(props: ChartProps) {
               : (link.to ? `${name(link.from)} waits on ${name(link.to)}` : 'Drop on the phase this one waits on')}</div> : null;
           })()}
           {peek && !anchor && (
-            <div className="peek" role="tooltip" style={{ left: Math.max(8, Math.min(peek.x - 12, layout.width - 288)), top: HEADER_H + peek.y + 6 }}>
+            <div className="peek" role="tooltip" ref={peekEl} style={{ left: Math.max(8, Math.min(peek.x - 12, layout.width - 288)), top: HEADER_H + peek.y + 6 }}>
               {/* Why the group is red or amber, first. */}
               {peek.status && (peek.status.tone === 'risk' || peek.status.tone === 'watch') && (
                 <div className="peek-status" style={{ color: toneColor(theme, 'watch') }}>{peek.status.text}</div>
