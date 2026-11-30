@@ -422,6 +422,24 @@ describe('collapsed groups', () => {
     expect(dep.d).toMatch(/^M([\d.]+) [\d.]+ L\1 [\d.]+ Q[\d. ]+ L[\d.]+ [\d.]+$/);
   });
 
+  it('two launches a few pixels apart (one at the end of its bar) are joined by one straight line', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 31  b\nga Feb 1  a  after b\n## J\nga Feb 1  g  after a\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const dep = l.deps.find((x) => x.to === 'g')!;
+    expect(dep.d).toMatch(/^M([\d.]+) [\d.]+ L\1 [\d.]+$/);
+  });
+
+  it('lines into the same work arrive together, each with an arrowhead pointing into it', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 29  a\n## J\nbuild Jan 4 .. Feb 5  b\n## K\nbuild Jan 4 .. Jan 22  c\n## L\nbeta Feb 15 .. Mar 12  t  after a b c\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const into = l.deps.filter((x) => x.to === 't');
+    expect(into).toHaveLength(3);
+    // One way in for all three: the same end point, heading the same way.
+    const ends = new Set(into.map((x) => `${x.end!.x},${x.end!.y},${x.end!.dx},${x.end!.dy}`));
+    expect(ends.size).toBe(1);
+    for (const x of into) expect(x.d.endsWith(`${x.end!.x} ${x.end!.y}`)).toBe(true);
+  });
+
   it('dependency lines are straight pieces with rounded corners, and go round work in the way', () => {
     // a ends where c begins on the line below, but b sits on that line in between: the line must not cross b.
     const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 29  a\n## J\nbeta Feb 1 .. Mar 12  b\n## K\nga Mar 1  c  after a\n');

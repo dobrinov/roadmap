@@ -266,10 +266,21 @@ export function RowMarks({ row, theme, handlers = {}, drag, scale = 1 }: { row: 
  * Dependency lines. Drawn in two layers: the highlighted chain ("over") goes on top of the bars so faded
  * bars never cover it; everything else ("under") stays beneath them.
  */
+/** A small arrowhead where a dependency line arrives: it points into the work that waits. */
+function Arrow({ end, color, size }: { end: { x: number; y: number; dx: number; dy: number }; color: string; size: number }) {
+  const { x, y, dx, dy } = end;
+  // Two corners behind the tip, either side of the line.
+  const bx = x - dx * size * 1.5, by = y - dy * size * 1.5;
+  const px = -dy * size, py = dx * size;
+  return <path d={`M${x} ${y} L${bx + px} ${by + py} L${bx - px} ${by - py} Z`} fill={color} stroke="none" />;
+}
+
 export function DepLines({ layout, theme, focus, peek, all, related, layer }: { layout: Layout; theme: Theme; focus?: string | null; peek?: string | null; all?: boolean; related?: Set<string> | null; layer?: 'under' | 'over' }) {
   // A link is part of the chain when both its ends are. Hovering (peek) shows a phase's own links without fading anything.
   const inChain = (d: { from: string; to: string }) => !!related && related.has(d.from) && related.has(d.to);
   const peeked = (d: { from: string; to: string }) => !!peek && (d.from === peek || d.to === peek);
+  /** The selected (or hovered) work's own links: drawn a little heavier than the rest of its chain. */
+  const direct = (d: { from: string; to: string }) => { const id = peek ?? focus; return !!id && (d.from === id || d.to === id); };
   const isHot = (d: { from: string; to: string }) => inChain(d) || peeked(d) || (!related && !!focus && (d.from === focus || d.to === focus));
   const shown = layout.deps.filter((d) => !d.touching && (all || inChain(d) || peeked(d) || (focus && (d.from === focus || d.to === focus)))
     && (!layer || (layer === 'over') === isHot(d)));
@@ -281,7 +292,8 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer }: { 
         const faded = !!related && !inChain(d) && !peeked(d);
         return (
           <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : hot ? 1 : 0.6}>
-            <path d={d.d} />
+            <path d={d.d} strokeWidth={direct(d) ? 2 : undefined} />
+            {d.end && <Arrow end={d.end} color={c} size={direct(d) ? 5 : 4.2} />}
           </g>
         );
       })}

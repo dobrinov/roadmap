@@ -5,7 +5,7 @@ import {
 } from '@gantt/core';
 import { isProblem } from './health';
 
-import { type Box, type DepShape, routeDep } from './route';
+import { type Box, type DepShape, type Drawn, routeDep, sharedEntries } from './route';
 export type { Box, DepShape } from './route';
 export { routeDep } from './route';
 
@@ -120,6 +120,8 @@ export interface Dep {
   blocked: boolean;
   /** Neighbours that touch on one line: no line is drawn, but the link still counts for highlighting. */
   touching?: boolean;
+  /** Where the line arrives, heading which way: its arrowhead points into the work that waits. */
+  end?: { x: number; y: number; dx: number; dy: number };
 }
 
 export interface Layout {
@@ -829,12 +831,16 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     }
   }
   /** Between rows, and between the lines of a row with several: where a line can run along without crossing work. */
+  /** The straight pieces of the lines drawn so far: later lines keep off them so each can be followed. */
+  const drawn: Drawn[] = [];
   const laneGaps: number[] = [];
   for (const r of rows) {
     laneGaps.push(r.y);
     const n = r.lanes?.count ?? 1;
     for (let i = 1; i < n; i++) laneGaps.push(r.y + (r.h / n) * i);
   }
+  /** The links to draw, by the work that waits: routed together, so the lines into one item can join. */
+  const pending = new Map<string, Array<{ from: string; to: string; blocked: boolean; s: string; ss: DepShape; ts: DepShape }>>();
   if (view.zoom !== 'quarter') {
     for (const t of doc.items) {
       for (const sid of t.after) {
@@ -857,9 +863,32 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         // Neighbours on the same line that touch already read as one after the other; a line would only cross the bar.
         // The link is kept (undrawn) so selecting one still highlights the other.
         if (!summarised && y1 === y2 && ts.l - ss.r < 4 && ts.l >= ss.l) { deps.push({ from, to, blocked, d: '', touching: true }); continue; }
-        const route = routeDep(ss, ts, { obstacles, lanes: laneGaps });
-        if (route) deps.push({ from, to, blocked, d: route.d, mid: route.mid });
+        const group = pending.get(t.id) ?? [];
+        group.push({ from, to, blocked, s: s.id, ss, ts });
+        pending.set(t.id, group);
       }
+    }
+    // Lines into the same work arrive together: they share one way in (its start, top or bottom: whichever suits them
+    // all best), so they join into one line just before it and read as "these feed that". Lines from or into the
+    // same work may share a path; other lines keep off each other.
+    for (const [tid, group] of pending) {
+      const ts = group[0]!.ts;
+      let chosen: Array<ReturnType<typeof routeDep>> = [];
+      if (group.length === 1) chosen = [routeDep(group[0]!.ss, ts, { obstacles, lanes: laneGaps, drawn, from: group[0]!.s, to: tid })];
+      else {
+        let bestTotal = Infinity;
+        for (const entry of sharedEntries(ts)) {
+          const routes = group.map((g) => routeDep(g.ss, ts, { obstacles, lanes: laneGaps, drawn, from: g.s, to: tid, entry }));
+          const total = routes.reduce((n, r) => n + (r ? r.score : 1e6), 0);
+          if (total < bestTotal) { bestTotal = total; chosen = routes; }
+        }
+      }
+      group.forEach((g, i) => {
+        const route = chosen[i];
+        if (!route) return;
+        deps.push({ from: g.from, to: g.to, blocked: g.blocked, d: route.d, mid: route.mid, end: route.end });
+        for (let j = 1; j < route.pts.length; j++) drawn.push({ a: route.pts[j - 1]!, b: route.pts[j]!, from: g.s, to: tid });
+      });
     }
   }
 
