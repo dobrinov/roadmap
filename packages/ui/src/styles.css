@@ -153,7 +153,26 @@ p { margin: 0; }
 .pc-body input, .pc-body select { width: 100%; }
 /* What the selected phase depends on, and what needs it. Each row opens that phase. */
 .pc-deps { display: flex; flex-direction: column; gap: 1px; margin: 0 -6px; max-height: 168px; overflow-y: auto; }
-.pc-deps-head { padding: 0 6px 2px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.pc-deps-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px 2px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.pc-deps.adding { max-height: none; overflow: visible; }
+.pc-deps-add { min-height: 22px; gap: 3px; color: var(--text); font-weight: 600; font-size: 11px; }
+/* Days to spare on a link: plain when there's room, amber with two days or less, red when the later one starts too early. */
+.pc-dep-slack { flex: none; min-width: 26px; padding: 1px 6px; border-radius: 9px; border: 1px solid var(--line); font-size: 10.5px; font-weight: 600; text-align: center; color: var(--muted); }
+.pc-dep-slack.tight { border-color: var(--watch); color: var(--text); background: var(--watch-soft); }
+.pc-dep-slack.late { border-color: var(--risk); color: var(--risk); background: var(--risk-soft); }
+/* The phase card's search for a phase to link. */
+.dep-picker { display: flex; flex-direction: column; gap: 4px; margin: 2px 6px 6px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08); }
+.dep-picker input { min-height: 30px; font-size: 12px; }
+.dep-picker .link.small { align-self: flex-end; font-size: 11px; min-height: 22px; }
+.dep-picker-list { display: flex; flex-direction: column; max-height: 220px; overflow-y: auto; }
+.dep-picker-empty { padding: 6px; font-size: 12px; color: var(--muted); }
+.dep-picker-opt { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; text-align: left; font: inherit; color: var(--text); }
+.dep-picker-opt.on, .dep-picker-opt:hover:not(:disabled) { background: var(--hover); }
+.dep-picker-opt:disabled { opacity: 0.55; cursor: not-allowed; }
+.dep-picker-opt .sw-bar { flex: none; width: 14px; } .dep-picker-opt .sw-ms { flex: none; margin: 0 3px; }
+.dep-picker-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dep-picker-title { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dep-picker-sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-dep { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
 .pc-dep:hover { background: var(--hover); }
 .pc-dep-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 3px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
@@ -619,11 +638,20 @@ input.invalid { border-color: var(--risk); }
 /* While a phase's links can be edited, the timeframe track behind it lets the pointer through to the handles and lines. */
 .chart-svg.linking .track { pointer-events: none; }
 
-/* Link handles: a quiet "+" knob; hovered, it opens into a pill that names it ("Depends on" / "Required for"). */
-.chart-svg .link-handle .lh-pill { opacity: 0; transition: opacity 0.12s; }
-.chart-svg .link-handle:hover .lh-pill { opacity: 1; }
-.chart-svg .link-handle .lh-knob { transition: opacity 0.12s; }
-.chart-svg .link-handle:hover .lh-knob { opacity: 0; }
+/* Link handles: a round port just outside each end of a bar; hovered, it fills in and names itself above ("Depends on" / "Required for"). */
+.chart-svg .link-handle .lh-tip { opacity: 0; transition: opacity 0.12s; }
+.chart-svg .link-handle:hover .lh-tip { opacity: 1; }
+.chart-svg .link-handle:hover .lh-port { fill: var(--accent); stroke: var(--accent); }
+.chart-svg .link-handle:hover .lh-icon { stroke: var(--accent-text); }
+
+/* A dependency line's card, on hover: the link in words, its days to spare, Go to and Remove. */
+.dep-card { position: absolute; z-index: 8; width: 300px; box-sizing: border-box; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.dep-card-title { font-size: 12.5px; font-weight: 600; line-height: 1.35; }
+.dep-card-when { font-size: 12px; color: var(--muted); }
+.dep-card-when b { color: var(--text); font-weight: 600; }
+.dep-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.dep-card-actions button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dep-card .dep-remove { color: var(--risk); }
 
 /* While something is dragged, nothing else reacts to the pointer. */
 .chart.busy, .chart.busy * { user-select: none; }

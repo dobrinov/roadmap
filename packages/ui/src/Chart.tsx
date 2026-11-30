@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Day, Doc, Issue, Item } from '@gantt/core';
-import { type LaneMode, blockedItems, isEvent, dependentsOf, formatShort, initiativeStatus, itemTitle, phaseColors, ymd } from '@gantt/core';
+import { type LaneMode, blockedItems, earliestAfter, isEvent, dependentsOf, formatShort, initiativeStatus, itemTitle, phaseColors, ymd } from '@gantt/core';
 import { type Box, fillLayout, msRight, pathPoints, placeCard, relatedTo, segBoxes, todayLabelLeft, upstreamOf, type Layout, type Row, type Spot } from './layout';
-import { type DragState, DepLines, Grid, MarkDefs, RowMarks } from './Marks';
+import { type DragState, DepLines, Grid, MarkDefs, RowMarks, depTone, slackText } from './Marks';
 import { type Theme, themedColors, toneColor } from './theme';
 import { Icon } from './icons';
 import { Questions } from './Questions';
@@ -139,6 +139,9 @@ export function Chart(props: ChartProps) {
   const [cardTab, setCardTab] = useState<'overview' | 'edit'>('overview');
   useEffect(() => setCardTab('overview'), [selected]);
   const [hoverDep, setHoverDep] = useState<string | null>(null);
+  /** The phase card's search for a phase to link: what this one depends on (after), or what needs it (before). */
+  const [adding, setAdding] = useState<'after' | 'before' | null>(null);
+  useEffect(() => setAdding(null), [selected]);
   /** The bar under the pointer: its whole name and dates. */
   const [barTip, setBarTip] = useState<{ text: string; when?: string; x: number; y: number; w: number } | null>(null);
   /** The name under the pointer in the left column: its swimlane is shaded across the chart. */
@@ -166,7 +169,7 @@ export function Chart(props: ChartProps) {
   const leave = () => { keep(); leaveTimer.current = setTimeout(() => { setHover(null); setHoverDep(null); }, 300); };
   useEffect(() => { setHover(null); setHoverDep(null); setBarTip(null); }, [doc]);
   // Selecting something clears hover left on anything else.
-  useEffect(() => { if (selected) { setHover((h) => (h === selected ? h : null)); setBarTip(null); } }, [selected]);
+  useEffect(() => { setHoverDep(null); if (selected) { setHover((h) => (h === selected ? h : null)); setBarTip(null); } }, [selected]);
   /** A link being drawn from a phase's handle. `out` (from its end): what you drop on waits on it. `in` (from its start): it waits on what you drop on. */
   const [link, setLink] = useState<{ from: string; dir: 'out' | 'in'; x1: number; y1: number; x2: number; y2: number; to: string | null } | null>(null);
   const [reorder, setReorder] = useState<{ key: string; at: number; left: number; onto?: { y: number; h: number } } | null>(null);
@@ -396,14 +399,18 @@ export function Chart(props: ChartProps) {
     const ms = isEvent(doc, item);
     const when = ms ? formatShort(item.start) : `${formatShort(item.start)} – ${item.softEnd ? '~' : ''}${formatShort(item.end)}`;
     const weeks = Math.round((item.end - item.start + 1) / 7);
-    const link = (x: Item) => {
+    /** A linked phase, and the days to spare between the two (below 0: the later one starts too early). */
+    const link = (x: Item, slack: number, side: 'ends' | 'starts') => {
       const xc = themedColors(phaseColors(doc.phaseById.get(x.phase)?.color ?? 'gray'), theme);
       const ev = isEvent(doc, x);
-      return { id: x.id, title: itemTitle(doc, x), done: x.done, ev, color: ev ? xc.border : xc.fill, border: xc.border,
-        when: ev ? formatShort(x.start) : `${formatShort(x.start)} – ${formatShort(x.end)}` };
+      // Only the date that matters for the link: when what comes first ends, or when what waits starts.
+      return { id: x.id, title: itemTitle(doc, x), done: x.done, ev, color: ev ? xc.border : xc.fill, border: xc.border, slack,
+        when: ev ? formatShort(x.start) : `${side} ${formatShort(side === 'ends' ? x.end : x.start)}` };
     };
-    const after = item.after.map((a) => doc.itemById.get(a)).filter((x): x is Item => !!x).map(link);
-    const before = deps.map(link);
+    // Tightest first: what most needs watching is on top; done work goes last.
+    const byNeed = (a: { slack: number; done: boolean }, b: { slack: number; done: boolean }) => Number(a.done) - Number(b.done) || a.slack - b.slack;
+    const after = item.after.map((a) => doc.itemById.get(a)).filter((x): x is Item => !!x).map((x) => link(x, item.start - earliestAfter(doc, x, item), 'ends')).sort(byNeed);
+    const before = deps.map((x) => link(x, x.start - earliestAfter(doc, item, x), 'starts')).sort(byNeed);
     return { item, ph, c, facts, weeks, after, before, when: ms ? `${when}${item.tentative ? '?' : ''}` : when };
   }, [item, cardAt, doc, props.issues]);
 
@@ -621,17 +628,19 @@ export function Chart(props: ChartProps) {
     return { x: isEvent(doc, it) ? X(it.start) - 8 : X(it.start), y };
   };
   /**
-   * Where a phase's link handle sits. On a bar: on its bottom corners (end: "Required for", start: "Depends on"), so
-   * it never reaches into the work next to it. On a launch: beside it, as its lines leave from there.
+   * Where a phase's link handle sits. On a bar: a port just outside each end, level with its middle (start: "Depends
+   * on", end: "Required for"), so it never covers the bar's name. On a launch: beside it, as its lines leave from there.
    */
   const knobOf = (id: string, dir: 'out' | 'in') => {
     const it = doc.itemById.get(id);
     const p = dir === 'out' ? endOf(id) : startOf(id);
     if (!it || !p) return null;
-    if (isEvent(doc, it)) return { x: dir === 'out' ? p.x + 16 : p.x - 16, y: p.y, corner: false };
-    let h = 22 * layout.scale;
-    for (const r of layout.rows) for (const sg of r.segs) if (sg.kind === 'bar' && !sg.compact && sg.itemIds.includes(id)) h = sg.h;
-    return { x: p.x, y: p.y + h / 2, corner: true };
+    if (isEvent(doc, it)) return { x: dir === 'out' ? p.x + 16 : p.x - 16, y: p.y };
+    // The bar's own middle (it may sit on a lane of its row, away from the row's middle).
+    let cy = p.y;
+    for (const r of layout.rows) for (const sg of r.segs) if (sg.kind === 'bar' && !sg.compact && sg.itemIds.includes(id)) cy = r.y + sg.top + sg.h / 2;
+    const gap = 12 * layout.scale;
+    return { x: dir === 'out' ? p.x + gap : p.x - gap, y: cy };
   };
   /** Press on a handle and drop on another phase. From the end handle that phase now waits on this one; from the start handle this one waits on it. */
   const startLink = (from: string, e: React.PointerEvent, dir: 'out' | 'in' = 'out') => {
@@ -663,7 +672,7 @@ export function Chart(props: ChartProps) {
 
   /**
    * The hovered phase's link handles, a line being drawn, and × buttons on the lines of the hovered or selected phase.
-   * The lines' wide hit areas and × buttons go `under` the bars and launches (where they overlap, the bar wins). The
+   * The lines' wide hit areas go `under` the bars and launches (where they overlap, the bar wins). The
    * handles go `over` everything, so a label or a launch next to them never makes them impossible to grab.
    */
   const LinkEditor = ({ layer }: { layer: 'under' | 'over' }) => {
@@ -675,46 +684,42 @@ export function Chart(props: ChartProps) {
     if (layer === 'under') return (
       <g>
         {props.onUnlink && lines.map((d) => {
+          // A wide, invisible strip along the line: hovering it opens the line's card (see `depCard`).
           const key = `${d.from}>${d.to}`;
-          const on = hoverDep === key;
           return (
-            <g key={key} onMouseEnter={() => { keep(); setHoverDep(key); }} onMouseLeave={() => { setHoverDep(null); leave(); }}>
-              <path d={d.d} fill="none" stroke="transparent" strokeWidth="12" style={{ cursor: 'pointer' }} />
-              {on && (
-                <g role="button" tabIndex={0} aria-label={`Remove: ${toName(d.to)} waits on ${toName(d.from)}`} style={{ cursor: 'pointer' }}
-                  onClick={(e) => { e.stopPropagation(); setHoverDep(null); props.onUnlink!(d.from, d.to); }}>
-                  <title>{`${toName(d.to)} waits on ${toName(d.from)}. Click to remove.`}</title>
-                  <circle cx={d.mid!.x} cy={d.mid!.y} r="8" fill={theme.surface} stroke={theme.text} strokeWidth="1.5" />
-                  <path d={`M${d.mid!.x - 3} ${d.mid!.y - 3}L${d.mid!.x + 3} ${d.mid!.y + 3}M${d.mid!.x + 3} ${d.mid!.y - 3}L${d.mid!.x - 3} ${d.mid!.y + 3}`} stroke={theme.text} strokeWidth="1.5" strokeLinecap="round" />
-                </g>
-              )}
+            <g key={key}>
+              {hoverDep === key && <path d={d.d} fill="none" stroke={theme.text} strokeWidth="3" strokeLinecap="round" style={{ pointerEvents: 'none' }} />}
+              <path d={d.d} fill="none" stroke="transparent" strokeWidth="12" style={{ cursor: 'pointer' }}
+                onMouseEnter={() => { keep(); setHoverDep(key); }} onMouseLeave={leave} />
             </g>
           );
         })}
       </g>
     );
     /**
-     * A handle, on top of everything so text or another launch never covers it: a small "+" knob. Hovering it opens
-     * the knob into a pill that says which one it is, "Depends on" (from the start) or "Required for" (from the end),
-     * growing away from the phase.
+     * A handle, on top of everything so text or another launch never covers it: a small round port with an arrow, into
+     * the phase at its start ("Depends on"), out of it at its end ("Required for"). Hovered, it fills in and its name
+     * shows above it, clear of the bar and its neighbours.
      */
     const handle = (k: { x: number; y: number }, dir: 'out' | 'in', title: string) => {
-      const r = 6.5;
+      const s = layout.scale;
+      const r = 9 * s;
       const label = dir === 'out' ? 'Required for' : 'Depends on';
-      const w = Math.round(label.length * 6.2) + 30;
-      const px = dir === 'out' ? k.x - 9 : k.x + 9 - w;
+      const w = Math.round(label.length * 6.2 + 16);
+      // An arrow into a bar's start (in) or out of its end (out), with the bar's edge as a short upright.
+      const u = 3.6 * s;
+      const icon = dir === 'in'
+        ? `M${k.x - u * 1.3} ${k.y}H${k.x + u * 0.6}M${k.x - u * 0.2} ${k.y - u * 0.8}L${k.x + u * 0.6} ${k.y}L${k.x - u * 0.2} ${k.y + u * 0.8}M${k.x + u * 1.4} ${k.y - u * 1.1}V${k.y + u * 1.1}`
+        : `M${k.x - u * 1.4} ${k.y - u * 1.1}V${k.y + u * 1.1}M${k.x - u * 0.6} ${k.y}H${k.x + u * 1.3}M${k.x + u * 0.5} ${k.y - u * 0.8}L${k.x + u * 1.3} ${k.y}L${k.x + u * 0.5} ${k.y + u * 0.8}`;
       return (
         <g className={`link-handle ${dir}`} onMouseEnter={keep} onMouseLeave={leave} onPointerDown={(e) => startLink(hover!, e, dir)} style={{ cursor: 'crosshair' }}>
           <title>{title}</title>
-          <circle cx={k.x} cy={k.y} r="11" fill="transparent" />
-          <g className="lh-knob">
-            <circle cx={k.x} cy={k.y} r={r} fill={theme.surface} stroke={theme.text} strokeWidth="1.5" />
-            <path d={`M${k.x - 3} ${k.y}H${k.x + 3}M${k.x} ${k.y - 3}V${k.y + 3}`} stroke={theme.text} strokeWidth="1.6" strokeLinecap="round" style={{ pointerEvents: 'none' }} />
-          </g>
-          <g className="lh-pill" style={{ pointerEvents: 'none' }}>
-            <rect x={px} y={k.y - 9.5} width={w} height={19} rx={9.5} fill={theme.accent} />
-            <path d={`M${k.x - 3} ${k.y}H${k.x + 3}M${k.x} ${k.y - 3}V${k.y + 3}`} stroke={theme.accentText} strokeWidth="1.7" strokeLinecap="round" />
-            <text x={dir === 'out' ? k.x + 9 : k.x - 9} y={k.y + 4} textAnchor={dir === 'out' ? 'start' : 'end'} fontSize="11" fontWeight="600" fill={theme.accentText}>{label}</text>
+          <circle cx={k.x} cy={k.y} r={r + 4} fill="transparent" />
+          <circle className="lh-port" cx={k.x} cy={k.y} r={r} fill={theme.surface} stroke={theme.text} strokeWidth="1.5" />
+          <path className="lh-icon" d={icon} fill="none" stroke={theme.text} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'none' }} />
+          <g className="lh-tip" style={{ pointerEvents: 'none' }}>
+            <rect x={k.x - w / 2} y={k.y - r - 26} width={w} height={20} rx={6} fill={theme.accent} />
+            <text x={k.x} y={k.y - r - 12} textAnchor="middle" fontSize="11" fontWeight="600" fill={theme.accentText}>{label}</text>
           </g>
         </g>
       );
@@ -911,6 +916,33 @@ export function Chart(props: ChartProps) {
           {barTip && !busy && !renaming && (
             <div className="bar-tip" role="tooltip" style={{ left: Math.max(4, Math.min(barTip.x, layout.width - 360)), top: HEADER_H + barTip.y - 6 }}><span className="bar-tip-name">{barTip.text}</span>{barTip.when && <span className="bar-tip-when">{barTip.when}</span>}</div>
           )}
+          {hoverDep && linkEditing && props.onUnlink && !busy && (() => {
+            // The hovered line's card: the link in words, how much room it leaves, and what you can do with it.
+            const d = layout.deps.find((x) => `${x.from}>${x.to}` === hoverDep);
+            const s = d && doc.itemById.get(d.from);
+            const t = d && doc.itemById.get(d.to);
+            if (!d?.mid || !s || !t) return null;
+            const other = (hover ?? selected) === s.id ? t : s;
+            const gap = d.done ? `${itemTitle(doc, s)} is done`
+              : d.slack === undefined ? null
+              : d.slack < 0 ? `${-d.slack} day${d.slack === -1 ? '' : 's'} late`
+              : d.slack === 0 ? 'No days to spare' : `${d.slack} day${d.slack === 1 ? '' : 's'} to spare`;
+            const tone = depTone(d);
+            return (
+              <div className="dep-card" role="dialog" aria-label="Dependency" onMouseEnter={keep} onMouseLeave={leave} onPointerDown={(e) => e.stopPropagation()}
+                style={{ left: Math.max(8, Math.min(d.mid.x - 150, layout.width - 316)), top: HEADER_H + d.mid.y + 12 }}>
+                <div className="dep-card-title">{itemTitle(doc, t)} waits for {itemTitle(doc, s)}</div>
+                <div className="dep-card-when">
+                  {isEvent(doc, s) ? formatShort(s.start) : `Ends ${formatShort(s.end)}`} · {itemTitle(doc, t)} {isEvent(doc, t) ? 'is' : 'starts'} {formatShort(t.start)}
+                  {gap && <> · <b style={tone === 'late' || tone === 'blocked' ? { color: toneColor(theme, 'risk') } : tone === 'tight' ? { color: toneColor(theme, 'watch') } : undefined}>{gap}</b></>}
+                </div>
+                <div className="dep-card-actions">
+                  <button className="small" onClick={() => { setHoverDep(null); selectItem(other.id); }}>Go to {itemTitle(doc, other)}</button>
+                  <button className="small dep-remove" onClick={() => { setHoverDep(null); props.onUnlink!(d.from, d.to); }}>Remove link</button>
+                </div>
+              </div>
+            );
+          })()}
           {drag && <div className="drag-tip" style={{ left: drag.x + 14, top: drag.y + 16 }}>{drag.label}</div>}
           {!!props.multi?.length && props.onMulti && (
             // Several picked with Cmd/Ctrl+click: what you can do with them.
@@ -1034,32 +1066,52 @@ export function Chart(props: ChartProps) {
                   )}
                 </div>
               ))}
-              {([['Depends on', popover.after], ['Required for', popover.before]] as const).map(([head, list]) => list.length > 0 && (
-                <div key={head} className="pc-deps">
-                  <div className="pc-deps-head">{head}</div>
-                  {list.map((a) => {
-                    // Depends on: `a` comes first. Required for: this phase does.
-                    const [from, to] = head === 'Depends on' ? [a.id, popover.item.id] : [popover.item.id, a.id];
-                    const me = itemTitle(doc, popover.item);
-                    return (
-                      <div key={a.id} className={`pc-dep${a.done ? ' done' : ''}`}>
-                        <button className="pc-dep-open" onClick={() => selectItem(a.id)} title={`Open ${a.title}`}>
-                          <span className={a.ev ? 'sw-ms' : 'sw-bar'} style={{ background: a.color, borderColor: a.border }} />
-                          <span className="pc-dep-title">{a.title}</span>
-                          <span className="pc-dep-when">{a.done ? 'Done' : a.when}</span>
+              {([['Depends on', popover.after], ['Required for', popover.before]] as const).map(([head, list]) => {
+                const canAdd = !!props.onLink && !props.readOnly;
+                if (!list.length && !canAdd) return null;
+                const dir = head === 'Depends on' ? 'after' : 'before';
+                return (
+                  <div key={head} className={`pc-deps${adding === dir ? ' adding' : ''}`}>
+                    <div className="pc-deps-head">
+                      <span>{head}{list.length > 0 ? ` · ${list.length}` : ''}</span>
+                      {canAdd && adding !== dir && (
+                        <button className="link small pc-deps-add" onClick={() => setAdding(dir)} aria-label={head === 'Depends on' ? 'Add a phase this one depends on' : 'Add a phase that needs this one'}>
+                          <Icon name="plus" size={12} /> Add
                         </button>
-                        {props.onUnlink && !props.readOnly && (
-                          <button className="icon-btn small pc-dep-x" onClick={() => props.onUnlink!(from, to)}
-                            aria-label={head === 'Depends on' ? `${me} no longer depends on ${a.title}` : `${a.title} no longer depends on ${me}`}
-                            title="Remove this dependency">
-                            <Icon name="close" size={14} strokeWidth={2} />
+                      )}
+                    </div>
+                    {canAdd && adding === dir && (
+                      <DepPicker doc={doc} item={popover.item} dir={dir} theme={theme} onClose={() => setAdding(null)}
+                        onPick={(id) => { setAdding(null); if (dir === 'after') props.onLink!(id, popover.item.id); else props.onLink!(popover.item.id, id); }} />
+                    )}
+                    {list.map((a) => {
+                      // Depends on: `a` comes first. Required for: this phase does.
+                      const [from, to] = head === 'Depends on' ? [a.id, popover.item.id] : [popover.item.id, a.id];
+                      const me = itemTitle(doc, popover.item);
+                      const tone = depTone({ blocked: false, slack: a.slack, done: a.done });
+                      return (
+                        <div key={a.id} className={`pc-dep${a.done ? ' done' : ''}`}>
+                          <button className="pc-dep-open" onClick={() => selectItem(a.id)} title={`Open ${a.title}`}>
+                            <span className={a.ev ? 'sw-ms' : 'sw-bar'} style={{ background: a.color, borderColor: a.border }} />
+                            <span className="pc-dep-title">{a.title}</span>
+                            <span className="pc-dep-when">{a.done ? 'Done' : a.when}</span>
+                            {!a.done && (
+                              <span className={`pc-dep-slack ${tone}`} title={a.slack < 0 ? `${-a.slack} days late` : `${a.slack} days to spare`}>{slackText({ slack: a.slack })}</span>
+                            )}
                           </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
+                          {props.onUnlink && !props.readOnly && (
+                            <button className="icon-btn small pc-dep-x" onClick={() => props.onUnlink!(from, to)}
+                              aria-label={head === 'Depends on' ? `${me} no longer depends on ${a.title}` : `${a.title} no longer depends on ${me}`}
+                              title="Remove this dependency">
+                              <Icon name="close" size={14} strokeWidth={2} />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
               <Questions key={popover.item.id} doc={doc} it={popover.item} commit={props.readOnly ? undefined : props.onQuestions} />
               {props.renderPopoverActions?.(popover.item.id)}
               </>)}
@@ -1257,4 +1309,81 @@ function Overlays({ doc, layout, theme, ghost, baseline }: { doc: Doc; layout: L
     }
   }
   return <g style={{ pointerEvents: 'none' }}>{out}</g>;
+}
+
+/**
+ * Search for a phase to link to `item`: one it depends on (`after`) or one that needs it (`before`). Each match shows
+ * how much room the link would leave ("6d", or "3d late"); one that would make a loop is shown but can't be picked.
+ */
+function DepPicker({ doc, item, dir, theme, onPick, onClose }: {
+  doc: Doc; item: Item; dir: 'after' | 'before'; theme: Theme; onPick: (id: string) => void; onClose: () => void;
+}) {
+  const [q, setQ] = useState('');
+  const [at, setAt] = useState(0);
+  /** Whether `from` waits on `target`, directly or further back. */
+  const waitsOn = (from: Item, target: string, seen = new Set<string>()): boolean => {
+    for (const id of from.after) {
+      if (id === target) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const x = doc.itemById.get(id);
+      if (x && waitsOn(x, target, seen)) return true;
+    }
+    return false;
+  };
+  const linked = new Set(dir === 'after' ? item.after : dependentsOf(doc, item.id).map((x) => x.id));
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = doc.items
+    .filter((x) => x.id !== item.id && !linked.has(x.id))
+    .map((x) => {
+      const ini = doc.initiatives.find((i) => i.id === x.initiativeId);
+      const ph = doc.phaseById.get(x.phase);
+      const title = itemTitle(doc, x);
+      const hay = `${title} ${ini?.title ?? ''} ${ph?.name ?? ''}`.toLowerCase();
+      // Linking it would make a loop: it already waits on this phase (or this one on it), however far back.
+      const loop = dir === 'after' ? waitsOn(x, item.id) : waitsOn(item, x.id);
+      const slack = dir === 'after' ? item.start - earliestAfter(doc, x, item) : x.start - earliestAfter(doc, item, x);
+      const ev = isEvent(doc, x);
+      const c = themedColors(phaseColors(ph?.color ?? 'gray'), theme);
+      return { x, title, hay, loop, slack, ev, c, sub: `${ini?.title ?? ''}${ph ? ` · ${ph.name}` : ''} · ${ev ? formatShort(x.start) : `ends ${formatShort(x.end)}`}` };
+    })
+    .filter((m) => words.every((w) => m.hay.includes(w)))
+    // Same initiative first, then by date: the likeliest links are near it.
+    .sort((a, b) => Number(a.loop) - Number(b.loop) || Number(b.x.initiativeId === item.initiativeId) - Number(a.x.initiativeId === item.initiativeId) || a.x.start - b.x.start)
+    .slice(0, 8);
+  const pickable = matches.filter((m) => !m.loop);
+  const cur = Math.min(at, Math.max(0, pickable.length - 1));
+  return (
+    <div className="dep-picker">
+      <input autoFocus value={q} placeholder={dir === 'after' ? 'Find what this depends on…' : 'Find what needs this…'}
+        aria-label={dir === 'after' ? 'Find a phase this one depends on' : 'Find a phase that needs this one'}
+        onChange={(e) => { setQ(e.target.value); setAt(0); }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Escape') onClose();
+          else if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(cur + 1, pickable.length - 1)); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(cur - 1, 0)); }
+          else if (e.key === 'Enter' && pickable[cur]) onPick(pickable[cur]!.x.id);
+        }} />
+      <div className="dep-picker-list" role="listbox">
+        {matches.length === 0 && <div className="dep-picker-empty">No phases match</div>}
+        {matches.map((m) => {
+          const tone = depTone({ blocked: false, slack: m.slack, done: m.x.done });
+          return (
+            <button key={m.x.id} role="option" aria-selected={!m.loop && pickable[cur] === m} disabled={m.loop}
+              className={`dep-picker-opt${!m.loop && pickable[cur] === m ? ' on' : ''}`}
+              onMouseEnter={() => { if (!m.loop) setAt(pickable.indexOf(m)); }} onClick={() => onPick(m.x.id)}>
+              <span className={m.ev ? 'sw-ms' : 'sw-bar'} style={{ background: m.ev ? m.c.border : m.c.fill, borderColor: m.c.border }} />
+              <span className="dep-picker-text">
+                <span className="dep-picker-title">{m.title}</span>
+                <span className="dep-picker-sub">{m.loop ? (dir === 'after' ? 'Would make a loop: it already waits for this' : 'Would make a loop: this already waits for it') : m.sub}</span>
+              </span>
+              {!m.loop && !m.x.done && <span className={`pc-dep-slack ${tone}`}>{slackText({ slack: m.slack })}</span>}
+            </button>
+          );
+        })}
+      </div>
+      <button className="link small" onClick={onClose}>Cancel</button>
+    </div>
+  );
 }

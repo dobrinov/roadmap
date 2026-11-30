@@ -277,26 +277,53 @@ function Arrow({ end, color, size }: { end: { x: number; y: number; dx: number; 
   return <path d={`M${x} ${y} L${bx + px} ${by + py} L${bx - px} ${by - py} Z`} fill={color} stroke="none" />;
 }
 
+/** How a link stands: its input is done, blocked, ends too late for the work that waits (late), leaves two days or less (tight), or is fine. */
+export type DepTone = 'done' | 'blocked' | 'late' | 'tight' | 'ok';
+export function depTone(d: { blocked: boolean; slack?: number; done?: boolean }): DepTone {
+  if (d.done) return 'done';
+  if (d.blocked) return 'blocked';
+  if (d.slack !== undefined && d.slack < 0) return 'late';
+  if (d.slack !== undefined && d.slack <= 2) return 'tight';
+  return 'ok';
+}
+/** What the line says about the gap: "12d" to spare, "3d late", or "done". */
+export function slackText(d: { slack?: number; done?: boolean }): string | null {
+  if (d.done) return 'done';
+  if (d.slack === undefined) return null;
+  return d.slack < 0 ? `${-d.slack}d late` : `${d.slack}d`;
+}
+
 export function DepLines({ layout, theme, focus, peek, all, related, layer }: { layout: Layout; theme: Theme; focus?: string | null; peek?: string | null; all?: boolean; related?: Set<string> | null; layer?: 'under' | 'over' }) {
   // A link is part of the chain when both its ends are. Hovering (peek) shows a phase's own links without fading anything.
   const inChain = (d: { from: string; to: string }) => !!related && related.has(d.from) && related.has(d.to);
   const peeked = (d: { from: string; to: string }) => !!peek && (d.from === peek || d.to === peek);
-  /** The selected (or hovered) work's own links: drawn a little heavier than the rest of its chain. */
+  /** The selected (or hovered) work's own links: drawn a little heavier than the rest of its chain, with the days to spare on them. */
   const direct = (d: { from: string; to: string }) => { const id = peek ?? focus; return !!id && (d.from === id || d.to === id); };
   const isHot = (d: { from: string; to: string }) => inChain(d) || peeked(d) || (!related && !!focus && (d.from === focus || d.to === focus));
   const shown = layout.deps.filter((d) => !d.touching && (all || inChain(d) || peeked(d) || (focus && (d.from === focus || d.to === focus)))
     && (!layer || (layer === 'over') === isHot(d)));
+  const k = layout.scale;
   return (
     <g fill="none" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>
       {shown.map((d) => {
         const hot = isHot(d);
-        const c = hot ? theme.text : theme.faint;
+        const tone = depTone(d);
+        // Colour only where there is something to act on: too late or blocked in red, no room to spare in amber.
+        const c = tone === 'late' || tone === 'blocked' ? theme.risk : tone === 'tight' ? theme.watch : tone === 'done' ? theme.faint : hot ? theme.text : theme.faint;
         const faded = !!related && !inChain(d) && !peeked(d);
+        const label = hot && direct(d) && d.mid ? slackText(d) : null;
+        const w = label ? (label.length * 5.6 + 10) * k : 0;
         return (
           <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : hot ? 1 : 0.6}>
-            <path d={d.d} strokeWidth={direct(d) ? 2 : undefined} />
+            <path d={d.d} strokeWidth={direct(d) ? 2 : undefined} strokeDasharray={tone === 'blocked' ? '5 4' : undefined} />
             {/* One size for every arrowhead: the selection's own links stand out by their heavier line alone. */}
             {d.end && <Arrow end={d.end} color={c} size={4.6} />}
+            {label && d.mid && (
+              <g>
+                <rect x={d.mid.x - w / 2} y={d.mid.y - 8 * k} width={w} height={16 * k} rx={8 * k} fill={theme.surface} stroke={c} strokeWidth="1" />
+                <text x={d.mid.x} y={d.mid.y + 3.6 * k} textAnchor="middle" fontSize={10 * k} fontWeight="600" fill={tone === 'done' ? theme.muted : theme.text} stroke="none">{label}</text>
+              </g>
+            )}
           </g>
         );
       })}
