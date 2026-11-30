@@ -54,12 +54,22 @@ export interface Item {
    * stays in the list, greyed out with the reason, but no longer counts as a problem.
    */
   accepted?: string;
+  /** Things not yet clear about it (`question <id> "…"` lines), and the answers once they come (`answer "…"`). */
+  questions: Question[];
   /** 0-based line index in the file. */
   line: number;
   /** [start, end) character offsets of the date expression within the line. */
   whenSpan: [number, number];
   initiativeId: string;
   visionId: string;
+}
+
+/** Something not clear about a phase or a launch. Once it has an answer, it is resolved. */
+export interface Question {
+  text: string;
+  answer?: string;
+  /** 0-based line index of its `question` line. */
+  line: number;
 }
 
 export interface MaybeWindow {

@@ -78,6 +78,17 @@ function themedSeg(s: Seg, theme: Theme): Seg {
   return theme.dark && 'colors' in s && s.colors ? { ...s, colors: themedColors(s.colors, theme) } as Seg : s;
 }
 
+/** A small "?" on a phase's corner: something about it isn't clear yet (open questions on its card). */
+function QuestionDot({ x, y, theme, k }: { x: number; y: number; theme: Theme; k: number }) {
+  const r = 6 * k;
+  return (
+    <g style={{ pointerEvents: 'none' }} className="question-dot">
+      <circle cx={x} cy={y} r={r} fill={theme.accent} stroke={theme.surface} strokeWidth={1.5} />
+      <text x={x} y={y + 3 * k} textAnchor="middle" fontSize={8.5 * k} fontWeight="700" fill={theme.accentText}>?</text>
+    </g>
+  );
+}
+
 function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme; h: MarkHandlers; rowY: number; quiet: boolean; k?: number }) {
   const s = themedSeg(s0, theme);
   const interactive = !!h.onPick;
@@ -140,6 +151,7 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
               </g>
             );
           })()}
+          {!!s.questions && !s.compact && !s.done && <QuestionDot x={s.x + s.w - 1} y={s.top} theme={theme} k={k} />}
           {s.comments > 0 && !s.compact && <circle cx={s.x + s.w - 2} cy={s.top - 1} r="4" fill={theme.text} stroke={theme.surface} strokeWidth="2" />}
           {drag && <rect data-resize="start" x={s.x - 4} y={s.top} width={Math.min(12, s.w / 3 + 4)} height={s.h} fill="transparent" style={{ cursor: 'ew-resize' }} />}
           {drag && <rect data-resize="end" x={s.x + s.w - Math.min(8, s.w / 3)} y={s.top} width={Math.min(8, s.w / 3) + 4} height={s.h} fill="transparent" style={{ cursor: 'ew-resize' }} />}
@@ -166,6 +178,7 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
               {s.label}
             </text>
           )}
+          {!!s.questions && !s.done && !s.neutral && <QuestionDot x={s.cx + half * 0.9} y={s.cy - half * 0.9} theme={theme} k={k} />}
         </g>
       );
     }

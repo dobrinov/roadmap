@@ -119,18 +119,20 @@ export function moveItem(doc: Doc, id: string, initiativeId: string, beforeId: s
   // Naming the item rewrites its own line only, so line numbers stay put; other phases are found by line.
   const named = ensureExplicitId(doc, id);
   const d = parse(named.text);
-  const from = d.itemById.get(named.id)!.line;
-  const line = d.lines[from]!;
+  const moving = d.itemById.get(named.id)!;
+  const from = moving.line;
+  // Its questions written right under it go with it.
+  const n = 1 + questionsUnder(d, moving);
   const lines = d.lines.slice();
-  lines.splice(from, 1);
+  const block = lines.splice(from, n);
   let at: number;
-  if (before) at = before.line > from ? before.line - 1 : before.line;
+  if (before) at = before.line > from ? before.line - n : before.line;
   else {
     const rest = parse(lines.join('\n'));
-    const ini = rest.initiatives.find((i) => i.line === (target.line > from ? target.line - 1 : target.line))!;
+    const ini = rest.initiatives.find((i) => i.line === (target.line > from ? target.line - n : target.line))!;
     at = blockOf(rest, ini.line, 2)[1] + 1;
   }
-  lines.splice(at, 0, line);
+  lines.splice(at, 0, ...block);
   return { text: lines.join('\n'), id: named.id };
 }
 
@@ -196,6 +198,55 @@ export function removeDependency(doc: Doc, id: string, onId: string): string {
   return setTail(doc, id, { after: it.after.filter((a) => a !== onId) });
 }
 
+/** How many `question` lines about `it` come straight after its line (they move and go with it). */
+function questionsUnder(doc: Doc, it: Item): number {
+  let n = 0;
+  for (;;) {
+    const toks = tokenize(doc.lines[it.line + 1 + n] ?? '');
+    if (toks[0]?.text !== 'question' || toks[0].quoted || toks[1]?.text !== it.id) return n;
+    n++;
+  }
+}
+
+/** Text for inside quotes on one line: no double quotes (they'd end it) and no line breaks. */
+const quotable = (s: string) => s.replace(/"/g, "'").replace(/\s*[\r\n]+\s*/g, ' ').trim();
+
+const questionLine = (indent: string, id: string, q: { text: string; answer?: string }) =>
+  `${indent}question ${id}  "${quotable(q.text)}"${q.answer?.trim() ? `  answer "${quotable(q.answer)}"` : ''}`;
+
+/**
+ * Notes something not yet clear about a phase or launch, on a line just under it (after its other questions).
+ * It gets an id in the file first if it had none, since the question names it. Returns the id it ends up with.
+ */
+export function addQuestion(doc: Doc, id: string, text: string): { text: string; id: string } {
+  if (!quotable(text)) return { text: doc.text, id };
+  const named = ensureExplicitId(doc, id);
+  const d = parse(named.text);
+  const it = d.itemById.get(named.id)!;
+  const lines = d.lines.slice();
+  lines.splice(it.line + 1 + questionsUnder(d, it), 0, questionLine('  ', named.id, { text }));
+  return { text: lines.join('\n'), id: named.id };
+}
+
+/**
+ * Changes one of an item's questions (by its place in `it.questions`): its wording, or its answer. An answer resolves
+ * it; an empty answer (or null) opens it again.
+ */
+export function setQuestion(doc: Doc, id: string, index: number, patch: { text?: string; answer?: string | null }): string {
+  const q = itemOf(doc, id).questions[index];
+  if (!q) throw new Error(`No question ${index + 1} on "${id}"`);
+  const indent = /^\s*/.exec(doc.lines[q.line]!)![0];
+  const next = { text: patch.text !== undefined && quotable(patch.text) ? patch.text : q.text, answer: patch.answer === undefined ? q.answer : patch.answer ?? undefined };
+  return replaceLines(doc.text, new Map([[q.line, questionLine(indent, id, next)]]));
+}
+
+/** Removes one of an item's questions (by its place in `it.questions`). */
+export function removeQuestion(doc: Doc, id: string, index: number): string {
+  const q = itemOf(doc, id).questions[index];
+  if (!q) throw new Error(`No question ${index + 1} on "${id}"`);
+  return replaceLines(doc.text, new Map([[q.line, null]]));
+}
+
 /** Removes the given ids from every `after` list. */
 function dropRefs(text: string, ids: Set<string>): string {
   if (!ids.size) return text;
@@ -243,7 +294,8 @@ export function insertItem(doc: Doc, initiativeId: string, spec: NewItem): { tex
   // Without columns to follow, the padding above is the layout; otherwise it lines up with its initiative.
   const line = alignItemLine(d, -1, parts.join('  '), [whenAt, whenAt + when.length], ini.id);
   const later = ini.items.filter((i) => i.start > spec.start).sort((a, b) => a.line - b.line)[0];
-  const at = later ? later.line : ini.items.length ? Math.max(...ini.items.map((i) => i.line)) + 1 : ini.line + 1;
+  const last = ini.items.reduce<Item | undefined>((a, x) => (!a || x.line > a.line ? x : a), undefined);
+  const at = later ? later.line : last ? last.line + 1 + questionsUnder(d, last) : ini.line + 1;
   const lines = text.split(/\r?\n/);
   lines.splice(at, 0, line);
   return { text: lines.join('\n'), id };
@@ -251,7 +303,8 @@ export function insertItem(doc: Doc, initiativeId: string, spec: NewItem): { tex
 
 export function deleteItem(doc: Doc, id: string): string {
   const it = itemOf(doc, id);
-  const text = replaceLines(doc.text, new Map([[it.line, null]]));
+  // Its questions go with it: they'd only be about something that isn't there.
+  const text = replaceLines(doc.text, new Map<number, string | null>([[it.line, null], ...it.questions.map((q) => [q.line, null] as [number, null])]));
   return it.explicitId ? dropRefs(text, new Set([id])) : text;
 }
 

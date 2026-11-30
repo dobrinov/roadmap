@@ -165,6 +165,22 @@ p { margin: 0; }
 .pc-dep-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .pc-dep-when { flex: none; color: var(--muted); font-size: 11px; }
 .pc-dep.done .pc-dep-title { color: var(--muted); }
+/* Questions on a phase: open ones first ("?"), answered ones with their answer (resolved). */
+.pc-questions { display: flex; flex-direction: column; gap: 2px; margin: 0 -6px; max-height: 200px; overflow-y: auto; }
+.pc-q { border-radius: 6px; padding: 3px 6px; }
+.pc-q:hover { background: var(--hover); }
+.pc-q-row { display: flex; align-items: flex-start; gap: 8px; min-height: 20px; }
+.pc-q-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; background: var(--accent); color: var(--accent-text); font-size: 10px; font-weight: 700; }
+.pc-q.answered .pc-q-mark { background: var(--ok-soft); color: var(--ok); }
+.pc-q-text { flex: 1; min-width: 0; font-size: 12px; line-height: 18px; font-weight: 500; overflow-wrap: anywhere; }
+.pc-q.answered .pc-q-text { color: var(--muted); }
+.pc-q-answer { margin: 1px 0 0 24px; font-size: 12px; line-height: 18px; color: var(--text); overflow-wrap: anywhere; }
+.pc-q-tools { flex: none; display: flex; align-items: center; gap: 2px; margin: -2px 0; opacity: 0; }
+.pc-q:hover .pc-q-tools, .pc-q:focus-within .pc-q-tools { opacity: 1; }
+.pc-q-tools button.link { min-height: 22px; padding: 0 4px; font-size: 12px; }
+.pc-q-form { display: flex; gap: 6px; margin: 4px 0 2px; } .pc-q-form input { flex: 1; min-width: 0; }
+.pc-questions > .pc-q-form { margin: 2px 6px; }
+button.link.pc-q-add { align-self: flex-start; gap: 4px; margin: 0 6px; font-size: 12px; min-height: 22px; }
 .pc-after { font-size: 12px; line-height: 18px; color: var(--muted); }
 .pc-link { display: inline; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
 .pc-link:hover:not(:disabled) { background: transparent; text-decoration: underline; }

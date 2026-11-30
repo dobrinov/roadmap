@@ -5,7 +5,7 @@ import {
 import { DEFAULT_PROCESS } from './process';
 import {
   type Brand, type DateChange, type Diagnostic, type Doc, type Initiative, type Item, type LaneMode, type MaybeWindow, type Phase,
-  type PhaseStyle, type Rule, type Vision, type WhenForm, LANE_MODES,
+  type PhaseStyle, type Question, type Rule, type Vision, type WhenForm, LANE_MODES,
 } from './types';
 
 export interface Token {
@@ -413,7 +413,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
       else diag(ln, 'section needs a name, e.g. section "Payments"');
       return;
     }
-    if (['plan', 'gantt', 'range', 'today', 'year', 'lanes', 'brand', 'rule', 'process', 'use', 'phase', 'moved'].includes(head.text)) return;
+    if (['plan', 'gantt', 'range', 'today', 'year', 'lanes', 'brand', 'rule', 'process', 'use', 'phase', 'moved', 'question'].includes(head.text)) return;
     const phase = phaseById.get(head.text);
     if (!phase) {
       diag(ln, `"${head.text}" is not a phase. Known phases: ${phases.map((p) => p.id).join(', ')}`);
@@ -481,7 +481,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     } else usedIds.add(id);
     const item: Item = {
       id, explicitId, phase: phase.id, start: w.start, end: phase.style === 'milestone' ? w.start : w.end,
-      softEnd: w.softEnd, tentative: w.tentative, form: w.form, label, by, lane, after, done, fixed, accepted, line: ln,
+      softEnd: w.softEnd, tentative: w.tentative, form: w.form, label, by, lane, after, done, fixed, accepted, questions: [], line: ln,
       whenSpan: w.span, initiativeId: ini.id, visionId: ini.visionId,
     };
     ini.items.push(item);
@@ -495,6 +495,22 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
       if (!itemById.has(ref)) diag(it.line, `after: no item has the id "${ref}"`);
     }
   }
+  // Questions about a phase or launch: `question <id> "…"`, and `answer "…"` once it's answered.
+  tokenized.forEach((toks, ln) => {
+    if (toks[0]?.text !== 'question' || toks[0].quoted) return;
+    const bad = (why: string) => diag(ln, `question: ${why}. Expected: question <id> "What is not clear?"  answer "The answer, once there is one"`, 'warning');
+    const id = toks[1]?.quoted ? undefined : toks[1]?.text;
+    if (!id) return bad('needs the id of the phase or launch it is about');
+    const it = itemById.get(id);
+    if (!it) return bad(`no item has the id "${id}"`);
+    if (!toks[2]?.quoted || !toks[2].text.trim()) return bad('needs the question in quotes');
+    const q: Question = { text: toks[2].text.trim(), line: ln };
+    if (toks.length > 3) {
+      if (toks[3]!.text !== 'answer' || toks[3]!.quoted || !toks[4]?.quoted || toks.length > 5) return bad(`didn't understand "${toks.slice(3).map((t) => t.text).join(' ')}"`);
+      if (toks[4].text.trim()) q.answer = toks[4].text.trim();
+    }
+    it.questions.push(q);
+  });
   rules.forEach((r) => { if (!phaseById.has(r.phase)) diag(r.line, `rule: unknown phase "${r.phase}"`, 'warning'); });
   if (opts.dateWarnings !== false) {
     for (const d of dateWarnings(items, initiatives, range, effectiveToday)) diag(d.line, d.message, 'warning');

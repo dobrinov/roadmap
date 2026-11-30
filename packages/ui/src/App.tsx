@@ -843,7 +843,8 @@ function Workspace({ platform }: { platform: Platform }) {
               onIssueOptions: (i: { id: string }) => { setHealthFocus(i.id); setSide('health'); },
               onSelectInitiative: (id: string) => select(`#${id}`),
               onSelectVision: (id: string) => select(`@${id}`),
-              onAddRow, onMove, onAddAt, onMoveVision, onMoveInitiative, onMovePhase, onLink, onUnlink, onRename, onRenamePhase, ghost, baseline: compare ? baseline : null,
+              onAddRow, onMove, onAddAt, onMoveVision, onMoveInitiative, onMovePhase, onLink, onUnlink, onRename, onRenamePhase, ghost,
+              onQuestions: (t: string, m: string, id: string) => change(t, m, () => id), baseline: compare ? baseline : null,
             })}
           />
           {!company && (connected || proposal) && (

@@ -49,8 +49,8 @@ export interface Colors { fill: string; border: string; text: string; soft: stri
 
 export type Seg =
   /** `neutral`: drawn in the theme's quiet grey instead of a phase colour (collapsed groups). */
-  | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean; /** Blocked: drawn red, its late badge too. */ blocked?: boolean; /** Waits (directly or further back) on a blocked initiative: a red dashed outline. */ waiting?: boolean }
-  | { kind: 'ms'; cx: number; cy: number; size: number; itemId: string; label: string; tip: string; colors: Colors; tentative: boolean; fixed: boolean; done: boolean; showLabel: boolean; neutral?: boolean; /** Joined to the bar it ends and waits on it. */ linked?: boolean; /** Waits on a blocked initiative: a red outline. */ waiting?: boolean; /** Labels to try, longest first, when there is room (see placeLabels). */ labels?: string[] }
+  | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean; /** Open questions about its work: a "?" on its corner. */ questions?: number; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean; /** Blocked: drawn red, its late badge too. */ blocked?: boolean; /** Waits (directly or further back) on a blocked initiative: a red dashed outline. */ waiting?: boolean }
+  | { kind: 'ms'; cx: number; cy: number; size: number; itemId: string; label: string; tip: string; colors: Colors; tentative: boolean; fixed: boolean; done: boolean; showLabel: boolean; /** Open questions about it: a "?" on its corner. */ questions?: number; neutral?: boolean; /** Joined to the bar it ends and waits on it. */ linked?: boolean; /** Waits on a blocked initiative: a red outline. */ waiting?: boolean; /** Labels to try, longest first, when there is room (see placeLabels). */ labels?: string[] }
   | { kind: 'tail'; x: number; w: number; top: number; h: number; itemId: string; label: string; tip: string; /** Blocked work is late in red, not amber. */ blocked?: boolean }
   /** A summary bar, tinted by the worst health of the work under it. */
   | { kind: 'pill'; x: number; w: number; top: number; h: number; tone: Status['tone']; tip: string; pickId?: string }
@@ -383,10 +383,12 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const whenText = (it: Item) => (isMs(it) || it.start === it.end
     ? `${formatShort(it.start)}${it.tentative ? ' (tentative)' : ''}`
     : `${formatShort(it.start)} – ${it.softEnd ? '~' : ''}${formatShort(it.end)}`);
+  const openQuestions = (it: Item) => it.questions.filter((q) => !q.answer).length;
   const flagText = (it: Item) => [
     it.fixed ? (dateAtRisk(it) ? 'agreed date at risk' : 'agreed by all stakeholders') : '',
     waitingOn(it) ? `waiting on ${waitingOn(it)!.title}, which is blocked` : '',
     it.done ? 'done' : '',
+    openQuestions(it) ? `${openQuestions(it)} open question${openQuestions(it) === 1 ? '' : 's'}` : '',
   ].filter(Boolean).join(', ');
 
   const barFor = (group: Item[], rowH: number, compact: boolean, detail: boolean): Seg => {
@@ -411,6 +413,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
       colors: allDone ? DONE_COLORS : group.some(isBlocked) ? BLOCKED_COLORS : group.some(dateAtRisk) ? AT_RISK_COLORS : group.some((g) => !g.done && overdue.has(g.id)) ? LATE_COLORS : phaseColors(ph.color), style: ph.style === 'milestone' || allDone ? 'solid' : ph.style, soft: it.softEnd && !allDone,
       fixed: group.some((g) => g.fixed), done: allDone, blocked: !allDone && group.some(isBlocked), waiting: !allDone && !group.some(isBlocked) && group.some((g) => !!waitingOn(g)),
       comments: group.reduce((n, g) => n + (comments[g.id] ?? 0), 0), compact,
+      questions: group.reduce((n, g) => n + openQuestions(g), 0),
     };
   };
   /**
@@ -427,7 +430,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
       kind: 'ms', cx: X(it.start) + Math.round(ppd / 2), cy: Math.round(rowH / 2), size, itemId: it.id,
       label: date, labels: named === 'none' ? undefined : [`${name} · ${date}`, date],
       tip: `${itemTitle(doc, it)} · ${whenText(it)}${flagText(it) ? ` · ${flagText(it)}` : ''}`,
-      colors: colorsOf(it), tentative: it.tentative, fixed: it.fixed, done: it.done, showLabel: !compact,
+      colors: colorsOf(it), tentative: it.tentative, fixed: it.fixed, done: it.done, showLabel: !compact, questions: openQuestions(it),
       // An agreed date at risk is already red or amber; other launches that wait on blocked work get a red outline.
       waiting: !it.fixed && !!waitingOn(it),
     };

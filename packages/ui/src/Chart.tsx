@@ -5,6 +5,7 @@ import { fillLayout, msRight, relatedTo, todayLabelLeft, upstreamOf, type Layout
 import { type DragState, DepLines, Grid, MarkDefs, RowMarks } from './Marks';
 import { type Theme, themedColors, toneColor } from './theme';
 import { Icon } from './icons';
+import { Questions } from './Questions';
 
 export interface ChartProps {
   doc: Doc;
@@ -63,6 +64,8 @@ export interface ChartProps {
   onUnlink?: (from: string, to: string) => void;
   /** Double-clicking an empty part of an initiative's row: add its next phase there. */
   onAddAt?: (initiativeId: string, day: Day, phaseId: string) => void;
+  /** Adding, answering or removing a question on a phase's card: the plan's new text, what changed, and the phase's id after. Without it questions are read-only. */
+  onQuestions?: (text: string, message: string, id: string) => void;
   /** A proposed version of the plan: what would move is outlined. */
   ghost?: Doc | null;
   /** An earlier version to compare with: where things were is drawn as a line under each bar. */
@@ -918,6 +921,7 @@ export function Chart(props: ChartProps) {
                   })}
                 </div>
               ))}
+              <Questions key={popover.item.id} doc={doc} it={popover.item} commit={props.readOnly ? undefined : props.onQuestions} />
               {props.renderPopoverActions?.(popover.item.id)}
               </>)}
             </div>

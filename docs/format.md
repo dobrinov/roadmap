@@ -113,6 +113,18 @@ The plan warns when work falls outside the range, when an end comes before its s
 | `fixed` | A **date agreed by all stakeholders**, drawn as a solid diamond. Everything else is a goal that may move (a dashed diamond). Agreed dates never move automatically, and Claude won't move them unless you explicitly ask; if a slip runs into one, however far up the chain, the plan warns "Agreed date at risk" and names what causes it, and the diamond turns amber (red when it waits on blocked work). |
 | `accepted "Legal agreed to one week"` | You've looked at this item's buffer or dependency warning and accept it. The warning stays in Plan health, greyed out with your reason, but no longer counts as a problem and stays off the Risks slide. Take the flag out to bring it back. |
 
+### Questions
+
+Something not yet clear about a phase or a launch is written on a `question` line, just under it. Once there's an answer, it goes on the same line, and the question is resolved:
+
+```
+ga  Mar 1?  cards-ga  after cards-beta
+  question cards-ga "Which markets launch first?"
+  question cards-ga "Does Apple review it again?"  answer "No, one review covers every market"
+```
+
+The question names its item's id, so it stays with it wherever the line ends up (the app gives the item an id when you add its first question). On the chart, work with open questions has a small **?** on its corner. Click it to see the questions on its card: **Add a question**, **Answer** one (that resolves it, and the answer stays with it), **Reopen** an answered one, or remove it. Moving or deleting a phase in the app takes the questions written under it along.
+
 ### Logged date changes
 
 When a phase's dates change in the app (dragged, ±1w, or Claude moved it), you're asked whether to log the change, and you can say why it moved. A logged change is written at the end of the file, so a re-plan can be explained to stakeholders (goals, initiatives and phases you add in the app go above the log, so it stays last):
