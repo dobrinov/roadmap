@@ -24,7 +24,7 @@ export function exportSvg(doc: Doc, o: SvgExportOptions): string {
   const layout = computeLayout(doc, { ...o.view, editable: false }, issues);
   const markup = renderToStaticMarkup(createElement(ChartSvg, {
     doc, layout, theme: o.theme, logo: o.logo, dependencies: o.dependencies ?? true, todayLine: o.todayLine ?? true,
-    legend: o.legend ?? true, transparent: o.transparent, header: o.header ?? true, labelWidth: labelColumnWidth(layout),
+    legend: o.legend ?? true, transparent: o.transparent, header: o.header ?? true, labelWidth: labelColumnWidth(layout), hiddenPhases: o.view.hiddenPhases,
   }));
   return `<?xml version="1.0" encoding="UTF-8"?>\n${markup}`;
 }

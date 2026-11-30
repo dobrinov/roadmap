@@ -1,4 +1,5 @@
-import type { Doc, Phase } from '@gantt/core';
+import type { ReactElement } from 'react';
+import type { Doc } from '@gantt/core';
 import { formatLong, docToday, phaseColors } from '@gantt/core';
 import { fitLabel, type Layout } from './layout';
 import { DepLines, Grid, MarkDefs, RowMarks, pillColors } from './Marks';
@@ -19,6 +20,8 @@ export interface ChartSvgProps {
   transparent?: boolean;
   /** Room to the right of the timeline for labels of launches near its end. */
   padRight?: number;
+  /** Phases switched off in the view: left out of the legend too. */
+  hiddenPhases?: Record<string, boolean>;
 }
 
 const HEADER_H = 72;
@@ -26,23 +29,60 @@ const MONTHS_H = 32;
 const LEGEND_H = 36;
 const PAD = 24;
 
-function legendItems(phases: Phase[], theme: Theme) {
-  return phases.map((p) => ({ p, c: themedColors(phaseColors(p.color), theme) }));
-}
+type KeyEntry = { name: string; mark: ReactElement; w: number };
 
 /**
- * Legend entries for colours that aren't phases, only when the picture uses them: health-tinted summary bars
- * (company view, Q view) and work waiting on something blocked.
+ * The legend for a picture of the plan, which can't be hovered: each phase's colour, then what the marks mean,
+ * only for the marks this picture uses (agreed and goal dates, tentative, soft ends, late, blocked, open questions,
+ * health colours).
  */
-function statusKey(layout: Layout, theme: Theme): Array<{ name: string; fill: string; stroke: string; dash?: string }> {
+function legendEntries(doc: Doc, layout: Layout, theme: Theme, hidden: Record<string, boolean>): KeyEntry[] {
+  const used = new Set(doc.items.map((it) => it.phase));
+  const out: KeyEntry[] = doc.phases.filter((p) => used.has(p.id) && !hidden[p.id]).map((p) => {
+    const c = themedColors(phaseColors(p.color), theme);
+    return p.style === 'milestone'
+      ? { name: p.name, w: 14, mark: <rect x={3} y={2} width={9} height={9} rx={1} transform="rotate(45 7.5 6.5)" fill={c.fill} stroke={c.border} /> }
+      : { name: p.name, w: 22, mark: <rect x={0} y={1} width={22} height={11} rx={3} fill={p.style === 'hatched' ? c.soft : c.fill} stroke={c.border} strokeDasharray={p.style === 'dashed' ? '3 2' : undefined} /> };
+  });
   const segs = layout.rows.flatMap((r) => r.segs);
-  const tones = new Set(segs.flatMap((s) => (s.kind === 'pill' ? [s.tone] : [])));
-  const out: Array<{ name: string; fill: string; stroke: string; dash?: string }> = [];
-  if (tones.has('ok')) out.push({ name: 'On track', ...pillColors('ok', theme) });
-  if (tones.has('watch')) out.push({ name: 'Needs watching', ...pillColors('watch', theme) });
-  if (tones.has('risk')) out.push({ name: 'At risk', ...pillColors('risk', theme) });
-  if (segs.some((s) => (s.kind === 'bar' || s.kind === 'ms') && s.waiting)) out.push({ name: 'Waiting on blocked work', fill: theme.surface, stroke: theme.risk, dash: '4 2.5' });
+  const ms = segs.filter((g): g is Extract<typeof g, { kind: 'ms' }> => g.kind === 'ms' && !g.neutral);
+  const bars = segs.filter((g): g is Extract<typeof g, { kind: 'bar' }> => g.kind === 'bar' && !g.neutral);
+  const diamond = (fill: string, dash?: string) => <rect x={3} y={2} width={9} height={9} rx={1} transform="rotate(45 7.5 6.5)" fill={fill} stroke={theme.muted} strokeWidth={1.3} strokeDasharray={dash} />;
+  const bar = (o: { fill: string; stroke: string; dash?: string; width?: number }) => <rect x={0} y={1} width={22} height={11} rx={3} fill={o.fill} stroke={o.stroke} strokeWidth={o.width ?? 1} strokeDasharray={o.dash} />;
+  if (ms.some((g) => g.fixed)) out.push({ name: 'Agreed date', w: 14, mark: diamond(theme.muted) });
+  if (ms.some((g) => !g.fixed && !g.tentative)) out.push({ name: 'Goal date, may move', w: 14, mark: diamond(theme.hover, '2 1.6') });
+  if (ms.some((g) => g.tentative && !g.fixed)) out.push({ name: 'Tentative (?)', w: 14, mark: diamond(theme.bg, '2 1.6') });
+  if (bars.some((g) => g.soft)) {
+    out.push({ name: 'Soft end', w: 22, mark: <g><defs><linearGradient id="key-soft"><stop offset="0.4" stopColor={theme.muted} stopOpacity="0.5" /><stop offset="1" stopColor={theme.muted} stopOpacity="0" /></linearGradient></defs><rect x={0} y={1} width={22} height={11} rx={3} fill="url(#key-soft)" /></g> });
+  }
+  if (bars.some((g) => g.late) || segs.some((g) => g.kind === 'tail')) {
+    out.push({ name: 'Late', w: 22, mark: <g><line x1={0} x2={18} y1={6.5} y2={6.5} stroke={theme.watch} strokeWidth="2" /><circle cx={18} cy={6.5} r="3" fill={theme.watch} /></g> });
+  }
+  if (bars.some((g) => g.blocked)) out.push({ name: 'Blocked', w: 22, mark: bar({ fill: theme.riskSoft, stroke: theme.risk }) });
+  if (segs.some((g) => (g.kind === 'bar' || g.kind === 'ms') && g.waiting)) out.push({ name: 'Waiting on blocked work', w: 22, mark: bar({ fill: theme.surface, stroke: theme.risk, dash: '4 2.5', width: 1.5 }) });
+  if (segs.some((g) => (g.kind === 'bar' || g.kind === 'ms') && g.questions && !g.done)) {
+    out.push({ name: 'Open questions', w: 14, mark: <g><circle cx={7} cy={6.5} r={6} fill={theme.accent} /><text x={7} y={9.5} textAnchor="middle" fontSize="8.5" fontWeight="700" fill={theme.accentText}>?</text></g> });
+  }
+  const tones = new Set(segs.flatMap((g) => (g.kind === 'pill' ? [g.tone] : [])));
+  if (tones.has('ok')) out.push({ name: 'On track', w: 22, mark: bar(pillColors('ok', theme)) });
+  if (tones.has('watch')) out.push({ name: 'Needs watching', w: 22, mark: bar(pillColors('watch', theme)) });
+  if (tones.has('risk')) out.push({ name: 'At risk', w: 22, mark: bar(pillColors('risk', theme)) });
   return out;
+}
+
+const KEY_ROW = 22;
+
+/** Lays legend entries out in rows that fit `width`. */
+function legendRows(entries: KeyEntry[], width: number): Array<Array<KeyEntry & { x: number }>> {
+  const rows: Array<Array<KeyEntry & { x: number }>> = [[]];
+  let x = 0;
+  for (const e of entries) {
+    const w = e.w + 8 + e.name.length * 6.4 + 18;
+    if (x > 0 && x + w > width) { rows.push([]); x = 0; }
+    rows[rows.length - 1]!.push({ ...e, x });
+    x += w;
+  }
+  return rows.filter((r) => r.length);
 }
 
 /** A self-contained SVG of the whole plan (used for SVG/PNG export, embeds and slides). */
@@ -51,10 +91,10 @@ export function ChartSvg(props: ChartSvgProps) {
   const top = PAD + (header ? HEADER_H : 0);
   const chartTop = top + MONTHS_H;
   const width = PAD * 2 + labelWidth + layout.width + (props.padRight ?? 0);
-  const height = chartTop + layout.height + (legend ? LEGEND_H + 8 : 0) + PAD;
+  const keyRows = legend ? legendRows(legendEntries(doc, layout, theme, props.hiddenPhases ?? {}), width - PAD * 2) : [];
+  const height = chartTop + layout.height + (keyRows.length ? LEGEND_H - KEY_ROW + keyRows.length * KEY_ROW + 8 : 0) + PAD;
   const title = doc.title ?? 'Plan';
   const brand = doc.brand.name;
-  let lx = PAD + labelWidth;
   return (
     <svg xmlns="http://www.w3.org/2000/svg" width={width * scale} height={height * scale} viewBox={`0 0 ${width} ${height}`}
       fontFamily={theme.font} role="img" aria-label={title}>
@@ -102,31 +142,14 @@ export function ChartSvg(props: ChartSvgProps) {
           </g>
         )}
       </g>
-      {legend && (
+      {keyRows.length > 0 && (
         <g transform={`translate(${PAD},${chartTop + layout.height + 20})`} fontSize="11" fill={theme.muted}>
-          {legendItems(doc.phases, theme).map(({ p, c }) => {
-            const x = lx - PAD - labelWidth;
-            const w = p.style === 'milestone' ? 14 : 22;
-            lx += w + 10 + p.name.length * 6.4 + 18;
-            return (
-              <g key={p.id} transform={`translate(${x + labelWidth},0)`}>
-                {p.style === 'milestone'
-                  ? <rect x={3} y={2} width={9} height={9} transform="rotate(45 7.5 6.5)" fill={c.fill} />
-                  : <rect x={0} y={1} width={22} height={11} rx={3} fill={p.style === 'hatched' ? c.soft : c.fill} stroke={c.border} strokeDasharray={p.style === 'dashed' ? '3 2' : undefined} />}
-                <text x={w + 8} y={11}>{p.name}</text>
-              </g>
-            );
-          })}
-          {statusKey(layout, theme).map((s) => {
-            const x = lx - PAD;
-            lx += 32 + s.name.length * 6.4 + 18;
-            return (
-              <g key={s.name} transform={`translate(${x},0)`}>
-                <rect x={0} y={1} width={22} height={11} rx={3} fill={s.fill} stroke={s.stroke} strokeWidth={s.dash ? 1.5 : 1} strokeDasharray={s.dash} />
-                <text x={30} y={11}>{s.name}</text>
-              </g>
-            );
-          })}
+          {keyRows.flatMap((row, i) => row.map((e) => (
+            <g key={e.name} transform={`translate(${e.x},${i * KEY_ROW})`}>
+              {e.mark}
+              <text x={e.w + 8} y={11}>{e.name}</text>
+            </g>
+          )))}
         </g>
       )}
     </svg>
