@@ -6,6 +6,12 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.8 — 2026-11-30
+
+- **The link handle on a launch sits right under its diamond**, not after its date label.
+- **Straight lines stay straight.** A line that can go straight to a launch does, even when other lines into it join together.
+- **Lines never run through a timeline** to leave a launch that sits on the end of it.
+
 ## 0.2.7 — 2026-11-30
 
 - **Dependency lines connect neatly to every side.** Lines can start and end on any side of a phase or launch, and each side has one connection point, so lines that leave or arrive the same way join there.
