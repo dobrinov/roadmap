@@ -927,3 +927,75 @@ export function fillLayout(layout: Layout, width: number, height: number): Layou
     .map((m) => (current && m.x === current.x ? { ...m, current: true } : m));
   return { ...out, end, months, yearMarks: yearMarksBetween(layout.start, end, layout.ppd, layout.zoom), width: Math.round((end + 1 - layout.start) * layout.ppd) };
 }
+
+export interface Box { x: number; y: number; w: number; h: number }
+
+/** Where each bar and launch is drawn (chart coordinates), with the ids of the work it stands for. Launches include their date label. */
+export function segBoxes(layout: Layout): Array<{ ids: string[]; box: Box }> {
+  const out: Array<{ ids: string[]; box: Box }> = [];
+  for (const r of layout.rows) {
+    for (const g of r.segs) {
+      if (g.kind === 'bar') out.push({ ids: g.itemIds, box: { x: g.x, y: r.y + g.top, w: g.w, h: g.h } });
+      else if (g.kind === 'ms') {
+        const x = g.cx - g.size / 2 - 2;
+        out.push({ ids: [g.itemId], box: { x, y: r.y + g.cy - g.size / 2 - 2, w: msRight(g, layout.scale) - x, h: g.size + 4 } });
+      }
+    }
+  }
+  return out;
+}
+
+/** Points along a dependency line's path (`M x y C …` or `M x y L …`), for keeping cards off it. */
+export function pathPoints(d: string, steps = 12): Array<{ x: number; y: number }> {
+  const n = (d.match(/-?[\d.]+/g) ?? []).map(Number);
+  if (n.length < 4) return [];
+  const p = (i: number) => ({ x: n[i * 2]!, y: n[i * 2 + 1]! });
+  if (n.length >= 8 && /C/.test(d)) {
+    const [a, b, c, e] = [p(0), p(1), p(2), p(3)];
+    return Array.from({ length: steps + 1 }, (_, s) => {
+      const t = s / steps, u = 1 - t;
+      return { x: u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * e.x, y: u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * e.y };
+    });
+  }
+  const [a, e] = [p(0), p(1)];
+  return Array.from({ length: steps + 1 }, (_, s) => ({ x: a.x + (e.x - a.x) * (s / steps), y: a.y + (e.y - a.y) * (s / steps) }));
+}
+
+const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
+/**
+ * Where a card about `target` goes: next to it (below, above, right or left), wherever it covers the least of what
+ * matters. `avoid` are things to keep clear, weighted (the work linked to the selection counts most); `view` is the
+ * part of the chart on screen, and `bounds` the whole chart. Ties go to the earlier spot, so it settles under the
+ * target when nothing is in the way.
+ */
+export function placeCard(target: Box, size: { w: number; h: number }, avoid: Array<Box & { weight: number }>, view: Box, bounds: { w: number; h: number }): { x: number; y: number } {
+  const gap = 8;
+  const { w, h } = size;
+  const right = target.x + target.w;
+  const below = target.y + target.h + gap;
+  const above = target.y - h - gap;
+  const spots = [
+    { x: target.x, y: below }, { x: right - w, y: below },
+    { x: target.x, y: above }, { x: right - w, y: above },
+    { x: right + gap * 1.5, y: target.y - 12 }, { x: target.x - w - gap * 1.5, y: target.y - 12 },
+    { x: right + gap * 1.5, y: target.y + target.h / 2 - h / 2 }, { x: target.x - w - gap * 1.5, y: target.y + target.h / 2 - h / 2 },
+    { x: right + gap * 1.5, y: target.y + target.h - h + 12 }, { x: target.x - w - gap * 1.5, y: target.y + target.h - h + 12 },
+  ];
+  const clampTo = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
+  let best = { x: 0, y: 0 };
+  let bestScore = Infinity;
+  spots.forEach((s, i) => {
+    // Kept on screen where it fits, and always inside the chart.
+    let x = w <= view.w ? clampTo(s.x, view.x + gap, view.x + view.w - w - gap) : s.x;
+    let y = h <= view.h ? clampTo(s.y, view.y + gap, view.y + view.h - h - gap) : s.y;
+    x = clampTo(x, gap, Math.max(gap, bounds.w - w - gap));
+    y = Math.max(0, y);
+    const card = { x, y, w, h };
+    let score = i * 40 + overlap(card, { ...target, x: target.x - 4, y: target.y - 4, w: target.w + 8, h: target.h + 8 }) * 50;
+    for (const a of avoid) score += overlap(card, a) * a.weight;
+    score += (w * h - overlap(card, view)) * 3;
+    if (score < bestScore) { bestScore = score; best = { x, y }; }
+  });
+  return best;
+}

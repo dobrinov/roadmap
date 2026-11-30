@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeIssues, parse } from '@gantt/core';
 import { SAMPLE_PLAN, SAMPLE_COMPANY } from '../../core/test/fixtures';
-import { type ViewState, computeLayout, defaultView, fillLayout, fitLabel, msRight, placeLabels, relatedTo, setAllGroups, todayLabelLeft, toggleGroup, upstreamOf, type Seg } from '../src/layout';
+import { type ViewState, computeLayout, defaultView, fillLayout, fitLabel, msRight, placeLabels, relatedTo, setAllGroups, todayLabelLeft, toggleGroup, upstreamOf, type Seg, placeCard } from '../src/layout';
 import { pillColors } from '../src/Marks';
 import { lightTheme } from '../src/theme';
 
@@ -585,5 +585,31 @@ describe('summary bar colours', () => {
     expect(pillColors('watch', lightTheme).stroke).toBe(lightTheme.watch);
     expect(pillColors('ok', lightTheme).stroke).toBe(lightTheme.ok);
     expect(pillColors('done', lightTheme).fill).toBe(lightTheme.line);
+  });
+});
+
+describe('placeCard', () => {
+  const view = { x: 0, y: 0, w: 1000, h: 800 };
+  const bounds = { w: 1000, h: 800 };
+  const target = { x: 300, y: 300, w: 100, h: 20 };
+  const size = { w: 200, h: 150 };
+  const hits = (p: { x: number; y: number }, b: { x: number; y: number; w: number; h: number }) =>
+    p.x < b.x + b.w && p.x + size.w > b.x && p.y < b.y + b.h && p.y + size.h > b.y;
+
+  it('goes under its target when nothing is in the way', () => {
+    expect(placeCard(target, size, [], view, bounds)).toEqual({ x: 300, y: 328 });
+  });
+
+  it('moves off linked work under its target', () => {
+    const linked = { x: 280, y: 360, w: 160, h: 20, weight: 8 };
+    const p = placeCard(target, size, [linked], view, bounds);
+    expect(hits(p, linked)).toBe(false);
+    expect(hits(p, target)).toBe(false);
+  });
+
+  it('stays on screen', () => {
+    const p = placeCard({ x: 950, y: 760, w: 40, h: 20 }, size, [], view, bounds);
+    expect(p.x + size.w).toBeLessThanOrEqual(1000);
+    expect(p.y + size.h).toBeLessThanOrEqual(800);
   });
 });

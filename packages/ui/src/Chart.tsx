@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Day, Doc, Issue, Item } from '@gantt/core';
 import { type LaneMode, blockedItems, isEvent, dependentsOf, formatShort, initiativeStatus, itemTitle, phaseColors, ymd } from '@gantt/core';
-import { fillLayout, msRight, relatedTo, todayLabelLeft, upstreamOf, type Layout, type Row, type Spot } from './layout';
+import { type Box, fillLayout, msRight, pathPoints, placeCard, relatedTo, segBoxes, todayLabelLeft, upstreamOf, type Layout, type Row, type Spot } from './layout';
 import { type DragState, DepLines, Grid, MarkDefs, RowMarks } from './Marks';
 import { type Theme, themedColors, toneColor } from './theme';
 import { Icon } from './icons';
@@ -699,6 +699,43 @@ export function Chart(props: ChartProps) {
   const popBelow = anchor ? anchor.y + 10 + 260 < props.layout.height + 120 : true;
   const popY = anchor ? (popBelow ? anchor.y + 10 : Math.max(0, anchor.y - 300)) : 0;
 
+  /**
+   * Where the open card sits: next to what it's about, placed so it covers as little as it can of the work linked to
+   * it (and the lines between), then of other work. Worked out once the card is drawn and its size is known.
+   */
+  const cardEl = useRef<HTMLDivElement>(null);
+  const [cardPos, setCardPos] = useState<{ x: number; y: number; for: string } | null>(null);
+  /** What the card was last placed for: the selection, the zoom, and where the selection is drawn. */
+  const placedFor = useRef('');
+  useLayoutEffect(() => {
+    const el = cardEl.current;
+    const sc = scroller.current;
+    if (!el || !sc || !selected) { placedFor.current = ''; return; }
+    const boxes = segBoxes(layout);
+    const mine = boxes.filter((b) => b.ids.includes(selected)).map((b) => b.box);
+    const a = cardAt ?? anchor;
+    const target: Box | null = mine.length
+      ? (() => { const x = Math.min(...mine.map((b) => b.x)), y = Math.min(...mine.map((b) => b.y)); return { x, y, w: Math.max(...mine.map((b) => b.x + b.w)) - x, h: Math.max(...mine.map((b) => b.y + b.h)) - y }; })()
+      : a ? { x: a.x, y: a.top, w: 24, h: Math.max(1, a.y - a.top) } : null;
+    if (!target) return;
+    // Placed again only when the selection, the zoom or where it's drawn changes: not while you type in the card.
+    const key = `${selected}|${layout.zoom}|${layout.scale}|${Math.round(target.x)}|${Math.round(target.y)}`;
+    if (placedFor.current === key) return;
+    placedFor.current = key;
+    const near = related ?? new Set<string>();
+    const avoid: Array<Box & { weight: number }> = boxes.filter((b) => !b.ids.includes(selected)).map((b) => ({ ...b.box, weight: b.ids.some((id) => near.has(id)) ? 8 : 1 }));
+    for (const d of layout.deps) {
+      if (!d.d || !(near.has(d.from) && near.has(d.to))) continue;
+      for (const p of pathPoints(d.d)) avoid.push({ x: p.x - 6, y: p.y - 6, w: 12, h: 12, weight: 6 });
+    }
+    const labelsW = sc.querySelector('.chart-labels')?.clientWidth ?? 0;
+    const view = { x: sc.scrollLeft, y: sc.scrollTop, w: sc.clientWidth - labelsW, h: sc.clientHeight - HEADER_H };
+    // Room for it to grow a little (an answer box, a new question) without covering what it was kept off.
+    const p = placeCard(target, { w: el.offsetWidth, h: el.offsetHeight + 40 }, avoid, view, { w: layout.width, h: layout.height });
+    setCardPos({ ...p, for: selected });
+  });
+  const placed = cardPos && cardPos.for === selected ? cardPos : null;
+
   return (
     <div className={`chart${busy ? ' busy' : ''}${reorder ? ' busy-reorder' : ''}`} ref={scroller} style={{ '--k': layout.scale } as CSSProperties}>
       {adder && props.onAddAt && (
@@ -836,7 +873,8 @@ export function Chart(props: ChartProps) {
             </div>
           )}
           {cards && ini && iniPop && anchor && (
-            <div className="popover" role="dialog" aria-label={ini.title} style={{ left: popX, top: HEADER_H + popY, width: popW }}>
+            <div className="popover" role="dialog" aria-label={ini.title} ref={cardEl}
+              style={{ left: placed ? placed.x : popX, top: HEADER_H + (placed ? placed.y : popY), width: popW, visibility: placed ? undefined : 'hidden' }}>
               <div className="popover-head">
                 {(() => {
                   // Blocked gets its own red chip; other risks read as "At risk" in amber.
@@ -866,7 +904,8 @@ export function Chart(props: ChartProps) {
           {popover && cardAt && (
             // The selected phase's card: name and dates, a problem if there is one, what it waits on, and its actions.
             <div className="popover phase-card" role="dialog" aria-label={itemTitle(doc, popover.item)} onPointerDown={(e) => e.stopPropagation()}
-              style={{ left: Math.max(8, Math.min(cardAt.x, layout.width - 296)), top: HEADER_H + (cardAt.y + 8 + 300 < layout.height + 120 ? cardAt.y + 8 : Math.max(0, cardAt.top - 300)) }}>
+              ref={cardEl}
+              style={placed ? { left: placed.x, top: HEADER_H + placed.y } : { left: Math.max(8, Math.min(cardAt.x, layout.width - 296)), top: HEADER_H + (cardAt.y + 8 + 300 < layout.height + 120 ? cardAt.y + 8 : Math.max(0, cardAt.top - 300)), visibility: 'hidden' }}>
               <div className="pc-head">
                 <div className="pc-name">
                   <span className="pc-type" style={{ background: popover.c.soft, color: popover.c.text, borderColor: popover.c.border }}>
