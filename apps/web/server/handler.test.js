@@ -56,3 +56,13 @@ test('refuses bad names', async () => {
   assert.equal((await api(ann, 'POST', '/create', { name: '../x.roadmap', text: '' })).status, 400);
   assert.equal((await api(ann, 'POST', '/create', { name: 'x.txt', text: '' })).status, 400);
 });
+
+test('requests arriving together on a fresh server each finish', async () => {
+  // Each request gets its own handler, as on Dext Sites, sharing only the schema flag.
+  const db = sqliteDb(new DatabaseSync(':memory:'));
+  const schema = { ready: false };
+  const call = (path) => createHandler({ db, schema })(new Request(`http://x${path}`), ann, { path: path.split('?')[0] });
+  const rs = await Promise.all([call('/files'), call('/me'), call('/file?path=a.roadmap')]);
+  assert.deepEqual(rs.map((r) => r.status), [200, 200, 404]);
+  assert.equal(schema.ready, true);
+});

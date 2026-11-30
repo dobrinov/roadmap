@@ -50,14 +50,20 @@ function revisionStatements(path, text, meta, by, at) {
 }
 
 /**
- * @param {{ db: Database }} options
+ * @param {{ db: Database, schema?: { ready: boolean } }} options  `schema` remembers that the tables exist; a host that
+ *   makes a handler per request passes the same object each time so the tables are set up once.
  * @returns {(request: Request, user: User | null, route?: { path: string, loginUrl?: string }) => Promise<Response>}
  *   `route.path` is the request's path below the API's address (default: the URL's whole path).
  *   Without a user the answer is 401, with `loginUrl` for the page to send the person to.
  */
-export function createHandler({ db }) {
-  let ready = null;
-  const ensureSchema = () => (ready ??= db.batch(SCHEMA.map((sql) => ({ sql }))).catch((e) => { ready = null; throw e; }));
+export function createHandler({ db, schema = { ready: false } }) {
+  // A flag, never a shared promise: on hosts like Dext Sites a request can't wait on work another request started
+  // (it hangs). Requests that arrive together before the flag is set each run the CREATE … IF NOT EXISTS; that's harmless.
+  const ensureSchema = async () => {
+    if (schema.ready) return;
+    await db.batch(SCHEMA.map((sql) => ({ sql })));
+    schema.ready = true;
+  };
 
   return async function handle(request, user, route = {}) {
     if (!user) return fail(401, 'sign_in_required', 'Sign in to see the roadmap.', route.loginUrl ? { login_url: route.loginUrl } : {});

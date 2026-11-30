@@ -3,7 +3,8 @@
 // Bundled with handler.js into the site's backend.js by build-dext-share.mjs.
 import { createHandler } from './handler.js';
 
-let handle = null;
+// Everything a request uses is made for that request: on Dext Sites one request can't use I/O from another.
+const schema = { ready: false };
 
 function user(request) {
   let p = {};
@@ -14,7 +15,8 @@ function user(request) {
 
 export default {
   async fetch(request, env) {
-    handle ??= createHandler({
+    const handle = createHandler({
+      schema,
       db: {
         async all(sql, params = []) {
           const r = await env.SITE.sql(sql, params);
