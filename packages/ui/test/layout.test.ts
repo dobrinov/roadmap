@@ -440,6 +440,26 @@ describe('collapsed groups', () => {
     for (const x of into) expect(x.d.endsWith(`${x.end!.x} ${x.end!.y}`)).toBe(true);
   });
 
+  it('a line coming in from the side turns towards the work early enough to leave room for its arrowhead', () => {
+    // Like the Graph API build: it feeds the next phase on its own line and two that start right after it, below.
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 15  g\nbuild Jan 16 .. Jan 31  w  after g\nbuild Jan 16 .. Jan 31  i  lane 2  after g\nbuild Jan 16 .. Jan 31  a  lane 3  after g\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    for (const id of ['i', 'a']) {
+      // The last corner, then the straight stretch the arrowhead sits on.
+      const m = /Q[\d.]+ [\d.]+ ([\d.]+) ([\d.]+) L([\d.]+) ([\d.]+)$/.exec(l.deps.find((x) => x.to === id)!.d)!;
+      expect(Number(m[2])).toBe(Number(m[4]));
+      expect(Number(m[3]) - Number(m[1])).toBeGreaterThanOrEqual(12);
+    }
+  });
+
+  it('a line coming down into a launch turns down early enough to leave room for its arrowhead', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbeta Jan 4 .. Jan 29  b\n## J\nga Feb 1  g  after b\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const m = /Q[\d.]+ [\d.]+ ([\d.]+) ([\d.]+) L([\d.]+) ([\d.]+)$/.exec(l.deps.find((x) => x.to === 'g')!.d);
+    // Either it comes in from the side, or the vertical stretch into the corner is long enough for the arrow.
+    if (m && Number(m[1]) === Number(m[3])) expect(Math.abs(Number(m[4]) - Number(m[2]))).toBeGreaterThanOrEqual(10);
+  });
+
   it('dependency lines are straight pieces with rounded corners, and go round work in the way', () => {
     // a ends where c begins on the line below, but b sits on that line in between: the line must not cross b.
     const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 29  a\n## J\nbeta Feb 1 .. Mar 12  b\n## K\nga Mar 1  c  after a\n');

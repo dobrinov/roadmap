@@ -94,6 +94,8 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
   entry?: { x: number; y: number; dir: 'right' | 'down' | 'up' };
 } = {}): Route | null {
   const GAP = 8, MIN = 5, pad = 2;
+  /** How far before the work a line coming in turns towards it: room for its arrowhead and a rounded corner. */
+  const IN = 16;
   const covers = (o: Box, x: DepShape) => o.x <= x.l + 1 && o.x + o.w >= x.r - 1 && o.y <= x.top + 1 && o.y + o.h >= x.bottom - 1;
   // Its own two shapes (with a launch's label) aren't in the way: it starts and ends on them.
   const boxes = (ctx.obstacles ?? []).filter((o) => !covers(o, s) && !covers(o, t)).map((o) => ({ x: o.x - pad, y: o.y - pad, w: o.w + pad * 2, h: o.h + pad * 2 }));
@@ -144,7 +146,7 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
   }
 
   const lanes = [...new Set([...(ctx.lanes ?? []), (s.cy + t.cy) / 2, s.bottom + GAP, s.top - GAP, t.top - GAP, t.bottom + GAP])];
-  const cols = (a: number, b: number) => [...new Set([a + GAP * 1.5, b - GAP * 1.5, (a + b) / 2])];
+  const cols = (a: number, b: number) => [...new Set([a + GAP * 1.5, b - IN, (a + b) / 2])];
   const heads = (p: Pt, q: Pt, d: Dir) => (d === 'right' ? q[0] - p[0] >= MIN && Math.abs(q[1] - p[1]) < 0.5
     : d === 'down' ? q[1] - p[1] >= MIN && Math.abs(q[0] - p[0]) < 0.5
       : p[1] - q[1] >= MIN && Math.abs(q[0] - p[0]) < 0.5);
@@ -181,6 +183,9 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
     if (pts.length < 2) return;
     // It leaves heading the way its exit faces and arrives heading the way its entry faces: no doubling back.
     if (!heads(pts[0]!, pts[1]!, e.dir) || !heads(pts[pts.length - 2]!, pts[pts.length - 1]!, n.dir)) return;
+    // The last stretch is long enough for its arrowhead and the corner before it.
+    const [py, pz] = [pts[pts.length - 2]!, pts[pts.length - 1]!];
+    if (pts.length > 2 && Math.abs(pz[0] - py[0]) + Math.abs(pz[1] - py[1]) < (n.dir === 'right' ? IN - 2 : 12)) return;
     let crossings = 0, len = 0;
     for (let i = 1; i < pts.length; i++) {
       const piece = Math.abs(pts[i]![0] - pts[i - 1]![0]) + Math.abs(pts[i]![1] - pts[i - 1]![1]);
@@ -196,7 +201,7 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
   for (const e of exits) {
     for (const n of entries) {
       const E: Pt = [e.x, e.y], N: Pt = [n.x, n.y];
-      const out = e.x + GAP * 1.5, into = n.x - GAP * 1.5;
+      const out = e.x + GAP * 1.5, into = n.x - IN;
       if (e.dir === 'right' && n.dir === 'right') {
         // Along, down (or up), along: through a column between them, or round through a lane when it starts earlier.
         for (const xm of cols(e.x, n.x)) consider([E, [xm, e.y], [xm, n.y], N], e, n);
@@ -231,7 +236,7 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
         const last = down ? [...lanesBy].reverse().find((y) => y < t.top - 2) : lanesBy.find((y) => y > t.bottom + 2);
         if (first === undefined || last === undefined) continue;
         const start: Pt[] = e.dir === 'right' ? [E, [e.x + GAP * 1.5, e.y], [e.x + GAP * 1.5, first]] : [E, [e.x, first]];
-        const end: Pt[] = n.dir === 'right' ? [[n.x - GAP * 1.5, last], [n.x - GAP * 1.5, n.y], N] : [[n.x, last], N];
+        const end: Pt[] = n.dir === 'right' ? [[n.x - IN, last], [n.x - IN, n.y], N] : [[n.x, last], N];
         for (const xc of xs) consider([...start, [xc, first], [xc, last], ...end], e, n);
       }
     }
