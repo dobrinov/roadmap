@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.14 — 2026-11-30
+
+- **PNG export works in the shared web version.** It used to fail with "Could not render the chart as an image".
+
 ## 0.2.13 — 2026-11-30
 
 - **No more lines right across the chart.** A link to work in another goal far away shows as a chip naming it, with its date and days to spare. Click the chip to go there. "Every dependency line" still draws them in full.
