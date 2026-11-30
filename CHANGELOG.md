@@ -6,6 +6,11 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.15 — 2026-11-30
+
+- **Hover cards stay on screen.** Near the bottom of the chart, and on presentation slides, the card shown when you hover a goal opens above the row instead of being cut off.
+- **Labels on links are never crossed by lines.** Days to spare, the chips naming far-away goals and the "N in" count now sit on top of every line.
+
 ## 0.2.14 — 2026-11-30
 
 - **PNG export works in the shared web version.** It used to fail with "Could not render the chart as an image".
