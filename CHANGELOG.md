@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.5 — 2026-11-30
+
+- **Dependency lines go round your work.** They're always straight lines with rounded corners now, and they find their way through the gaps between rows instead of cutting across bars, launches and their labels.
+
 ## 0.2.4 — 2026-11-30
 
 - **Note what isn't clear yet.** Add questions to any phase or launch from its card. Work with open questions has a small **?** on the chart. Answer a question to resolve it; the answer stays with it, and you can reopen it.
