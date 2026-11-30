@@ -31,7 +31,9 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
   const [deps, setDeps] = useState(allDeps);
   const [showOpts, setShowOpts] = useState(false);
   const [status, setStatus] = useState('');
-  const link = platform.planLink?.(file.path) ?? null;
+  /** The zoom the shared link opens in: the one you're looking at, unless you pick another. */
+  const [linkZoom, setLinkZoom] = useState(view.zoom);
+  const link = platform.planLink?.(file.path, { zoom: linkZoom }) ?? null;
   const [copied, setCopied] = useState(false);
   const copyLink = async () => {
     if (!link) return;
@@ -89,7 +91,15 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
                   <input className="grow" readOnly value={link} aria-label="Link to this plan" onFocus={(e) => e.currentTarget.select()} />
                   <button className="small" onClick={copyLink}><Icon name={copied ? 'check' : 'copy'} size={12} /> {copied ? 'Copied' : 'Copy link'}</button>
                 </div>
-                <span className="faint small">Everyone who can open this site sees the plan as it is now, and every change.</span>
+                <div className="row gap link-zoom">
+                  <span className="small muted">Opens in</span>
+                  <div className="segmented" role="group" aria-label="The link opens in">
+                    {([['week', 'Weeks'], ['month', 'Months'], ['quarter', 'Quarters']] as const).map(([z, l]) => (
+                      <button key={z} aria-pressed={linkZoom === z} onClick={() => { setLinkZoom(z); setCopied(false); }}>{l}</button>
+                    ))}
+                  </div>
+                </div>
+                <span className="faint small">Everyone who can open this site sees the plan as it is now, and every change. They can still change the zoom.</span>
               </div>
             ) : (
               <p className="faint small">Everyone you share the file with sees the same plan: put it in a shared drive or a git repository.</p>

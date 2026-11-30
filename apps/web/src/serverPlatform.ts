@@ -11,6 +11,8 @@ import { createBrowserPlatform, pickPlanFiles } from './browserPlatform';
 const LAST = 'gantt:server:last';
 /** The address names the open plan, so it can be copied and shared: https://host/?plan=payments.roadmap */
 const PARAM = 'plan';
+/** `&zoom=week|month|quarter` on a plan's link: it opens in that zoom. */
+const ZOOM = 'zoom';
 const POLL_MS = 20_000;
 
 class ServerError extends Error {}
@@ -180,10 +182,20 @@ export function createServerPlatform(options: { apiBase: string }): Platform {
       if (path) url.searchParams.set(PARAM, path); else url.searchParams.delete(PARAM);
       if (url.href !== location.href) history.replaceState(history.state, '', url);
     },
-    planLink(path) {
+    planLink(path, opts) {
       const url = new URL(location.origin + location.pathname);
       url.searchParams.set(PARAM, path);
+      if (opts?.zoom) url.searchParams.set(ZOOM, opts.zoom);
       return url.href;
+    },
+    linkedView() {
+      // Read once: after that the address bar names just the plan, and the zoom is the person's to change.
+      const url = new URL(location.href);
+      const z = url.searchParams.get(ZOOM);
+      if (z === null) return null;
+      url.searchParams.delete(ZOOM);
+      history.replaceState(history.state, '', url);
+      return z === 'week' || z === 'month' || z === 'quarter' ? { zoom: z } : null;
     },
 
     onExternalChange(cb) {

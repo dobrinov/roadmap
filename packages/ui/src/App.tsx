@@ -200,6 +200,9 @@ function Workspace({ platform }: { platform: Platform }) {
       // Drilling down keeps its focus; otherwise the saved view wins.
       setView(focus ? { ...withSaved(v, { ...saved, collapsed: undefined, collapseByDefault: undefined }), collapsed: v.collapsed } : withSaved(v, saved));
     }
+    // Opened from a link that asks for a zoom (a hosted plan shared as Weeks, Months or Quarters).
+    const linked = platform.linkedView?.()?.zoom;
+    if (linked) setView((v) => ({ ...v, zoom: linked }));
     setSelected(null);
     setSide(null);
     setModal(null);
