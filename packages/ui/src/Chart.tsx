@@ -146,7 +146,18 @@ export function Chart(props: ChartProps) {
     return !!it && layout.rows.some((r) => (r.kind === 'initiative' || r.kind === 'task') && r.initiativeId === it.initiativeId && !r.undecided);
   };
   // While something is selected (clicked), only it reacts to the pointer: other timelines and launches stay still.
-  const enter = (id: string) => { if (busyRef.current || !detailed(id) || (selected && selected !== id)) return; keep(); setHover(id); };
+  /** Where the pointer is on the chart (for keeping a phase's handles while you reach for them). */
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const enter = (id: string) => {
+    if (busyRef.current || !detailed(id) || (selected && selected !== id)) return;
+    // Reaching for the hovered phase's handle over something else (the next launch, a label): keep the handles.
+    if (hover && hover !== id && pointer.current && props.onLink) {
+      const p = pointer.current;
+      const near = (a: { x: number; y: number } | null, dx: number) => !!a && Math.hypot(p.x - (a.x + dx), p.y - a.y) < 22;
+      if (near(endOf(hover), 16) || near(startOf(hover), -16)) { keep(); return; }
+    }
+    keep(); setHover(id);
+  };
   const leave = () => { keep(); leaveTimer.current = setTimeout(() => { setHover(null); setHoverDep(null); }, 300); };
   useEffect(() => { setHover(null); setHoverDep(null); setBarTip(null); }, [doc]);
   // Selecting something clears hover left on anything else.
@@ -168,7 +179,7 @@ export function Chart(props: ChartProps) {
     if (!it || y === undefined) return;
     const X = (d: Day) => Math.round((d - layout.start) * layout.ppd);
     const ms = isEvent(doc, it);
-    const x = ms ? X(it.start) + Math.round(layout.ppd / 2) + 10 : X(it.start);
+    const x = ms ? X(it.start) + 10 : X(it.start);
     const w = ms ? 220 : Math.max(180, X(it.end + 1) - X(it.start));
     const ph = doc.phaseById.get(it.phase);
     setRenaming({ id, x, y, w, value: it.label ?? '', placeholder: ph?.name ?? '' });
@@ -418,10 +429,11 @@ export function Chart(props: ChartProps) {
   };
 
   const onSvgMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (busy) return;
     const box = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - box.left;
     const y = e.clientY - box.top;
+    pointer.current = { x, y };
+    if (busy) return;
     // The row under the pointer shades its swimlane, as hovering its name does.
     const under = layout.rows.find((r) => r.kind !== 'add' && y >= r.y && y < r.y + r.h);
     if ((under?.key ?? null) !== laneHover) setLaneHover(under?.key ?? null);
@@ -571,7 +583,7 @@ export function Chart(props: ChartProps) {
     // A launch: just below its diamond (its date label is to its right), where its lines leave from. The handle is
     // drawn 16px to the right of this point.
     const ms = layout.rows.flatMap((r) => r.segs).find((g): g is Extract<typeof g, { kind: 'ms' }> => g.kind === 'ms' && g.itemId === id);
-    const cx = ms ? ms.cx : X(it.start) + layout.ppd / 2;
+    const cx = ms ? ms.cx : X(it.start);
     const half = ms ? ms.size * 0.72 : 9;
     // With room before its label (it feeds other work), the handle sits in that gap, by its right corner.
     if (ms?.lead) return { x: ms.cx + ms.size / 2 + (7 * layout.scale + ms.lead) / 2 - 16, y };
@@ -583,7 +595,7 @@ export function Chart(props: ChartProps) {
     const y = layout.itemY.get(id);
     if (!it || y === undefined) return null;
     const X = (d: Day) => (d - layout.start) * layout.ppd;
-    return { x: isEvent(doc, it) ? X(it.start) + layout.ppd / 2 - 8 : X(it.start), y };
+    return { x: isEvent(doc, it) ? X(it.start) - 8 : X(it.start), y };
   };
   /** Press on a handle and drop on another phase. From the end handle that phase now waits on this one; from the start handle this one waits on it. */
   const startLink = (from: string, e: React.PointerEvent, dir: 'out' | 'in' = 'out') => {
@@ -615,8 +627,8 @@ export function Chart(props: ChartProps) {
 
   /**
    * The hovered phase's link handles, a line being drawn, and × buttons on the lines of the hovered or selected phase.
-   * What you press (the lines' wide hit areas, the × buttons, the handles) goes `under` the bars and launches, so it
-   * never covers a launch or a bar's resize end: where they overlap, the bar wins. The line being drawn goes `over`.
+   * The lines' wide hit areas and × buttons go `under` the bars and launches (where they overlap, the bar wins). The
+   * handles go `over` everything, so a label or a launch next to them never makes them impossible to grab.
    */
   const LinkEditor = ({ layer }: { layer: 'under' | 'over' }) => {
     const owner = hover ?? selected;
@@ -643,24 +655,22 @@ export function Chart(props: ChartProps) {
             </g>
           );
         })}
-        {handleAt && (
-          <g className="link-handle" onMouseEnter={keep} onMouseLeave={leave} onPointerDown={(e) => startLink(hover!, e)} style={{ cursor: 'crosshair' }}>
-            <title>Drag onto the phase that waits on this one</title>
-            <circle cx={handleAt.x + 16} cy={handleAt.y} r="8" fill="transparent" />
-            <circle cx={handleAt.x + 16} cy={handleAt.y} r="4.5" fill={theme.surface} stroke={theme.text} strokeWidth="1.5" />
-          </g>
-        )}
-        {inAt && (
-          <g className="link-handle" onMouseEnter={keep} onMouseLeave={leave} onPointerDown={(e) => startLink(hover!, e, 'in')} style={{ cursor: 'crosshair' }}>
-            <title>Drag onto the phase this one waits on</title>
-            <circle cx={inAt.x - 16} cy={inAt.y} r="8" fill="transparent" />
-            <circle cx={inAt.x - 16} cy={inAt.y} r="4.5" fill={theme.surface} stroke={theme.text} strokeWidth="1.5" />
-          </g>
-        )}
+      </g>
+    );
+    /** A handle: a circle with a chain in it, on top of everything so text or another launch never covers it. */
+    const handle = (x: number, y: number, dir: 'out' | 'in', title: string) => (
+      <g className="link-handle" onMouseEnter={keep} onMouseLeave={leave} onPointerDown={(e) => startLink(hover!, e, dir)} style={{ cursor: 'crosshair' }}>
+        <title>{title}</title>
+        <circle cx={x} cy={y} r="13" fill="transparent" />
+        <circle cx={x} cy={y} r="8.5" fill={theme.surface} stroke={theme.text} strokeWidth="1.5" />
+        <path transform={`translate(${x - 5.5} ${y - 5.5}) scale(${11 / 16})`} d="M6.5 9.5l3-3M7.2 4.6l1.1-1.1a2.6 2.6 0 0 1 3.7 3.7l-1.1 1.1M8.8 11.4l-1.1 1.1a2.6 2.6 0 0 1-3.7-3.7l1.1-1.1"
+          fill="none" stroke={theme.text} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'none' }} />
       </g>
     );
     return (
       <g>
+        {handleAt && handle(handleAt.x + 16, handleAt.y, 'out', 'Drag onto the phase that waits on this one')}
+        {inAt && handle(inAt.x - 16, inAt.y, 'in', 'Drag onto the phase this one waits on')}
         {link?.to && (() => {
           // The phase it will link to if you let go now: outlined, so it is clear which one it is.
           for (const r of layout.rows) for (const sg of r.segs) {
@@ -1174,12 +1184,12 @@ function Overlays({ doc, layout, theme, ghost, baseline }: { doc: Doc; layout: L
     const b = baseline?.itemById.get(it.id);
     if (b && (b.start !== it.start || b.end !== it.end)) {
       out.push(ms
-        ? <rect key={`b${it.id}`} x={X(b.start) + layout.ppd / 2 - 3} y={y + 12} width={6} height={6} transform={`rotate(45 ${X(b.start) + layout.ppd / 2} ${y + 15})`} fill={theme.faint} opacity="0.7"><title>Baseline: {formatShort(b.start)}</title></rect>
+        ? <rect key={`b${it.id}`} x={X(b.start) - 3} y={y + 12} width={6} height={6} transform={`rotate(45 ${X(b.start)} ${y + 15})`} fill={theme.faint} opacity="0.7"><title>Baseline: {formatShort(b.start)}</title></rect>
         : <rect key={`b${it.id}`} x={X(b.start)} y={y + 13} width={Math.max(3, X(b.end + 1) - X(b.start))} height={3} rx="1.5" fill={theme.faint} opacity="0.7"><title>Baseline: {formatShort(b.start)} – {formatShort(b.end)}</title></rect>);
     }
     const g = ghost?.itemById.get(it.id);
     if (g && (g.start !== it.start || g.end !== it.end)) {
-      const cx = X(g.start) + layout.ppd / 2;
+      const cx = X(g.start);
       out.push(ms
         ? <rect key={`g${it.id}`} x={cx - 7} y={y - 7} width={14} height={14} transform={`rotate(45 ${cx} ${y})`} fill="none" stroke={theme.accent} strokeWidth="1.5" strokeDasharray="3 2" />
         : <rect key={`g${it.id}`} x={X(g.start) + 0.75} y={y - 11} width={Math.max(6, X(g.end + 1) - X(g.start)) - 1.5} height={22} rx="5" fill={theme.accent} fillOpacity="0.08" stroke={theme.accent} strokeWidth="1.5" strokeDasharray="4 3" />);

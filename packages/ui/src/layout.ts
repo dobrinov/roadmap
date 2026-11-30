@@ -449,7 +449,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     const name = ownLabel(doc, it) ?? (named === 'full' ? `${ini?.title ?? ''} ${ph.name}`.trim() : ph.name);
     const date = `${formatShort(it.start)}${it.tentative ? '?' : ''}`;
     return {
-      kind: 'ms', cx: X(it.start) + Math.round(ppd / 2), cy: Math.round(rowH / 2), size, itemId: it.id,
+      // At the start of its day, where a bar that ends the day before stops: launches on the same date line up.
+      kind: 'ms', cx: X(it.start), cy: Math.round(rowH / 2), size, itemId: it.id,
       label: date, labels: named === 'none' ? undefined : [`${name} · ${date}`, date],
       tip: `${itemTitle(doc, it)} · ${whenText(it)}${flagText(it) ? ` · ${flagText(it)}` : ''}`,
       colors: colorsOf(it), tentative: it.tentative, fixed: it.fixed, done: it.done, showLabel: !compact, questions: openQuestions(it),
@@ -531,7 +532,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
 
   const spotsFor = (items: Item[]): Spot[] => items.filter(visible).map((it) => ({
     id: it.id,
-    x: isMs(it) ? X(it.start) + Math.round(ppd / 2) : X(it.start),
+    x: X(it.start),
     // A late phase is still open, so it covers the days up to today.
     w: isMs(it) ? 0 : X((overdue.has(it.id) ? Math.max(it.end, today) : it.end) + 1) - X(it.start),
     title: itemTitle(doc, it), when: whenText(it), flags: flagText(it), color: colorsOf(it).border,
@@ -878,8 +879,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         if (seen.has(`${from}>${to}`)) continue;
         seen.add(`${from}>${to}`);
         const blocked = held.has(s.id) && held.has(t.id);
-        const ss = shapes.get(s.id) ?? (isMs(s) ? msShape(X(s.start) + ppd / 2, y1, 9) : { ms: false, l: X(s.start), r: X(s.end + 1), cy: y1, top: y1 - 9, bottom: y1 + 9 });
-        const ts = shapes.get(t.id) ?? (isMs(t) ? msShape(X(t.start) + ppd / 2, y2, 9) : { ms: false, l: X(t.start), r: X(t.end + 1), cy: y2, top: y2 - 9, bottom: y2 + 9 });
+        const ss = shapes.get(s.id) ?? (isMs(s) ? msShape(X(s.start), y1, 9) : { ms: false, l: X(s.start), r: X(s.end + 1), cy: y1, top: y1 - 9, bottom: y1 + 9 });
+        const ts = shapes.get(t.id) ?? (isMs(t) ? msShape(X(t.start), y2, 9) : { ms: false, l: X(t.start), r: X(t.end + 1), cy: y2, top: y2 - 9, bottom: y2 + 9 });
         // Neighbours on the same line that touch already read as one after the other; a line would only cross the bar.
         // The link is kept (undrawn) so selecting one still highlights the other.
         if (!summarised && y1 === y2 && ts.l - ss.r < 4 && ts.l >= ss.l) { deps.push({ from, to, blocked, d: '', touching: true }); continue; }

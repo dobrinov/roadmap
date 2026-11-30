@@ -510,6 +510,13 @@ describe('collapsed groups', () => {
     expect(Number(start[2])).toBe(m.r.y + ms.cy);
   });
 
+  it('launches on the same date line up, whether or not one sits on the end of a bar', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbeta Jan 4 .. Jan 31  b\nga Feb 1  a  after b\n## J\nga Feb 1  g\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const cx = (id: string) => (l.rows.flatMap((r) => r.segs).find((x) => x.kind === 'ms' && x.itemId === id) as Extract<Seg, { kind: 'ms' }>).cx;
+    expect(cx('a')).toBe(cx('g'));
+  });
+
   it('dependency lines are straight pieces with rounded corners, and go round work in the way', () => {
     // a ends where c begins on the line below, but b sits on that line in between: the line must not cross b.
     const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 29  a\n## J\nbeta Feb 1 .. Mar 12  b\n## K\nga Mar 1  c  after a\n');
