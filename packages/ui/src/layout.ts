@@ -800,9 +800,23 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     const dx = Math.max(24, Math.abs(x2 - x1) / 2);
     return `M${x1} ${y1} C${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
   };
-  /** Launches drawn with a date label: their links start after the label, so the line never runs through it. */
-  const labelEnd = new Map<string, number>();
-  for (const r of rows) for (const g of r.segs) if (g.kind === 'ms' && g.showLabel) labelEnd.set(g.itemId, msRight(g, k) + 2);
+  /** Where each phase and launch is drawn, for its links to leave from and arrive at. */
+  const shapes = new Map<string, DepShape>();
+  for (const r of rows) {
+    for (const g of r.segs) {
+      if (g.kind === 'bar' && !g.compact) {
+        for (const id of g.itemIds) {
+          const it = doc.itemById.get(id);
+          if (it) shapes.set(id, { ms: false, l: X(it.start), r: X(it.end + 1), cy: r.y + g.top + g.h / 2, top: r.y + g.top, bottom: r.y + g.top + g.h });
+        }
+      } else if (g.kind === 'ms' && g.showLabel) {
+        // A diamond reaches about 0.7 of its side above, below and either side of its centre.
+        const half = Math.round(g.size * 0.72);
+        const cy = r.y + g.cy;
+        shapes.set(g.itemId, { ms: true, l: g.cx - half, r: g.cx + half, cy, top: cy - half, bottom: cy + half });
+      }
+    }
+  }
   if (view.zoom !== 'quarter') {
     for (const t of doc.items) {
       for (const sid of t.after) {
@@ -815,36 +829,20 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         const y1 = itemY.get(s.id);
         const y2 = itemY.get(t.id);
         if (y1 === undefined || y2 === undefined) continue;
-        const x1 = isMs(s) ? labelEnd.get(s.id) ?? X(s.start) + ppd / 2 + 8 : X(s.end + 1);
-        const x2 = isMs(t) ? X(t.start) + ppd / 2 - 8 : X(t.start);
         const from = summarised ? `#${s.initiativeId}` : s.id;
         const to = summarised ? `#${t.initiativeId}` : t.id;
         if (seen.has(`${from}>${to}`)) continue;
         seen.add(`${from}>${to}`);
+        const blocked = held.has(s.id) && held.has(t.id);
+        const ss = shapes.get(s.id) ?? (isMs(s) ? msShape(X(s.start) + ppd / 2, y1, 9) : { ms: false, l: X(s.start), r: X(s.end + 1), cy: y1, top: y1 - 9, bottom: y1 + 9 });
+        const ts = shapes.get(t.id) ?? (isMs(t) ? msShape(X(t.start) + ppd / 2, y2, 9) : { ms: false, l: X(t.start), r: X(t.end + 1), cy: y2, top: y2 - 9, bottom: y2 + 9 });
         // Neighbours on the same line that touch already read as one after the other; a line would only cross the bar.
         // The link is kept (undrawn) so selecting one still highlights the other.
-        if (!summarised && y1 === y2 && x2 - x1 < 4) { deps.push({ from, to, blocked: held.has(s.id) && held.has(t.id), d: '', touching: true }); continue; }
-        // A launch on another line that starts about where this ends: come in at its top (or bottom) corner,
-        // instead of looping round to its left corner.
-        const cx = X(t.start) + Math.round(ppd / 2);
-        const down = y2 > y1 ? 1 : -1;
-        // A launch to a launch on another line at (or before) its date label: leave from its bottom (or top) corner
-        // and come in at the other's top (or bottom) corner, rather than leaving after the label and looping back.
-        if (isMs(s) && isMs(t) && y1 !== y2 && cx - x1 < 32) {
-          const sx = X(s.start) + Math.round(ppd / 2);
-          const ys = y1 + 9 * down;
-          const ye = y2 - 9 * down;
-          const my = (ys + ye) / 2;
-          const d = Math.abs(cx - sx) < 2 ? `M${sx} ${ys} L${cx} ${ye}` : `M${sx} ${ys} C${sx} ${my}, ${cx} ${my}, ${cx} ${ye}`;
-          deps.push({ from, to, blocked: held.has(s.id) && held.has(t.id), d, mid: { x: (sx + cx) / 2, y: my } });
-          continue;
-        }
-        if (isMs(t) && y1 !== y2 && cx - x1 < 56) {
-          const ye = y2 + (y2 > y1 ? -9 : 9);
-          deps.push({ from, to, blocked: held.has(s.id) && held.has(t.id), d: `M${x1} ${y1} C${cx} ${y1}, ${cx} ${y1}, ${cx} ${ye}`, mid: { x: (x1 + cx) / 2 + (cx - x1) / 4, y: (y1 + ye) / 2 } });
-          continue;
-        }
-        deps.push({ from, to, blocked: held.has(s.id) && held.has(t.id), d: curve(x1, y1, x2, y2), mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 } });
+        if (!summarised && y1 === y2 && ts.l - ss.r < 4 && ts.l >= ss.l) { deps.push({ from, to, blocked, d: '', touching: true }); continue; }
+        const route = routeDep(ss, ts);
+        if (route) { deps.push({ from, to, blocked, ...route }); continue; }
+        const x1 = ss.r, x2 = ts.l;
+        deps.push({ from, to, blocked, d: curve(x1, ss.cy, x2, ts.cy), mid: { x: (x1 + x2) / 2, y: (ss.cy + ts.cy) / 2 } });
       }
     }
   }
@@ -945,20 +943,31 @@ export function segBoxes(layout: Layout): Array<{ ids: string[]; box: Box }> {
   return out;
 }
 
-/** Points along a dependency line's path (`M x y C …` or `M x y L …`), for keeping cards off it. */
-export function pathPoints(d: string, steps = 12): Array<{ x: number; y: number }> {
-  const n = (d.match(/-?[\d.]+/g) ?? []).map(Number);
-  if (n.length < 4) return [];
-  const p = (i: number) => ({ x: n[i * 2]!, y: n[i * 2 + 1]! });
-  if (n.length >= 8 && /C/.test(d)) {
-    const [a, b, c, e] = [p(0), p(1), p(2), p(3)];
-    return Array.from({ length: steps + 1 }, (_, s) => {
-      const t = s / steps, u = 1 - t;
-      return { x: u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * e.x, y: u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * e.y };
-    });
+/** Points along a dependency line's path (absolute M, L, H, V, Q and C commands), for keeping cards off it. */
+export function pathPoints(d: string, steps = 8): Array<{ x: number; y: number }> {
+  const out: Array<{ x: number; y: number }> = [];
+  let x = 0, y = 0;
+  const line = (nx: number, ny: number) => { for (let i = 1; i <= steps; i++) out.push({ x: x + (nx - x) * (i / steps), y: y + (ny - y) * (i / steps) }); x = nx; y = ny; };
+  for (const [, cmd, args] of d.matchAll(/([MLHVQC])([^MLHVQC]*)/g)) {
+    const n = (args!.match(/-?[\d.]+/g) ?? []).map(Number);
+    if (cmd === 'M') { x = n[0]!; y = n[1]!; out.push({ x, y }); }
+    else if (cmd === 'L') line(n[0]!, n[1]!);
+    else if (cmd === 'H') line(n[0]!, y);
+    else if (cmd === 'V') line(x, n[0]!);
+    else if (cmd === 'Q') {
+      const [bx, by, ex, ey] = n as [number, number, number, number];
+      for (let i = 1; i <= steps; i++) { const t = i / steps, u = 1 - t; out.push({ x: u * u * x + 2 * u * t * bx + t * t * ex, y: u * u * y + 2 * u * t * by + t * t * ey }); }
+      x = ex; y = ey;
+    } else if (cmd === 'C') {
+      const [b1x, b1y, b2x, b2y, ex, ey] = n as [number, number, number, number, number, number];
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps, u = 1 - t;
+        out.push({ x: u * u * u * x + 3 * u * u * t * b1x + 3 * u * t * t * b2x + t * t * t * ex, y: u * u * u * y + 3 * u * u * t * b1y + 3 * u * t * t * b2y + t * t * t * ey });
+      }
+      x = ex; y = ey;
+    }
   }
-  const [a, e] = [p(0), p(1)];
-  return Array.from({ length: steps + 1 }, (_, s) => ({ x: a.x + (e.x - a.x) * (s / steps), y: a.y + (e.y - a.y) * (s / steps) }));
+  return out;
 }
 
 const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
@@ -998,4 +1007,87 @@ export function placeCard(target: Box, size: { w: number; h: number }, avoid: Ar
     if (score < bestScore) { bestScore = score; best = { x, y }; }
   });
   return best;
+}
+
+/** A phase's bar or a launch's diamond, as a link sees it: its left and right ends, its middle line, top and bottom. */
+export interface DepShape { ms: boolean; l: number; r: number; cy: number; top: number; bottom: number }
+
+const msShape = (cx: number, cy: number, half: number): DepShape => ({ ms: true, l: cx - half, r: cx + half, cy, top: cy - half, bottom: cy + half });
+
+/**
+ * The line for "`t` waits on `s`", from shape to shape (never from after a launch's label), with as few bends as
+ * it can, each a small rounded corner instead of a long curve:
+ * - one straight vertical line when the two overlap in time (launch to launch on the same day, corner to corner);
+ * - from a bar's end along its line, then down (or up) into the top (or bottom) of what waits on it;
+ * - from a launch's bottom (or top) corner down (or up), then along into the left of what waits on it;
+ * - back in time: down, across between the rows, and down again; on the same line, under it.
+ * Null when none of these fits (a curve is drawn instead).
+ */
+export function routeDep(s: DepShape, t: DepShape): { d: string; mid: { x: number; y: number } } | null {
+  const R = 6;
+  const cxOf = (x: DepShape) => (x.l + x.r) / 2;
+  /** Where a vertical line may meet a shape: a diamond's corner, or along a bar away from its rounded ends. */
+  const span = (x: DepShape): [number, number] => (x.ms ? [cxOf(x), cxOf(x)] : x.r - x.l > 16 ? [x.l + 8, x.r - 8] : [cxOf(x), cxOf(x)]);
+  const clamp = (v: number, [lo, hi]: [number, number]) => Math.max(lo, Math.min(v, hi));
+  const out = (pts: Array<[number, number]>, d: string) => {
+    // The × to remove it sits on the middle of its longest straight part.
+    let best = { len: -1, x: pts[0]![0], y: pts[0]![1] };
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, ay] = pts[i - 1]!, [bx, by] = pts[i]!;
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len > best.len) best = { len, x: (ax + bx) / 2, y: (ay + by) / 2 };
+    }
+    return { d, mid: { x: best.x, y: best.y } };
+  };
+  const f = (n: number) => Math.round(n * 10) / 10;
+  const P = (pts: Array<[number, number]>) => pts.map(([x, y]) => `${f(x)} ${f(y)}`);
+
+  if (Math.abs(s.cy - t.cy) < 2) {
+    if (t.l < s.r + 4) return null;
+    // A bar to what follows it on its line: straight across.
+    if (!s.ms) return out([[s.r, s.cy], [t.l, t.cy]], `M${f(s.r)} ${f(s.cy)} H${f(t.l)}`);
+    // A launch: its label is to its right, so go under it, from corner to corner (or to the bar's underside).
+    const sx = cxOf(s);
+    const tx = t.ms ? cxOf(t) : clamp(t.l + 8, span(t));
+    const yb = Math.max(s.bottom, t.bottom) + 6;
+    const [a, b, c, e] = P([[sx, s.bottom], [sx, yb], [tx, yb], [tx, t.bottom]]);
+    return out([[sx, s.bottom], [sx, yb], [tx, yb], [tx, t.bottom]], `M${a} V${f(yb - R)} Q${b} ${f(sx + R)} ${f(yb)} H${f(tx - R)} Q${c} ${f(tx)} ${f(yb - R)} V${f(t.bottom)}`);
+  }
+
+  const down = t.cy > s.cy;
+  const dir = down ? 1 : -1;
+  const sv = down ? s.bottom : s.top;
+  const tv = down ? t.top : t.bottom;
+  if ((tv - sv) * dir < 2) return null;
+  const [slo, shi] = span(s);
+  const [tlo, thi] = span(t);
+
+  // They overlap in time: one straight line between them.
+  const lo = Math.max(slo, tlo), hi = Math.min(shi, thi);
+  if (lo <= hi + 0.5) {
+    const x = t.ms ? cxOf(t) : s.ms ? cxOf(s) : clamp(t.l + 8, [lo, hi]);
+    return out([[x, sv], [x, tv]], `M${f(x)} ${f(sv)} V${f(tv)}`);
+  }
+
+  // A bar: from its end along its line, then down into what waits on it.
+  if (!s.ms) {
+    const xt = t.ms ? cxOf(t) : tlo;
+    if (xt >= s.r + R + 2) {
+      return out([[s.r, s.cy], [xt, s.cy], [xt, tv]], `M${f(s.r)} ${f(s.cy)} H${f(xt - R)} Q${f(xt)} ${f(s.cy)} ${f(xt)} ${f(s.cy + R * dir)} V${f(tv)}`);
+    }
+  }
+  // A launch (or a bar whose follower starts under it): down from it, then along into the left of what waits on it.
+  const xs = s.ms ? cxOf(s) : shi;
+  if (t.l >= xs + R + 2 && Math.abs(t.cy - sv) >= R) {
+    return out([[xs, sv], [xs, t.cy], [t.l, t.cy]], `M${f(xs)} ${f(sv)} V${f(t.cy - R * dir)} Q${f(xs)} ${f(t.cy)} ${f(xs + R)} ${f(t.cy)} H${f(t.l)}`);
+  }
+  // Back in time: down, across between the two, then down into it.
+  const xt = t.ms ? cxOf(t) : tlo;
+  const ym = (sv + tv) / 2;
+  if (Math.abs(tv - sv) >= 4 * R && Math.abs(xt - xs) >= 2 * R) {
+    const h = xt > xs ? 1 : -1;
+    return out([[xs, sv], [xs, ym], [xt, ym], [xt, tv]],
+      `M${f(xs)} ${f(sv)} V${f(ym - R * dir)} Q${f(xs)} ${f(ym)} ${f(xs + R * h)} ${f(ym)} H${f(xt - R * h)} Q${f(xt)} ${f(ym)} ${f(xt)} ${f(ym + R * dir)} V${f(tv)}`);
+  }
+  return null;
 }

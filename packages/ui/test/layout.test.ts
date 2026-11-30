@@ -112,7 +112,7 @@ describe('blocked', () => {
 });
 
 describe('launch labels', () => {
-  it('a link from a launch starts after its date label, and a blocked note leaves room for the link handle', () => {
+  it('a link from a launch leaves from its diamond, not after its label, and a blocked note leaves room for the link handle', () => {
     const d = parse('plan "A"\ntoday 2026-11-27\n# V\n## One  blocked "why"\nbuild Dec 1 +2w one-build\nga Jan 20 one-ga after one-build\n## Two\nbuild Mar 1 +2w two-build after one-ga');
     const l = computeLayout(d, expandedView(d), computeIssues(d));
     const row = l.rows.find((r) => r.title === 'One')!;
@@ -120,7 +120,8 @@ describe('launch labels', () => {
     expect(ms.showLabel).toBe(true);
     const end = msRight(ms, l.scale);
     const dep = l.deps.find((x) => x.from === 'one-ga' && x.to === 'two-build')!;
-    expect(Number(/^M([\d.]+)/.exec(dep.d)![1])).toBeGreaterThan(end);
+    expect(Number(/^M([\d.]+)/.exec(dep.d)![1])).toBe(ms.cx);
+    expect(end).toBeGreaterThan(ms.cx);
     const note = row.segs.find((g) => g.kind === 'note') as { x: number };
     expect(note.x).toBeGreaterThanOrEqual(end + 26);
   });
@@ -393,24 +394,31 @@ describe('collapsed groups', () => {
     expect(linked).toEqual(['b', 'c']);
   });
 
-  it('joins a launch just below the end of a bar at its top corner', () => {
+  it('joins a launch just after the end of a bar on another line at its top corner', () => {
     const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbeta Jan 4 .. Feb 26  b\n## J\nga Mar 1  g  after b\n');
     const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
     const dep = l.deps.find((x) => x.to === 'g')!;
-    const end = dep.d.trim().split(/[ ,]+/).slice(-2).map(Number);
-    expect(end[1]).toBeLessThan(l.itemY.get('g')!);
-    expect(end[1]).toBeGreaterThan(l.itemY.get('b')!);
+    // Along the bar's line, one rounded bend, then straight down.
+    expect(dep.d).toMatch(/^M[\d.]+ [\d.]+ H[\d.]+ Q[\d. ]+ V[\d.]+$/);
+    const end = Number(/V([\d.]+)$/.exec(dep.d)![1]);
+    expect(end).toBeLessThan(l.itemY.get('g')!);
+    expect(end).toBeGreaterThan(l.itemY.get('b')!);
   });
 
   it('joins two launches on the same date with a straight line between their corners', () => {
     const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nga Mar 1  a\n## J\nga Mar 1  g  after a\n');
     const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
     const dep = l.deps.find((x) => x.to === 'g')!;
-    const n = dep.d.replace(/[MLC]/g, ' ').trim().split(/[ ,]+/).map(Number);
-    expect(dep.d).toMatch(/^M[\d.]+ [\d.]+ L/);
-    expect(n[0]).toBe(n[2]);
-    expect(n[1]).toBeGreaterThan(l.itemY.get('a')!);
-    expect(n[3]).toBeLessThan(l.itemY.get('g')!);
+    const m = /^M([\d.]+) ([\d.]+) V([\d.]+)$/.exec(dep.d)!;
+    expect(Number(m[2])).toBeGreaterThan(l.itemY.get('a')!);
+    expect(Number(m[3])).toBeLessThan(l.itemY.get('g')!);
+  });
+
+  it('from a launch to later work on another line: down from its corner, then into the left of the work', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nga Feb 1  a\n## J\nbuild Mar 1 .. Mar 26  g  after a\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const dep = l.deps.find((x) => x.to === 'g')!;
+    expect(dep.d).toMatch(/^M[\d.]+ [\d.]+ V[\d.]+ Q[\d. ]+ H[\d.]+$/);
   });
 });
 
