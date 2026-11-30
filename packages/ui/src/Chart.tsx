@@ -930,6 +930,7 @@ export function Chart(props: ChartProps) {
             {linkEditing && !drag && <LinkEditor layer="under" />}
             {layout.rows.map((r) => <RowMarks key={r.key} row={r} theme={theme} handlers={props.readOnly && !selected ? { ...handlers } : handlers} drag={drag} scale={layout.scale} />)}
             <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="over" onJump={selectItem} />
+            <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="labels" onJump={selectItem} />
             {linkEditing && !drag && <LinkEditor layer="over" />}
           </svg>
           {barTip && !busy && !renaming && (

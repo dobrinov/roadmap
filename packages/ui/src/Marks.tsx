@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Status } from '@gantt/core';
 import type { Layout, Row, Seg } from './layout';
 import { type Theme, themedColors } from './theme';
@@ -292,9 +293,10 @@ export function slackText(d: { slack?: number; done?: boolean }): string | null 
 /**
  * Dependency lines. Drawn in two layers: the highlighted chain ("over") goes on top of the bars so faded bars never
  * cover it; everything else ("under") stays beneath them. A link between far-apart goals is drawn as a stub at each end
- * with a chip naming the other end (clicking it goes there), unless every line is asked for.
+ * with a chip naming the other end (clicking it goes there), unless every line is asked for. Labels and chips go in a
+ * layer of their own ("labels") above every line, so no line ever crosses one; without a layer they're drawn last.
  */
-export function DepLines({ layout, theme, focus, peek, all, related, layer, onJump }: { layout: Layout; theme: Theme; focus?: string | null; peek?: string | null; all?: boolean; related?: Set<string> | null; layer?: 'under' | 'over'; onJump?: (id: string) => void }) {
+export function DepLines({ layout, theme, focus, peek, all, related, layer, onJump }: { layout: Layout; theme: Theme; focus?: string | null; peek?: string | null; all?: boolean; related?: Set<string> | null; layer?: 'under' | 'over' | 'labels'; onJump?: (id: string) => void }) {
   // A link is part of the chain when both its ends are. Hovering (peek) shows a phase's own links without fading anything.
   const inChain = (d: { from: string; to: string }) => !!related && related.has(d.from) && related.has(d.to);
   const peeked = (d: { from: string; to: string }) => !!peek && (d.from === peek || d.to === peek);
@@ -303,7 +305,7 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer, onJu
   const direct = (d: { from: string; to: string }) => !!own && (d.from === own || d.to === own);
   const isHot = (d: { from: string; to: string }) => inChain(d) || peeked(d) || (!related && !!focus && (d.from === focus || d.to === focus));
   const shown = layout.deps.filter((d) => !d.touching && (all || inChain(d) || peeked(d) || (focus && (d.from === focus || d.to === focus)))
-    && (!layer || (layer === 'over') === isHot(d)));
+    && (!layer || layer === 'labels' || (layer === 'over') === isHot(d)));
   const k = layout.scale;
   const STUB = 16 * k;
   /** A chip naming the other end of a far link, beside the point (x, y), on the side the line comes from or goes to. */
@@ -332,9 +334,7 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer, onJu
     const j = joined.get(key);
     joined.set(key, { n: (j?.n ?? 0) + 1, end: d.end });
   }
-  return (
-    <g fill="none" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>
-      {shown.map((d) => {
+  const drawn = shown.map((d): { line: ReactNode; labels: ReactNode } => {
         const hot = isHot(d);
         const tone = depTone(d);
         // Colour only where there is something to act on: too late or blocked in red, no room to spare in amber.
@@ -345,15 +345,21 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer, onJu
           const { end, far } = d;
           const s = far.start;
           const gap = slackText(d);
-          return (
-            <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : 1}>
-              <path d={`M${end.x - end.dx * STUB} ${end.y - end.dy * STUB}L${end.x} ${end.y}`} strokeWidth={direct(d) ? 2 : undefined} strokeDasharray={dash} />
-              <Arrow end={end} color={c} size={4.6} />
-              <path d={`M${s.x} ${s.y}L${s.x + s.dx * STUB} ${s.y + s.dy * STUB}`} strokeWidth={direct(d) ? 2 : undefined} strokeDasharray={dash} />
+          return {
+            line: (
+              <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : 1}>
+                <path d={`M${end.x - end.dx * STUB} ${end.y - end.dy * STUB}L${end.x} ${end.y}`} strokeWidth={direct(d) ? 2 : undefined} strokeDasharray={dash} />
+                <Arrow end={end} color={c} size={4.6} />
+                <path d={`M${s.x} ${s.y}L${s.x + s.dx * STUB} ${s.y + s.dy * STUB}`} strokeWidth={direct(d) ? 2 : undefined} strokeDasharray={dash} />
+              </g>
+            ),
+            labels: (
+              <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : 1}>
               {chip('in', end.x - end.dx * (STUB + 2), end.y - end.dy * (STUB + 2), -end.dx, -end.dy, `${far.fromLabel}${gap ? ` · ${gap}` : ''}`, c, d.from)}
               {chip('out', s.x + s.dx * (STUB + 2), s.y + s.dy * (STUB + 2), s.dx, s.dy, `→ ${far.toLabel}`, c, d.to, true)}
-            </g>
-          );
+              </g>
+            ),
+          };
         }
         let label = hot && direct(d) && d.mid ? slackText(d) : null;
         const w = label ? (label.length * 5.6 + 10) * k : 0;
@@ -363,20 +369,25 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer, onJu
           if (placed.some((b) => box.x < b.x + b.w + 2 && box.x + box.w + 2 > b.x && box.y < b.y + b.h + 2 && box.y + box.h + 2 > b.y)) label = null;
           else placed.push(box);
         }
-        return (
-          <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : hot ? 1 : 0.6}>
-            <path d={d.d} strokeWidth={direct(d) ? 2 : undefined} strokeDasharray={dash} />
-            {/* One size for every arrowhead: the selection's own links stand out by their heavier line alone. */}
-            {d.end && <Arrow end={d.end} color={c} size={4.6} />}
-            {label && d.mid && (
-              <g>
+        return {
+          line: (
+            <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : hot ? 1 : 0.6}>
+              <path d={d.d} strokeWidth={direct(d) ? 2 : undefined} strokeDasharray={dash} />
+              {/* One size for every arrowhead: the selection's own links stand out by their heavier line alone. */}
+              {d.end && <Arrow end={d.end} color={c} size={4.6} />}
+            </g>
+          ),
+          labels: label && d.mid ? (
+              <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : hot ? 1 : 0.6}>
                 <rect x={d.mid.x - w / 2} y={d.mid.y - 8 * k} width={w} height={16 * k} rx={8 * k} fill={theme.surface} stroke={c} strokeWidth="1" />
                 <text x={d.mid.x} y={d.mid.y + 3.6 * k} textAnchor="middle" fontSize={10 * k} fontWeight="600" fill={tone === 'done' ? theme.muted : theme.text} stroke="none">{label}</text>
               </g>
-            )}
-          </g>
-        );
-      })}
+          ) : null,
+        };
+      });
+  const lines = layer === 'labels' ? null : drawn.map((x) => x.line);
+  const labels = layer === 'under' || layer === 'over' ? null : (<>
+      {drawn.map((x) => x.labels)}
       {[...joined.values()].filter((j) => j.n >= 3).map((j) => {
         // "5 in", just before the arrowhead, beside the line.
         const { x, y, dx, dy } = j.end;
@@ -391,6 +402,11 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer, onJu
           </g>
         );
       })}
+  </>);
+  return (
+    <g fill="none" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>
+      {lines}
+      {labels}
     </g>
   );
 }
