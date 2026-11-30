@@ -6,6 +6,13 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.12 — 2026-11-30
+
+- **Dependency lines show how much room they leave.** The selected phase's lines say how many days are to spare, or how many days late. They turn amber with two days or less, red when the next phase starts too early, and grey once the work before is done.
+- **Hover a line to manage it.** A card says the link in words, with Go to and Remove link.
+- **Add links from the phase card.** Search for any phase: it shows how much room the link would leave, and won't let you make a loop. Links are listed tightest first.
+- **Round link handles on either end of a bar**, clear of its name: drag from the start for what it depends on, from the end for what needs it.
+
 ## 0.2.11 — 2026-11-30
 
 - **Every dependency arrow is the same size.** The selected phase's own links still stand out with a heavier line.
