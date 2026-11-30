@@ -6,6 +6,12 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.6 — 2026-11-30
+
+- **Dependency lines are easier to follow.** Each line ends in a small arrow pointing at the work that waits. Lines into the same phase or launch join into one just before it, so you can see at a glance what feeds it. Other lines keep apart instead of running on top of each other.
+- **Your selection's own links stand out:** they're drawn a little heavier than the rest of its chain.
+- **Launches a few pixels apart are joined by one straight line**, not a line with a jog in it.
+
 ## 0.2.5 — 2026-11-30
 
 - **Dependency lines go round your work.** They're always straight lines with rounded corners now, and they find their way through the gaps between rows instead of cutting across bars, launches and their labels.
