@@ -6,6 +6,12 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.9 — 2026-11-30
+
+- **Shorter dependency lines from launches.** A launch that other work waits on leaves a little room before its date, and its lines start from the diamond's right corner, so they can head straight to what comes next.
+- **Each line takes its own best way in**, so none takes the long way round to suit the others. Lines into the same side of a phase still join into one.
+- **Straight lines stay straight on big screens too.**
+
 ## 0.2.8 — 2026-11-30
 
 - **The link handle on a launch sits right under its diamond**, not after its date label.
