@@ -884,7 +884,9 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         }
       }
       group.forEach((g, i) => {
-        const route = chosen[i];
+        // A line that can go straight (one piece, no corners) does: nothing reads more simply, even beside a trunk.
+        const own = group.length > 1 ? routeDep(g.ss, ts, { obstacles, lanes: laneGaps, drawn, from: g.s, to: tid }) : null;
+        const route = own && (own.pts.length === 2 && own.crossings === 0 || !chosen[i]) ? own : chosen[i];
         if (!route) return;
         deps.push({ from: g.from, to: g.to, blocked: g.blocked, d: route.d, mid: route.mid, end: route.end });
         for (let j = 1; j < route.pts.length; j++) drawn.push({ a: route.pts[j - 1]!, b: route.pts[j]!, from: g.s, to: tid });

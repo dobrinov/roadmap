@@ -474,6 +474,27 @@ describe('collapsed groups', () => {
     expect(new Set(starts).size).toBeLessThan(starts.length);
   });
 
+  it('two launches a few pixels apart stay joined by a straight line when the lower one has other inputs too', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 31  b\nga Feb 1  a  after b\n## J\nbuild Jan 4 .. Jan 20  o\nga Feb 1  g  after a o\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    expect(l.deps.find((x) => x.from === 'a' && x.to === 'g')!.d).toMatch(/^M([\d.]+) [\d.]+ L\1 [\d.]+$/);
+  });
+
+  it('a line from a launch on the end of a bar never runs back through that bar', () => {
+    // Like the Android app-store submission: a launch on the end of its build, feeding a beta two lines up.
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbeta Feb 1 .. Feb 28  t  after m\n## J\nbuild Jan 4 .. Jan 10  x\n## K\nbuild Jan 11 .. Jan 31  a\nsubmit Feb 1  m  after a\n'.replace('submit', 'ga'));
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const row = l.rows.find((r) => r.segs.some((g) => g.kind === 'bar' && g.itemIds.includes('a')))!;
+    const bar = row.segs.find((g) => g.kind === 'bar' && g.itemIds.includes('a')) as Extract<Seg, { kind: 'bar' }>;
+    const box = { x: bar.x, y: row.y + bar.top, w: bar.w, h: bar.h };
+    const pts = [...l.deps.find((x) => x.to === 't')!.d.matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, ay] = pts[i - 1]!, [bx, by] = pts[i]!;
+      const through = Math.min(ax, bx) < box.x + box.w - 2 && Math.max(ax, bx) > box.x + 2 && Math.min(ay, by) < box.y + box.h - 2 && Math.max(ay, by) > box.y + 2;
+      expect(through).toBe(false);
+    }
+  });
+
   it('dependency lines are straight pieces with rounded corners, and go round work in the way', () => {
     // a ends where c begins on the line below, but b sits on that line in between: the line must not cross b.
     const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 29  a\n## J\nbeta Feb 1 .. Mar 12  b\n## K\nga Mar 1  c  after a\n');

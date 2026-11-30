@@ -145,10 +145,18 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
       entries.push({ x, y: t.top + Math.abs(dx), dir: 'down', cost: 1 }, { x, y: t.bottom - Math.abs(dx), dir: 'up', cost: 1 });
     }
   }
+  // A side that opens straight into something else (the left corner of a launch on the end of a bar opens into the
+  // bar) can't be used: the line would start or end inside it.
+  const inside = (p: Pt) => boxes.some((o) => p[0] > o.x + pad && p[0] < o.x + o.w - pad && p[1] > o.y + pad && p[1] < o.y + o.h - pad);
+  const opensInto = (x: number, y: number, d: Dir) => inside([x + STEP[d][0] * 6, y + STEP[d][1] * 6]);
+  for (let i = exits.length - 1; i >= 0; i--) if (opensInto(exits[i]!.x, exits[i]!.y, exits[i]!.dir)) exits.splice(i, 1);
+  entries = entries.filter((n) => !opensInto(n.x, n.y, OPPOSITE[n.dir]));
   if (ctx.entry) {
     const want = ctx.entry;
-    const kept = entries.filter((n) => n.dir === want.dir && Math.abs(n.x - want.x) < 0.5 && Math.abs(n.y - want.y) < 0.5);
-    entries = kept.length ? kept : [{ ...want, cost: 0 }];
+    // That point, or (on a launch) the spot a few pixels beside its corner that keeps a line from a launch above straight.
+    const kept = entries.filter((n) => n.dir === want.dir && (Math.abs(n.x - want.x) < 0.5 ? Math.abs(n.y - want.y) < 0.5 : t.ms && n.cost === 1));
+    // None (that way in opens into something else): no route this way, so the lines choose another.
+    entries = kept;
   }
 
   const lanes = [...new Set(ctx.lanes ?? [])];
@@ -194,7 +202,13 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
       if (i > 1 && i < pts.length - 1 && lenOf(pts[i - 1]!, pts[i]!) < 4) return;
     }
     let crossings = 0, len = 0;
-    for (let i = 1; i < pts.length; i++) { crossings += hits(pts[i - 1]!, pts[i]!, boxes); len += lenOf(pts[i - 1]!, pts[i]!); }
+    for (let i = 1; i < pts.length; i++) {
+      // Where it touches its own shapes, the margin round a neighbour (a bar a launch sits on) doesn't count.
+      const a = i === 1 ? toward(pts[0]!, pts[1]!, 4) : pts[i - 1]!;
+      const b = i === pts.length - 1 ? toward(pts[i]!, pts[i - 1]!, 4) : pts[i]!;
+      crossings += hits(a, b, boxes);
+      len += lenOf(pts[i - 1]!, pts[i]!);
+    }
     const score = crossings * 700 + len + (pts.length - 2) * 22 + e.cost + n.cost + tangle(pts);
     if (!best || score < best.score) best = { pts, score, crossings };
   };

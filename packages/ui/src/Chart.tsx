@@ -568,8 +568,12 @@ export function Chart(props: ChartProps) {
     if (!it || y === undefined) return null;
     const X = (d: Day) => (d - layout.start) * layout.ppd;
     if (!isEvent(doc, it)) return { x: X(it.end + 1), y };
+    // A launch: just below its diamond (its date label is to its right), where its lines leave from. The handle is
+    // drawn 16px to the right of this point.
     const ms = layout.rows.flatMap((r) => r.segs).find((g): g is Extract<typeof g, { kind: 'ms' }> => g.kind === 'ms' && g.itemId === id);
-    return { x: ms ? msRight(ms, layout.scale) + 2 : X(it.start) + layout.ppd / 2 + 8, y };
+    const cx = ms ? ms.cx : X(it.start) + layout.ppd / 2;
+    const half = ms ? ms.size * 0.72 : 9;
+    return { x: cx - 16, y: y + half + 7 };
   };
   /** Where a phase starts on the chart: its "depends on" handle sits just before it. */
   const startOf = (id: string) => {
