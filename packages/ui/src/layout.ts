@@ -5,7 +5,7 @@ import {
 } from '@gantt/core';
 import { isProblem } from './health';
 
-import { type Box, type DepShape, type Drawn, routeDep, sharedEntries } from './route';
+import { type Box, type DepShape, type Drawn, routeDep } from './route';
 export type { Box, DepShape } from './route';
 export { routeDep } from './route';
 
@@ -54,7 +54,7 @@ export interface Colors { fill: string; border: string; text: string; soft: stri
 export type Seg =
   /** `neutral`: drawn in the theme's quiet grey instead of a phase colour (collapsed groups). */
   | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean; /** Open questions about its work: a "?" on its corner. */ questions?: number; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean; /** Blocked: drawn red, its late badge too. */ blocked?: boolean; /** Waits (directly or further back) on a blocked initiative: a red dashed outline. */ waiting?: boolean }
-  | { kind: 'ms'; cx: number; cy: number; size: number; itemId: string; label: string; tip: string; colors: Colors; tentative: boolean; fixed: boolean; done: boolean; showLabel: boolean; /** Open questions about it: a "?" on its corner. */ questions?: number; neutral?: boolean; /** Joined to the bar it ends and waits on it. */ linked?: boolean; /** Waits on a blocked initiative: a red outline. */ waiting?: boolean; /** Labels to try, longest first, when there is room (see placeLabels). */ labels?: string[] }
+  | { kind: 'ms'; cx: number; cy: number; size: number; itemId: string; label: string; tip: string; colors: Colors; tentative: boolean; fixed: boolean; done: boolean; showLabel: boolean; /** Extra room before its label, where lines to the work that waits on it leave from its right corner. */ lead?: number; /** Open questions about it: a "?" on its corner. */ questions?: number; neutral?: boolean; /** Joined to the bar it ends and waits on it. */ linked?: boolean; /** Waits on a blocked initiative: a red outline. */ waiting?: boolean; /** Labels to try, longest first, when there is room (see placeLabels). */ labels?: string[] }
   | { kind: 'tail'; x: number; w: number; top: number; h: number; itemId: string; label: string; tip: string; /** Blocked work is late in red, not amber. */ blocked?: boolean }
   /** A summary bar, tinted by the worst health of the work under it. */
   | { kind: 'pill'; x: number; w: number; top: number; h: number; tone: Status['tone']; tip: string; pickId?: string }
@@ -217,9 +217,14 @@ function charsFit(width: number, fontPx = 11): number {
 }
 
 /** Where a launch's drawn date label ends (its diamond's right edge when it has none): links and handles start after it. */
-export function msRight(g: { cx: number; size: number; label: string; showLabel: boolean }, k = 1): number {
-  // The label starts 7px after the diamond; 11px text runs about 0.6em a character.
-  return g.cx + g.size / 2 + (g.showLabel ? 7 * k + g.label.length * 11 * k * 0.6 : 0);
+export function msRight(g: { cx: number; size: number; label: string; showLabel: boolean; lead?: number }, k = 1): number {
+  // The label starts 7px after the diamond (more when lines leave from its right corner); 11px text runs about 0.6em a character.
+  return g.cx + g.size / 2 + (g.showLabel ? 7 * k + (g.lead ?? 0) + g.label.length * 11 * k * 0.6 : 0);
+}
+
+/** Where a launch's date label starts. */
+export function msLabelX(g: { cx: number; size: number; lead?: number }, k = 1): number {
+  return g.cx + g.size / 2 + 7 * k + (g.lead ?? 0);
 }
 
 export function fitLabel(text: string, width: number, fontPx = 11): string {
@@ -329,10 +334,17 @@ export function placeLabels(segs: Seg[], k = 1): Seg[] {
   const order = [...ms].sort((p, q) => Number(q.fixed) - Number(p.fixed) || p.cx - q.cx);
   for (const m of order) {
     const a = m.cx + m.size / 2 + 2 * k;
-    const end = (text: string) => m.cx + m.size / 2 + 7 * k + text.length * CHAR_W * k + 4 * k;
+    const end = (text: string) => m.cx + m.size / 2 + 7 * k + (m.lead ?? 0) + text.length * CHAR_W * k + 4 * k;
     const clash = (text: string) => taken.filter((t) => t.owner !== m && sameLine(t.y, m.cy) && t.a < end(text) && a < t.b);
     const options = m.labels?.length ? m.labels : [m.label];
-    const fit = options.find((text) => !clash(text).length);
+    let fit = options.find((text) => !clash(text).length);
+    // No room with the gap before its label (for its lines): the label matters more, so it gives the gap up.
+    if (fit === undefined && m.lead) {
+      const lead = m.lead;
+      m.lead = undefined;
+      fit = options.find((text) => !clash(text).length);
+      if (fit === undefined) m.lead = lead;
+    }
     if (fit === undefined && !m.fixed) { m.showLabel = false; continue; }
     m.label = fit ?? options[options.length - 1]!;
     // An agreed date with no room keeps its date anyway, and a bar it runs over gives up its own label instead.
@@ -428,6 +440,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
    * A launch, labelled with its date. `named` also offers its name for when there is room (see placeLabels):
    * `short` on a row that already names the initiative, `full` (with the initiative's name) on a goal's row.
    */
+  /** Work that something else waits on. */
+  const feeds = new Set(doc.items.flatMap((i) => i.after));
   const msFor = (it: Item, rowH: number, compact: boolean, named: 'none' | 'short' | 'full'): MsSeg => {
     const ph = phaseOf(it);
     const size = sz(compact ? 8 : 12);
@@ -439,6 +453,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
       label: date, labels: named === 'none' ? undefined : [`${name} · ${date}`, date],
       tip: `${itemTitle(doc, it)} · ${whenText(it)}${flagText(it) ? ` · ${flagText(it)}` : ''}`,
       colors: colorsOf(it), tentative: it.tentative, fixed: it.fixed, done: it.done, showLabel: !compact, questions: openQuestions(it),
+      // Something waits on it: room between the diamond and its label for lines to leave from its right corner.
+      lead: !compact && feeds.has(it.id) ? Math.round(12 * k) : undefined,
       // An agreed date at risk is already red or amber; other launches that wait on blocked work get a red outline.
       waiting: !it.fixed && !!waitingOn(it),
     };
@@ -538,7 +554,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         els.push({ start: g.x, end: g.x + g.w, ids: g.itemIds, segs: tail ? [g, tail] : [g] });
       } else if (g.kind === 'ms') {
         // A launch may touch the end of the bar before it.
-        const label = g.showLabel ? 7 + g.label.length * 6.2 * k : 0;
+        const label = g.showLabel ? 7 + (g.lead ?? 0) + g.label.length * 6.2 * k : 0;
         els.push({ start: g.cx, end: g.cx + g.size / 2 + label, ids: [g.itemId], segs: [g] });
       }
     }
@@ -815,7 +831,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         // A diamond reaches about 0.7 of its side above, below and either side of its centre.
         const half = Math.round(g.size * 0.72);
         const cy = r.y + g.cy;
-        shapes.set(g.itemId, { ms: true, l: g.cx - half, r: g.cx + half, cy, top: cy - half, bottom: cy + half });
+        shapes.set(g.itemId, { ms: true, l: g.cx - half, r: g.cx + half, cy, top: cy - half, bottom: cy + half, rightOpen: !!g.lead });
       }
     }
   }
@@ -825,8 +841,10 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     for (const g of r.segs) {
       if (g.kind === 'bar' || g.kind === 'pill' || (g.kind === 'band' && g.variant !== 'track')) obstacles.push({ x: g.x, y: r.y + g.top, w: g.w, h: g.h });
       else if (g.kind === 'ms') {
-        const x = g.cx - g.size / 2 - 1;
-        obstacles.push({ x, y: r.y + g.cy - g.size / 2 - 1, w: (g.showLabel ? msRight(g, k) : g.cx + g.size / 2) - x, h: g.size + 2 });
+        // The diamond and its label apart: a line may leave the diamond's right corner, but not run through the label.
+        const y = r.y + g.cy - g.size / 2 - 1;
+        obstacles.push({ x: g.cx - g.size / 2 - 1, y, w: g.size + 2, h: g.size + 2 });
+        if (g.showLabel) obstacles.push({ x: msLabelX(g, k), y, w: msRight(g, k) - msLabelX(g, k), h: g.size + 2 });
       } else if (g.kind === 'note') obstacles.push({ x: g.x, y: r.y + g.y - 11 * k, w: g.text.length * 6.2 * k, h: 14 * k });
     }
   }
@@ -839,6 +857,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     const n = r.lanes?.count ?? 1;
     for (let i = 1; i < n; i++) laneGaps.push(r.y + (r.h / n) * i);
   }
+  /** The way a line heads as it arrives through each kind of side, as "dx,dy" (to tell which side a line used). */
+  const DIR_OF: Record<string, 'right' | 'left' | 'down' | 'up'> = { '1,0': 'right', '-1,0': 'left', '0,1': 'down', '0,-1': 'up' };
   /** The links to draw, by the work that waits: routed together, so the lines into one item can join. */
   const pending = new Map<string, Array<{ from: string; to: string; blocked: boolean; s: string; ss: DepShape; ts: DepShape }>>();
   if (view.zoom !== 'quarter') {
@@ -873,24 +893,25 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     // same work may share a path; other lines keep off each other.
     for (const [tid, group] of pending) {
       const ts = group[0]!.ts;
-      let chosen: Array<ReturnType<typeof routeDep>> = [];
-      if (group.length === 1) chosen = [routeDep(group[0]!.ss, ts, { obstacles, lanes: laneGaps, drawn, from: group[0]!.s, to: tid })];
-      else {
-        let bestTotal = Infinity;
-        for (const entry of sharedEntries(ts)) {
-          const routes = group.map((g) => routeDep(g.ss, ts, { obstacles, lanes: laneGaps, drawn, from: g.s, to: tid, entry }));
-          const total = routes.reduce((n, r) => n + (r ? r.score : 1e6), 0);
-          if (total < bestTotal) { bestTotal = total; chosen = routes; }
-        }
-      }
-      group.forEach((g, i) => {
-        // A line that can go straight (one piece, no corners) does: nothing reads more simply, even beside a trunk.
-        const own = group.length > 1 ? routeDep(g.ss, ts, { obstacles, lanes: laneGaps, drawn, from: g.s, to: tid }) : null;
-        const route = own && (own.pts.length === 2 && own.crossings === 0 || !chosen[i]) ? own : chosen[i];
-        if (!route) return;
+      const free = (g: (typeof group)[number]) => routeDep(g.ss, ts, { obstacles, lanes: laneGaps, drawn, from: g.s, to: tid });
+      const push = (g: (typeof group)[number], route: NonNullable<ReturnType<typeof routeDep>>) => {
         deps.push({ from: g.from, to: g.to, blocked: g.blocked, d: route.d, mid: route.mid, end: route.end });
         for (let j = 1; j < route.pts.length; j++) drawn.push({ a: route.pts[j - 1]!, b: route.pts[j]!, from: g.s, to: tid });
-      });
+      };
+      // A line that can go straight (one piece, no corners) does: nothing reads more simply. On a launch, the corner it
+      // arrives at is then its own (it may meet the diamond a little off the corner), and other lines come in another way.
+      const rest: typeof group = [];
+      const taken = new Set<'right' | 'left' | 'down' | 'up'>();
+      for (const g of group) {
+        const own = group.length > 1 ? free(g) : null;
+        if (own && own.pts.length === 2 && own.crossings === 0) { push(g, own); if (ts.ms) taken.add(DIR_OF[`${Math.round(own.end.dx)},${Math.round(own.end.dy)}`]!); } else rest.push(g);
+      }
+      // Each other line takes its own best side. A side has one connection point, so lines that pick the same side
+      // meet there and join; a side a straight line arrives at stays its own.
+      for (const g of rest) {
+        const r = routeDep(g.ss, ts, { obstacles, lanes: laneGaps, drawn, from: g.s, to: tid, avoid: [...taken] }) ?? free(g);
+        if (r) push(g, r);
+      }
     }
   }
 

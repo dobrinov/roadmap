@@ -5,7 +5,11 @@
 export interface Box { x: number; y: number; w: number; h: number }
 
 /** A phase's bar or a launch's diamond, as a link sees it: its left and right ends, its middle line, top and bottom. */
-export interface DepShape { ms: boolean; l: number; r: number; cy: number; top: number; bottom: number }
+export interface DepShape {
+  ms: boolean; l: number; r: number; cy: number; top: number; bottom: number;
+  /** A launch with room before its label: lines may leave from its right corner. */
+  rightOpen?: boolean;
+}
 
 export type Pt = [number, number];
 /** Which way a line heads where it leaves or arrives. */
@@ -88,7 +92,12 @@ const STEP: Record<Dir, Pt> = { left: [-1, 0], right: [1, 0], up: [0, -1], down:
  */
 export function sides(x: DepShape): Array<{ side: 'left' | 'right' | 'top' | 'bottom'; x: number; y: number; out: Dir }> {
   const cx = (x.l + x.r) / 2;
-  if (x.ms) return [{ side: 'left', x: x.l, y: x.cy, out: 'left' }, { side: 'top', x: cx, y: x.top, out: 'up' }, { side: 'bottom', x: cx, y: x.bottom, out: 'down' }];
+  if (x.ms) {
+    return [
+      { side: 'left', x: x.l, y: x.cy, out: 'left' }, { side: 'top', x: cx, y: x.top, out: 'up' }, { side: 'bottom', x: cx, y: x.bottom, out: 'down' },
+      ...(x.rightOpen ? [{ side: 'right' as const, x: x.r, y: x.cy, out: 'right' as const }] : []),
+    ];
+  }
   const inset = Math.min(18, (x.r - x.l) / 2);
   return [
     { side: 'left', x: x.l, y: x.cy, out: 'left' }, { side: 'right', x: x.r, y: x.cy, out: 'right' },
@@ -100,11 +109,13 @@ const OPPOSITE: Record<Dir, Dir> = { left: 'right', right: 'left', up: 'down', d
 
 /** How much less natural each side is for leaving (work flows out of its end) and for arriving (into its start). */
 const EXIT_COST = { right: 0, bottom: 6, top: 24, left: 40 } as const;
+/** A launch: out of its right corner (when its label leaves room) towards later work, else down or up. */
+const MS_EXIT_COST = { right: 0, bottom: 26, top: 32, left: 40 } as const;
 const ENTRY_COST = { left: 0, top: 6, bottom: 24, right: 40 } as const;
 
 /** The ways into a shape, one per side: lines into it from several places can share one. */
 export function sharedEntries(t: DepShape): Array<{ x: number; y: number; dir: Dir }> {
-  return sides(t).map((p) => ({ x: p.x, y: p.y, dir: OPPOSITE[p.out] }));
+  return sides(t).filter((p) => !(t.ms && p.side === 'right')).map((p) => ({ x: p.x, y: p.y, dir: OPPOSITE[p.out] }));
 }
 
 /**
@@ -120,8 +131,12 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
   from?: string; to?: string;
   /** Arrive here (one of `sharedEntries(t)`), so lines into `t` from several places join into one. */
   entry?: { x: number; y: number; dir: Dir };
+  /** Don't arrive heading these ways (a side another line keeps for itself). */
+  avoid?: Dir[];
 } = {}): Route | null {
   const OUT = 10, MIN = 5, pad = 2;
+  /** How much of each end may touch a neighbour's margin (a bar a launch sits on reaches past its corners as the chart scales up). */
+  const edge = Math.max(4, ((s.bottom - s.top) + (t.bottom - t.top)) / 4);
   /** How far before the work a line turns towards it: room for its arrowhead and a rounded corner. */
   const IN = 18;
   // A shape's own box: a launch's starts at its diamond (and runs on over its label); a bar's spans the bar. A bar a
@@ -134,8 +149,8 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
   // Its own two shapes (with a launch's label) aren't in the way: it starts and ends on them.
   const boxes = (ctx.obstacles ?? []).filter((o) => !covers(o, s) && !covers(o, t)).map((o) => ({ x: o.x - pad, y: o.y - pad, w: o.w + pad * 2, h: o.h + pad * 2 }));
 
-  const exits = sides(s).map((p) => ({ x: p.x, y: p.y, dir: p.out, cost: EXIT_COST[p.side] }));
-  let entries: Array<{ x: number; y: number; dir: Dir; cost: number }> = sides(t).map((p) => ({ x: p.x, y: p.y, dir: OPPOSITE[p.out], cost: ENTRY_COST[p.side] }));
+  const exits = sides(s).map((p) => ({ x: p.x, y: p.y, dir: p.out, cost: (s.ms ? MS_EXIT_COST : EXIT_COST)[p.side] }));
+  let entries: Array<{ x: number; y: number; dir: Dir; cost: number }> = sides(t).filter((p) => !(t.ms && p.side === 'right')).map((p) => ({ x: p.x, y: p.y, dir: OPPOSITE[p.out], cost: ENTRY_COST[p.side] }));
   // Two launches a few pixels apart (one drawn at the end of its bar): meet on the slope of the lower one's corner,
   // so the line between them is straight instead of jogging.
   if (s.ms && t.ms) {
@@ -151,6 +166,7 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
   const opensInto = (x: number, y: number, d: Dir) => inside([x + STEP[d][0] * 6, y + STEP[d][1] * 6]);
   for (let i = exits.length - 1; i >= 0; i--) if (opensInto(exits[i]!.x, exits[i]!.y, exits[i]!.dir)) exits.splice(i, 1);
   entries = entries.filter((n) => !opensInto(n.x, n.y, OPPOSITE[n.dir]));
+  if (ctx.avoid?.length) entries = entries.filter((n) => !ctx.avoid!.includes(n.dir));
   if (ctx.entry) {
     const want = ctx.entry;
     // That point, or (on a launch) the spot a few pixels beside its corner that keeps a line from a launch above straight.
@@ -197,15 +213,15 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
       const d = dirOf(pts[i - 1]!, pts[i]!);
       if (!d) return;
       if (i === 1 && (d !== e.dir || lenOf(pts[0]!, pts[1]!) < MIN)) return;
-      if (i === pts.length - 1 && (d !== n.dir || (pts.length > 2 && lenOf(pts[i - 1]!, pts[i]!) < (d === 'left' || d === 'right' ? IN : 14)))) return;
+      if (i === pts.length - 1 && (d !== n.dir || (pts.length > 2 && lenOf(pts[i - 1]!, pts[i]!) < (d === 'left' || d === 'right' ? IN : 12)))) return;
       if (i > 1 && dirOf(pts[i - 2]!, pts[i - 1]!) === OPPOSITE[d]) return;
       if (i > 1 && i < pts.length - 1 && lenOf(pts[i - 1]!, pts[i]!) < 4) return;
     }
     let crossings = 0, len = 0;
     for (let i = 1; i < pts.length; i++) {
       // Where it touches its own shapes, the margin round a neighbour (a bar a launch sits on) doesn't count.
-      const a = i === 1 ? toward(pts[0]!, pts[1]!, 4) : pts[i - 1]!;
-      const b = i === pts.length - 1 ? toward(pts[i]!, pts[i - 1]!, 4) : pts[i]!;
+      const a = i === 1 ? toward(pts[0]!, pts[1]!, edge) : pts[i - 1]!;
+      const b = i === pts.length - 1 ? toward(pts[i]!, pts[i - 1]!, edge) : pts[i]!;
       crossings += hits(a, b, boxes);
       len += lenOf(pts[i - 1]!, pts[i]!);
     }
@@ -219,7 +235,7 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
       for (const n of entries) {
         const E: Pt = [e.x, e.y], N: Pt = [n.x, n.y];
         // A little way out of its side, and a little way before the side it arrives at.
-        const A = step(E, e.dir, OUT), B = step(N, OPPOSITE[n.dir], IN);
+        const A = step(E, e.dir, OUT), B = step(N, OPPOSITE[n.dir], n.dir === 'left' || n.dir === 'right' ? IN : 14);
         const via = (mid: Pt[]) => consider([E, A, ...mid, B, N], e, n);
         consider([E, N], e, n);
         consider([E, [N[0], E[1]], N], e, n);

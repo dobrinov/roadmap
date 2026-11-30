@@ -573,6 +573,8 @@ export function Chart(props: ChartProps) {
     const ms = layout.rows.flatMap((r) => r.segs).find((g): g is Extract<typeof g, { kind: 'ms' }> => g.kind === 'ms' && g.itemId === id);
     const cx = ms ? ms.cx : X(it.start) + layout.ppd / 2;
     const half = ms ? ms.size * 0.72 : 9;
+    // With room before its label (it feeds other work), the handle sits in that gap, by its right corner.
+    if (ms?.lead) return { x: ms.cx + ms.size / 2 + (7 * layout.scale + ms.lead) / 2 - 16, y };
     return { x: cx - 16, y: y + half + 7 };
   };
   /** Where a phase starts on the chart: its "depends on" handle sits just before it. */

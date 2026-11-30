@@ -120,8 +120,9 @@ describe('launch labels', () => {
     expect(ms.showLabel).toBe(true);
     const end = msRight(ms, l.scale);
     const dep = l.deps.find((x) => x.from === 'one-ga' && x.to === 'two-build')!;
-    expect(Number(/^M([\d.]+)/.exec(dep.d)![1])).toBe(ms.cx);
-    expect(end).toBeGreaterThan(ms.cx);
+    // From its right corner, in the room before its label: not from after the label.
+    expect(Number(/^M([\d.]+)/.exec(dep.d)![1])).toBeLessThan(end - 20);
+    expect(Number(/^M([\d.]+)/.exec(dep.d)![1])).toBeGreaterThan(ms.cx);
     const note = row.segs.find((g) => g.kind === 'note') as { x: number };
     expect(note.x).toBeGreaterThanOrEqual(end + 26);
   });
@@ -414,12 +415,12 @@ describe('collapsed groups', () => {
     expect(Number(m[3])).toBeLessThan(l.itemY.get('g')!);
   });
 
-  it('from a launch to later work on another line: down from its corner, then into the left of the work', () => {
+  it('from a launch to later work on another line: out of its right corner, down, then into the left of the work', () => {
     const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nga Feb 1  a\n## J\nbuild Mar 1 .. Mar 26  g  after a\n');
     const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
     const dep = l.deps.find((x) => x.to === 'g')!;
-    // Down from the corner, one rounded corner, then along into the bar's start.
-    expect(dep.d).toMatch(/^M([\d.]+) [\d.]+ L\1 [\d.]+ Q[\d. ]+ L[\d.]+ [\d.]+$/);
+    // Out of the right corner, down, then along into the bar's start: straight pieces, rounded corners.
+    expect(dep.d).toMatch(/^M[\d.]+ ([\d.]+) L[\d.]+ \1 Q[\d. ]+ L([\d.]+) [\d.]+ Q[\d. ]+ L[\d.]+ [\d.]+$/);
   });
 
   it('two launches a few pixels apart (one at the end of its bar) are joined by one straight line', () => {
@@ -493,6 +494,20 @@ describe('collapsed groups', () => {
       const through = Math.min(ax, bx) < box.x + box.w - 2 && Math.max(ax, bx) > box.x + 2 && Math.min(ay, by) < box.y + box.h - 2 && Math.max(ay, by) > box.y + 2;
       expect(through).toBe(false);
     }
+  });
+
+  it('a launch that feeds later work makes room before its label, and its line can leave from its right corner', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 20  b\nga Jan 21  m  after b\n## J\nbuild Feb 15 .. Mar 5  t  after m\n## K\nga Jan 21  n\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const seg = (id: string) => l.rows.flatMap((r) => r.segs.map((g) => ({ g, r }))).find(({ g }) => g.kind === 'ms' && g.itemId === id)!;
+    const m = seg('m'), n = seg('n');
+    // m feeds t: its label sits further from its diamond than n's, which feeds nothing.
+    expect((m.g as Extract<Seg, { kind: 'ms' }>).lead).toBeGreaterThan(0);
+    expect((n.g as Extract<Seg, { kind: 'ms' }>).lead).toBeUndefined();
+    const ms = m.g as Extract<Seg, { kind: 'ms' }>;
+    const start = /^M([\d.]+) ([\d.]+)/.exec(l.deps.find((x) => x.from === 'm')!.d)!;
+    expect(Number(start[1])).toBeCloseTo(ms.cx + Math.round(ms.size * 0.72), 0);
+    expect(Number(start[2])).toBe(m.r.y + ms.cy);
   });
 
   it('dependency lines are straight pieces with rounded corners, and go round work in the way', () => {
