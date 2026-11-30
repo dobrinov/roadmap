@@ -6,8 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
-## 0.2.0 — 2026-11-28
+## 0.2.0 — 2026-11-30
 
+- **Claude works through Claude Code on your computer.** No API key: install Claude Code and sign in with your Claude account. Until it's connected, a small **Claude not connected** chip in the top bar shows you how, and the Claude features stay out of the way.
+- **Installers have the version in their name**, so you can tell which one you downloaded.
 - **Plans are saved as `.roadmap`.** New plans get the `.roadmap` extension. Existing `.plan` and `.gantt` files still open.
 - **Dates land in the right year.** A date written without a year now goes where it falls inside the plan's dates, so "Nov .. Dec 2027" and "Nov 9 .. Feb 2" mean what you'd expect. The plan warns when work falls outside the chart, or is marked done but hasn't started yet.
 - **Date fields in the phase card** read dates the same way the file does, and end dates always land after their start.
