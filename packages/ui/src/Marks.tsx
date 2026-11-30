@@ -293,7 +293,8 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer }: { 
         return (
           <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : hot ? 1 : 0.6}>
             <path d={d.d} strokeWidth={direct(d) ? 2 : undefined} />
-            {d.end && <Arrow end={d.end} color={c} size={direct(d) ? 5 : 4.2} />}
+            {/* One size for every arrowhead: the selection's own links stand out by their heavier line alone. */}
+            {d.end && <Arrow end={d.end} color={c} size={4.6} />}
           </g>
         );
       })}
