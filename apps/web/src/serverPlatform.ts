@@ -74,6 +74,22 @@ export function createServerPlatform(options: { apiBase: string }): Platform {
   };
   const linked = (ref: string) => ref.replace(/^(\.\/)+/, '').split('/').pop()!;
 
+  /**
+   * Brings a plan from this computer onto the server. When the same plan is already here, and the file is it
+   * or an earlier version of it (someone opening their file again after editing it here), that plan opens with
+   * its latest changes instead of a copy. A different file with the same name becomes a "-2" copy.
+   */
+  const same = (a: string, b: string) => a.replace(/\r\n/g, '\n').trimEnd() === b.replace(/\r\n/g, '\n').trimEnd();
+  async function bringIn(name: string, text: string): Promise<PlanFile | null> {
+    const here = await api<Plan>(`/file?path=${enc(name)}`).catch(() => null);
+    if (here) {
+      const earlier = same(here.text, text)
+        || (await api<{ revisions: Revision[] }>(`/history?path=${enc(name)}`).catch(() => ({ revisions: [] }))).revisions.some((r) => same(r.text, text));
+      if (earlier) { remember(here.path); return loaded(here); }
+    }
+    return platform.createFile(name, text);
+  }
+
   const platform: Platform = {
     ...base,
 
@@ -81,7 +97,7 @@ export function createServerPlatform(options: { apiBase: string }): Platform {
       // Bring a plan file from this computer onto the server.
       const [f] = await pickPlanFiles();
       if (!f) return null;
-      return this.createFile(f.name, f.text);
+      return bringIn(f.name, f.text);
     },
     async restore() {
       let last: string | null = null;
@@ -119,7 +135,7 @@ export function createServerPlatform(options: { apiBase: string }): Platform {
       const picked = await pickPlanFiles(true);
       const out = [];
       for (const f of picked) {
-        const plan = await this.createFile(f.name, f.text);
+        const plan = await bringIn(f.name, f.text);
         if (plan) out.push({ path: plan.path, name: plan.path, title: parse(plan.text).title });
       }
       return out;
