@@ -4,7 +4,7 @@ import {
   itemTitle, parse, parseIso, statusOf,
 } from '@gantt/core';
 import { Chart } from './Chart';
-import { computeLayout, isUndecidedVision, setZoom, toggleGroupStepwise, type ViewState, type Zoom } from './layout';
+import { computeLayout, isUndecidedVision, setZoom, toggleGroup, type ViewState, type Zoom } from './layout';
 import type { Platform, Revision } from './platform';
 import type { Theme } from './theme';
 import { Icon } from './icons';
@@ -262,7 +262,7 @@ function SlideChart({ doc, issues, theme, start, fitHeight }: { doc: Doc; issues
   return (
     <div className="slide-chart" ref={box} style={{ height: layout.height + CHART_CHROME }}>
       <Chart doc={doc} layout={layout} theme={theme} issues={issues} allDeps={false} readOnly scrollToToday={false}
-        selected={selected} onSelect={setSelected} onToggle={(id) => setView((v) => toggleGroupStepwise(v, id))} />
+        selected={selected} onSelect={setSelected} onToggle={(id) => setView((v) => toggleGroup(v, id))} />
     </div>
   );
 }

@@ -6,7 +6,7 @@ import {
 } from '@gantt/core';
 import { LogAsk } from './LogAsk';
 import { Chart } from './Chart';
-import { collapseGoals, computeLayout, defaultView, screenScale, setAllGroups, setZoom, toggleGroupStepwise, type ViewState, type Zoom } from './layout';
+import { computeLayout, defaultView, screenScale, setAllGroups, setZoom, toggleGroup, type ViewState, type Zoom } from './layout';
 import type { PlanFile, Platform, SaveMeta, Settings } from './platform';
 import { applyTheme, themeFor } from './theme';
 import { Icon } from './icons';
@@ -188,9 +188,7 @@ function Workspace({ platform }: { platform: Platform }) {
     const saved = loadView(f.path);
     setAllDeps(!!saved.allDeps);
     setCompare(!spaceFile && !!saved.compare);
-    // Month view always starts with every goal folded (see toggleGroupStepwise).
-    const start = (v: ViewState) => (v.zoom === 'month' ? collapseGoals(v) : v);
-    if (spaceFile) setView(start(withSaved({ zoom: 'month', collapsed: {}, collapseByDefault: true, hiddenPhases: {}, company: true }, saved)));
+    if (spaceFile) setView(withSaved({ zoom: 'month', collapsed: {}, collapseByDefault: true, hiddenPhases: {}, company: true }, saved));
     else {
       const d = parse(f.text);
       const v = { ...defaultView(d), editable: true };
@@ -200,7 +198,7 @@ function Workspace({ platform }: { platform: Platform }) {
       // A new or small plan opens with everything showing.
       if (d.initiatives.length <= 6) v.collapseByDefault = false;
       // Drilling down keeps its focus; otherwise the saved view wins.
-      setView(focus ? { ...withSaved(v, { ...saved, collapsed: undefined, collapseByDefault: undefined }), collapsed: v.collapsed } : start(withSaved(v, saved)));
+      setView(focus ? { ...withSaved(v, { ...saved, collapsed: undefined, collapseByDefault: undefined }), collapsed: v.collapsed } : withSaved(v, saved));
     }
     setSelected(null);
     setSide(null);
@@ -826,7 +824,7 @@ function Workspace({ platform }: { platform: Platform }) {
           <Chart
             doc={doc} layout={layout} theme={theme} issues={issues} allDeps={allDeps}
             selected={selected} onSelect={select}
-            onToggle={(id) => setView((v) => toggleGroupStepwise(v, id))}
+            onToggle={(id) => setView((v) => toggleGroup(v, id))}
             onToggleAll={(collapse) => setView((v) => setAllGroups(v, collapse))}
             onOpenGroup={company ? (id) => { const t = id.startsWith('plan:') ? id.slice(5) : company.teamOfVision.get(id); if (t) openTeam(t); } : undefined}
             canOpenGroup={company ? (id) => id.startsWith('plan:') || company.teamOfVision.has(id) : undefined}
