@@ -68,6 +68,8 @@ export interface Row {
   y: number;
   h: number;
   title: string;
+  /** Goal and initiative rows: their short description (`> …` under the heading), shown when you hover the name. */
+  description?: string;
   status?: Status;
   canToggle: boolean;
   expanded: boolean;
@@ -690,7 +692,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
       spots = spotsFor(items);
     }
     rows.push({
-      key: `v:${v.id}`, kind: 'vision', depth: 0, y, h, title: v.title, canToggle, expanded, undecided, visionId: v.id,
+      key: `v:${v.id}`, kind: 'vision', depth: 0, y, h, title: v.title, description: v.description, canToggle, expanded, undecided, visionId: v.id,
       ...(undecided ? { status: { tone: 'maybe', text: 'Ideas we have not committed to yet' } as Status } : parentStatus(v.initiatives, items)), segs, spots, itemIds: items.map((it) => it.id), line: v.line,
     });
     if (!expanded) for (const it of items) { itemY.set(it.id, y + h / 2); collapsedIn.set(it.id, v.id); }
@@ -761,7 +763,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         isegs = [...isegs, { kind: 'note', x, y: Math.min(ih, baseH) / 2 + 4 * k, text, tone: 'risk', tip: `${ini.title} is blocked: ${reason}` }];
       }
       rows.push({
-        key: `i:${ini.id}`, kind: 'initiative', depth: 1, y, h: ih, title: ini.title, canToggle: false, expanded: false, undecided: !!ini.maybe, blocked: ini.blocked?.reason, lanes: lanesInfo,
+        key: `i:${ini.id}`, kind: 'initiative', depth: 1, y, h: ih, title: ini.title, description: ini.description, canToggle: false, expanded: false, undecided: !!ini.maybe, blocked: ini.blocked?.reason, lanes: lanesInfo,
         visionId: v.id, initiativeId: ini.id, ...initiativeProblems(ini), segs: isegs, line: ini.line,
       });
       if (!week || company) for (const it of ini.items) itemY.set(it.id, y + baseH / 2 + (laneOf.get(it.id) ?? 0) * LANE);

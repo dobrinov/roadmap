@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addQuestion, deleteItem, insertItem, moveItem, parse, removeQuestion, setQuestion } from '../src';
+import { addQuestion, deleteItem, insertItem, moveItem, parse, removeQuestion, setDescription, setQuestion } from '../src';
 
 const PLAN = 'plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 29  b\nga Feb 1  g  after b\n## J\nbeta Mar 1 .. Mar 26  j\n';
 
@@ -50,5 +50,36 @@ describe('questions', () => {
     const added = insertItem(d, d.initiatives[0]!.id, { phase: 'beta', start: d.itemById.get('g')!.start + 7, end: d.itemById.get('g')!.start + 20 });
     const al = added.text.split('\n');
     expect(al.findIndex((l) => l.includes(added.id))).toBe(al.findIndex((l) => l.includes('question g')) + 1);
+  });
+});
+
+describe('descriptions', () => {
+  const P = 'plan "A"\nrange Jan 2027 .. Jun 2027\n\n# Cards everywhere\n> Pay with your card wherever you shop.\n## Wallets\n> Add cards to Apple and Google wallets\n> from the app.\nbuild Jan 4 .. Jan 29  b\n';
+  it('reads a description under a goal and an initiative, joining its lines', () => {
+    const d = parse(P);
+    expect(d.diagnostics).toEqual([]);
+    expect(d.visions[0]!.description).toBe('Pay with your card wherever you shop.');
+    expect(d.initiatives[0]!.description).toBe('Add cards to Apple and Google wallets from the app.');
+    expect(d.items).toHaveLength(1);
+  });
+
+  it('warns about a description that is not under a heading', () => {
+    expect(parse(P + '> Stray\n').diagnostics.map((x) => x.message)).toEqual([expect.stringContaining('right under the heading')]);
+  });
+
+  it('sets, replaces and removes a description', () => {
+    const d = parse(P);
+    const t = setDescription(d, `#${d.initiatives[0]!.id}`, 'Wallets for  everyone');
+    expect(t.split('\n').slice(5, 8)).toEqual(['## Wallets', '> Wallets for everyone', 'build Jan 4 .. Jan 29  b']);
+    expect(parse(setDescription(parse(t), `#${d.initiatives[0]!.id}`, null)).initiatives[0]!.description).toBeUndefined();
+    const g = setDescription(parse('plan "A"\n# G\n## I\n'), '@g', 'Why it matters');
+    expect(g).toBe('plan "A"\n# G\n> Why it matters\n## I\n');
+  });
+
+  it('a new phase in an empty initiative goes under its description', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n# G\n## I\n> About it\n');
+    const r = insertItem(d, d.initiatives[0]!.id, { phase: 'build', start: d.refDay + 10, end: d.refDay + 20 });
+    expect(r.text.split('\n')[4]).toBe('> About it');
+    expect(parse(r.text).initiatives[0]!.description).toBe('About it');
   });
 });

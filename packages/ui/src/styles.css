@@ -734,3 +734,7 @@ button.link.strong { color: var(--text); font-weight: 600; }
 .setup-steps li.done::marker { color: var(--ok); }
 .setup-steps li.now { color: var(--text); }
 .setup-steps button.link { color: var(--text); text-decoration: underline; min-height: 0; }
+
+/* A goal's or initiative's short description. */
+.about-field { width: 100%; resize: vertical; padding: 7px 10px; min-height: 44px; font: inherit; font-size: 13px; line-height: 18px; }
+.popover-about { margin: 2px 0 0; font-size: 12px; line-height: 18px; color: var(--muted); }

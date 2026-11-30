@@ -851,6 +851,7 @@ export function Chart(props: ChartProps) {
                 <button className="icon-btn close-btn" aria-label="Close" onClick={() => props.onSelect(null)}><Icon name="close" size={16} strokeWidth={1.75} /></button>
               </div>
               <div className="popover-title">{ini.title}</div>
+              {ini.description && <p className="popover-about">{ini.description}</p>}
               <div className="popover-when">{iniPop.when}</div>
               {iniPop.facts.length > 0 && (
                 <dl className="facts">
@@ -1068,8 +1069,9 @@ function Label({ row, theme, onToggle, onOpen, openLabel = 'Open', onLanes, defa
             onFocus={(e) => e.currentTarget.select()} onPointerDown={(e) => e.stopPropagation()}
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') finish(e.currentTarget.value); else if (e.key === 'Escape') finish(null); }}
             onBlur={(e) => finish(e.currentTarget.value)} />
-        : select ? <button className="label-text label-btn" onClick={select} onDoubleClick={onRename ? () => setEditing(true) : undefined} title={onRename ? 'Double-click to rename' : undefined}>{row.title}</button>
-        : <span className="label-text">{row.title}</span>}
+        : select ? <button className="label-text label-btn" onClick={select} onDoubleClick={onRename ? () => setEditing(true) : undefined}
+            title={row.description ?? (onRename ? 'Double-click to rename' : undefined)}>{row.title}</button>
+        : <span className="label-text" title={row.description}>{row.title}</span>}
       {row.blocked !== undefined && <span className="blocked-tag" tabIndex={0} data-tip={row.blocked ? `Blocked: ${row.blocked}` : 'Blocked (no reason given)'}>Blocked</span>}
       {onLanes && row.lanes && <LanesMenu row={row} defaultMode={defaultLanes} onLanes={onLanes} />}
       {team && <button className="team-tag" title={`From ${team.name}. Click to open that plan.`} onClick={(e) => { e.stopPropagation(); team.open(); }}>{team.name}</button>}

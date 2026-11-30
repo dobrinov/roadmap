@@ -81,6 +81,8 @@ export interface MaybeWindow {
 export interface Initiative {
   id: string;
   title: string;
+  /** A short description: `> …` lines right under its heading. */
+  description?: string;
   line: number;
   visionId: string;
   items: Item[];
@@ -106,6 +108,8 @@ export const LANE_MODES: LaneMode[] = ['auto', 'one', 'split'];
 export interface Vision {
   id: string;
   title: string;
+  /** A short description: `> …` lines right under its heading. */
+  description?: string;
   line: number;
   initiatives: Initiative[];
 }

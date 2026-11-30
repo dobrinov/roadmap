@@ -353,9 +353,18 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
   };
 
   const sections: Doc['sections'] = [];
+  /** The goal or initiative whose heading came just before (only description lines since): where a `> …` line goes. */
+  let describing: { description?: string } | undefined;
   lines.forEach((raw, ln) => {
     const trimmed = raw.trim();
     if (!trimmed || trimmed.startsWith('//')) return;
+    if (trimmed.startsWith('>')) {
+      const t = trimmed.slice(1).trim();
+      if (!describing) diag(ln, 'A description (> …) goes on the line right under the heading of a goal (#) or an initiative (##)', 'warning');
+      else if (t) describing.description = describing.description ? `${describing.description} ${t}` : t;
+      return;
+    }
+    describing = undefined;
     const heading = /^(#{1,2})\s+(.*)$/.exec(trimmed);
     if (heading) {
       const level = heading[1]!.length;
@@ -365,6 +374,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
         visions.push(vision);
         sections[sections.length - 1]?.visionIds.push(vision.id);
         initiative = undefined;
+        describing = vision;
       } else {
         const v = ensureVision(ln);
         const flags = headingFlags(titleText, phaseById);
@@ -403,6 +413,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
         initiative = { id: headingId(slugify(titleText)), title: titleText, line: ln, visionId: v.id, items: [], maybe, blocked, lanes: iniLanes, window, skips };
         v.initiatives.push(initiative);
         initiatives.push(initiative);
+        describing = initiative;
       }
       return;
     }

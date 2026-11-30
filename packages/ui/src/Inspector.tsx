@@ -4,7 +4,7 @@ import {
   type Day, type Doc, type Initiative, type Issue, type Item, type LaneMode,
   addDependency, addInitiative, blockedItems, deleteInitiative, deleteItem, deleteVision, movableVisions, moveVisionBy, moveInitiativeBy, setItemLane, dependentsOf, docRange, docToday,
   formatShort, insertItem, isEvent, itemTitle, moveInitiative, openBefore, parse, readDate, removeDependency,
-  renameInitiative, renameVision, setBlocked, setDone, setDoneWithBefore, setFixed, setInitiativeWindow, setItemBy, setItemDates,
+  renameInitiative, renameVision, setBlocked, setDescription, setDone, setDoneWithBefore, setFixed, setInitiativeWindow, setItemBy, setItemDates,
   setItemLabel, setLanes, shiftItem, ymd, linkClash, waitsOn, whatWaitsOn,
 } from '@gantt/core';
 import { Icon } from './icons';
@@ -58,6 +58,17 @@ function TextField({ value, label, placeholder, onCommit, id }: { value: string;
     <input id={id} value={draft} aria-label={label} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)}
       onBlur={() => { if (draft.trim() !== value) onCommit(draft.trim()); }}
       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setDraft(value); e.stopPropagation(); } }} />
+  );
+}
+
+/** A short description: a few lines of text, saved when you leave the field. */
+function DescriptionField({ value, onCommit, id, placeholder }: { value: string; onCommit: (v: string) => void; id: string; placeholder: string }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <textarea id={id} rows={2} className="about-field" value={draft} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => { const t = draft.replace(/\s+/g, ' ').trim(); if (t !== value) onCommit(t); }}
+      onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); } if (e.key === 'Escape') { setDraft(value); e.stopPropagation(); } }} />
   );
 }
 
@@ -360,6 +371,10 @@ function InitiativePanel({ doc, ini, issues, commit, select, onOptions, onClose 
       <div className="field"><label htmlFor="f-ini-title">Name</label>
         <TextField id="f-ini-title" value={ini.title} label="Name" onCommit={(v) => v && commit(renameInitiative(doc, ini.id, v), `Renamed ${ini.title} to ${v}`, (d) => { const x = d.initiatives.find((i) => i.line === ini.line); return x ? `#${x.id}` : null; })} />
       </div>
+      <div className="field"><label htmlFor="f-ini-about">Description</label>
+        <DescriptionField id="f-ini-about" value={ini.description ?? ''} placeholder="What it is and why it matters, in a sentence or two"
+          onCommit={(t) => commit(setDescription(doc, `#${ini.id}`, t), t ? `Described ${ini.title}` : `Removed the description of ${ini.title}`, () => `#${ini.id}`)} />
+      </div>
       {ini.maybe && (
         <div className="callout note"><b>Undecided</b>
           <span>{ini.maybe.text ? `Maybe ${ini.maybe.text}.` : 'No date yet.'} It stays out of the plan’s checks until you commit to it.</span>
@@ -440,6 +455,12 @@ function VisionPanel({ doc, visionId, commit, onClose }: { doc: Doc; visionId: s
           ? <TextField id="f-v-title" value={v.title} label="Name" onCommit={(t) => t && commit(renameVision(doc, v.id, t), `Renamed the goal to ${t}`, (d) => { const x = d.visions.find((y) => y.line === v.line); return x ? `@${x.id}` : null; })} />
           : <span>{v.title}</span>}
       </div>
+      {editable
+        ? <div className="field"><label htmlFor="f-v-about">Description</label>
+            <DescriptionField id="f-v-about" value={v.description ?? ''} placeholder="The outcome you’re after, in a sentence or two"
+              onCommit={(t) => commit(setDescription(doc, `@${v.id}`, t), t ? `Described ${v.title}` : `Removed the description of ${v.title}`, () => `@${v.id}`)} />
+          </div>
+        : v.description && <p className="small">{v.description}</p>}
       <p className="muted small">A goal is the outcome you’re after. The initiatives under it are the ways you’ll get there.</p>
       <div><button className="small" onClick={add}><Icon name="plus" size={12} /> Add initiative</button></div>
       {editable && movable.length > 1 && i >= 0 && (

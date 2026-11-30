@@ -70,6 +70,17 @@ An initiative that never has one of the required phases (a calendar date, a cont
 ## Card controls  no beta ga
 ```
 
+A goal or an initiative can have a short description, on a `>` line right under its heading (several `>` lines are read as one description):
+
+```
+# Cards that work everywhere
+> Customers can pay with their card wherever they shop.
+## Spend cards in mobile wallets
+> Add cards to Apple Pay and Google Pay straight from the app.
+```
+
+Hover a goal's or an initiative's name on the chart to read it; write or change it in the side panel (click the name).
+
 - `# Title` starts a **vision**, a long-term goal.
 - `## Title` starts an **initiative**, a way of reaching the vision. Initiatives can overlap in time.
 - `## Title maybe Jan .. Mar` is an **undecided** initiative with a rough window. Use `## Title maybe` when there's no date at all.

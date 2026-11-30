@@ -295,7 +295,7 @@ export function insertItem(doc: Doc, initiativeId: string, spec: NewItem): { tex
   const line = alignItemLine(d, -1, parts.join('  '), [whenAt, whenAt + when.length], ini.id);
   const later = ini.items.filter((i) => i.start > spec.start).sort((a, b) => a.line - b.line)[0];
   const last = ini.items.reduce<Item | undefined>((a, x) => (!a || x.line > a.line ? x : a), undefined);
-  const at = later ? later.line : last ? last.line + 1 + questionsUnder(d, last) : ini.line + 1;
+  const at = later ? later.line : last ? last.line + 1 + questionsUnder(d, last) : ini.line + 1 + descriptionLines(d, ini.line);
   const lines = text.split(/\r?\n/);
   lines.splice(at, 0, line);
   return { text: lines.join('\n'), id };
@@ -351,6 +351,26 @@ function appendToVision(doc: Doc, visionId: string, add: string[]): { text: stri
   const lines = doc.lines.slice();
   lines.splice(end + 1, 0, '', ...add);
   return { text: lines.join('\n'), line: end + 2 };
+}
+
+/** How many `> …` description lines come straight after the heading on line `ln`. */
+function descriptionLines(doc: Doc, ln: number): number {
+  let n = 0;
+  while (doc.lines[ln + 1 + n]?.trim().startsWith('>')) n++;
+  return n;
+}
+
+/**
+ * Gives a goal (`@<id>`) or an initiative (`#<id>`) a short description, written as a `> …` line under its heading.
+ * Empty or null removes it.
+ */
+export function setDescription(doc: Doc, ref: string, description: string | null): string {
+  const target = ref.startsWith('@') ? doc.visions.find((v) => v.id === ref.slice(1)) : doc.initiatives.find((i) => i.id === ref.slice(1));
+  if (!target || target.line < 0 || !/^\s*#{1,2}\s/.test(doc.lines[target.line] ?? '')) throw new Error('That has no heading to describe');
+  const text = (description ?? '').replace(/\s+/g, ' ').trim();
+  const lines = doc.lines.slice();
+  lines.splice(target.line + 1, descriptionLines(doc, target.line), ...(text ? [`> ${text}`] : []));
+  return lines.join('\n');
 }
 
 /** Adds `## title` at the end of a vision. Returns the heading's line, so the new initiative can be found after parsing. */
