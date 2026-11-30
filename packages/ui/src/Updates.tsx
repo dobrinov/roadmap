@@ -35,6 +35,7 @@ export function Updates({ platform }: { platform: Platform }) {
 
   // Answers to "Check for Updates…" (background checks stay silent).
   useEffect(() => {
+    if (state.kind === 'checking') setDismissed(null);
     const msg = state.kind === 'checking' ? 'Checking for updates…'
       : state.kind === 'none' && state.manual ? `You're up to date${info ? ` (Roadmap ${info.version})` : ''}.`
         : state.kind === 'error' && state.manual ? `Couldn't check for updates: ${state.message}`
@@ -48,7 +49,8 @@ export function Updates({ platform }: { platform: Platform }) {
   }, [state, info]);
 
   const ready = state.kind === 'ready' && dismissed !== state.version ? state : null;
-  const pendingNotes = (s: Extract<UpdateState, { kind: 'ready' }>): Release[] => {
+  const available = state.kind === 'available' && dismissed !== state.version ? state : null;
+  const pendingNotes = (s: { version: string; notes: string | null }): Release[] => {
     const parsed = s.notes ? parseChangelog(s.notes) : [];
     if (parsed.length) return parsed;
     const lines = (s.notes ?? '').split('\n').map((l) => l.replace(/^\s*[-*]\s+/, '').trim()).filter(Boolean);
@@ -70,7 +72,20 @@ export function Updates({ platform }: { platform: Platform }) {
           </div>
         </div>
       )}
-      {!ready && note && <div className="update-card small-note" role="status"><span className="small">{note}</span></div>}
+      {available && (
+        <div className="update-card" role="status">
+          <div className="update-text">
+            <strong>Roadmap {available.version} is out</strong>
+            <span className="muted small">Download it, then drag Roadmap into Applications to replace this one. Your plans stay as they are.</span>
+          </div>
+          <div className="update-actions">
+            <button className="link small" onClick={() => setDialog({ version: available.version, releases: pendingNotes(available) })}>What's new</button>
+            <button className="primary" onClick={() => platform.installUpdate()}>Download</button>
+            <button className="icon-btn small" aria-label="Later" title="Later" onClick={() => setDismissed(available.version)}><Icon name="close" size={12} /></button>
+          </div>
+        </div>
+      )}
+      {!ready && !available && note && <div className="update-card small-note" role="status"><span className="small">{note}</span></div>}
       {dialog && <WhatsNew version={dialog.version} releases={dialog.releases} onClose={() => setDialog(null)} />}
     </>
   );

@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.1 — 2026-11-30
+
+- **Roadmap tells you when a new version is out.** Checking for updates didn't work before. Now it does: on Windows updates install when you restart, and on a Mac a note says a new version is out, with a button to download it.
+
 ## 0.2.0 — 2026-11-30
 
 - **Claude works through Claude Code on your computer.** No API key: install Claude Code and sign in with your Claude account. Until it's connected, a small **Claude not connected** chip in the top bar shows you how, and the Claude features stay out of the way.

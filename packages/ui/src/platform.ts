@@ -94,6 +94,8 @@ export type UpdateState =
   | { kind: 'none'; manual: boolean }
   | { kind: 'downloading'; version: string; percent: number }
   | { kind: 'ready'; version: string; notes: string | null }
+  /** A newer version to download and install by hand (a Mac app that isn't signed can't update itself). */
+  | { kind: 'available'; version: string; notes: string | null; url: string }
   | { kind: 'error'; message: string; manual: boolean }
   | { kind: 'unsupported' };
 
@@ -154,6 +156,6 @@ export interface Platform {
   updateState(): Promise<UpdateState>;
   onUpdate(cb: (state: UpdateState) => void): () => void;
   checkForUpdates(): void;
-  /** Restarts the app into the downloaded update. */
+  /** Restarts the app into the downloaded update, or opens the download of one to install by hand. */
   installUpdate(): void;
 }
