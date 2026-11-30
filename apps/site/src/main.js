@@ -11,17 +11,20 @@ holder.content.querySelectorAll('style').forEach((s) => document.head.appendChil
 
 createRoot(document.getElementById('app')).render(createElement(Page));
 
-// The installers' names carry the version (Roadmap-0.2.0-mac.dmg), so the download buttons
-// look up the latest release's files. Until that answers, or if it fails, they open the
+// The installers' names carry the version (Roadmap-0.2.1-mac.dmg), so the download buttons
+// look up the latest release's files when they are clicked: a tab left open for days must not
+// hand out the version that was current when it loaded. If the lookup fails, they open the
 // release page, where the files are listed.
-const downloads = fetch('https://api.github.com/repos/dobrinov/roadmap/releases/latest')
-  .then((r) => (r.ok ? r.json() : null))
-  .then((release) => release?.assets ?? [])
-  .catch(() => []);
-let assets = [];
-downloads.then((a) => { assets = a; });
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
   const link = e.target instanceof Element ? e.target.closest('a[data-asset]') : null;
-  const file = link && assets.find((a) => a.name.endsWith(link.dataset.asset));
-  if (file) link.href = file.browser_download_url;
-}, true);
+  if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault();
+  let url = link.href;
+  try {
+    const r = await fetch('https://api.github.com/repos/dobrinov/roadmap/releases/latest', { cache: 'no-store' });
+    const release = r.ok ? await r.json() : null;
+    const file = release?.assets?.find((a) => a.name.endsWith(link.dataset.asset));
+    if (file) url = file.browser_download_url;
+  } catch { /* offline or rate-limited: the release page still works */ }
+  location.href = url;
+});
