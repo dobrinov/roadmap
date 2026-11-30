@@ -401,6 +401,17 @@ describe('collapsed groups', () => {
     expect(end[1]).toBeLessThan(l.itemY.get('g')!);
     expect(end[1]).toBeGreaterThan(l.itemY.get('b')!);
   });
+
+  it('joins two launches on the same date with a straight line between their corners', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nga Mar 1  a\n## J\nga Mar 1  g  after a\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const dep = l.deps.find((x) => x.to === 'g')!;
+    const n = dep.d.replace(/[MLC]/g, ' ').trim().split(/[ ,]+/).map(Number);
+    expect(dep.d).toMatch(/^M[\d.]+ [\d.]+ L/);
+    expect(n[0]).toBe(n[2]);
+    expect(n[1]).toBeGreaterThan(l.itemY.get('a')!);
+    expect(n[3]).toBeLessThan(l.itemY.get('g')!);
+  });
 });
 
 describe('fitLabel', () => {

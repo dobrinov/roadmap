@@ -822,7 +822,19 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         // A launch on another line that starts about where this ends: come in at its top (or bottom) corner,
         // instead of looping round to its left corner.
         const cx = X(t.start) + Math.round(ppd / 2);
-        if (isMs(t) && y1 !== y2 && cx - x1 < 32) {
+        const down = y2 > y1 ? 1 : -1;
+        // A launch to a launch on another line at (or before) its date label: leave from its bottom (or top) corner
+        // and come in at the other's top (or bottom) corner, rather than leaving after the label and looping back.
+        if (isMs(s) && isMs(t) && y1 !== y2 && cx - x1 < 32) {
+          const sx = X(s.start) + Math.round(ppd / 2);
+          const ys = y1 + 9 * down;
+          const ye = y2 - 9 * down;
+          const my = (ys + ye) / 2;
+          const d = Math.abs(cx - sx) < 2 ? `M${sx} ${ys} L${cx} ${ye}` : `M${sx} ${ys} C${sx} ${my}, ${cx} ${my}, ${cx} ${ye}`;
+          deps.push({ from, to, blocked: held.has(s.id) && held.has(t.id), d, mid: { x: (sx + cx) / 2, y: my } });
+          continue;
+        }
+        if (isMs(t) && y1 !== y2 && cx - x1 < 56) {
           const ye = y2 + (y2 > y1 ? -9 : 9);
           deps.push({ from, to, blocked: held.has(s.id) && held.has(t.id), d: `M${x1} ${y1} C${cx} ${y1}, ${cx} ${y1}, ${cx} ${ye}`, mid: { x: (x1 + cx) / 2 + (cx - x1) / 4, y: (y1 + ye) / 2 } });
           continue;
