@@ -6,6 +6,11 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.17 — 2026-12-01
+
+- **Add and change freezes in the app.** Customise › Timeline has a Release freezes section: name, dates, whether it covers the whole plan or one goal, and what it stops. Click a freeze's name on the chart to open it there.
+- **Choose what a freeze stops.** By default a freeze stops launches. Switch on any other phase, such as Beta, and that work is flagged when it overlaps the freeze: bars get an amber outline, launches an amber ring. Switch them all off for a period that's only shown, never flagged. In the file: `stops beta launch`, `stops all` or `stops none`.
+
 ## 0.2.16 — 2026-12-01
 
 - **Release freezes.** Mark the days nothing ships, like a holiday code freeze: write `freeze "Holiday freeze" Dec 18 .. Jan 4` in the plan, or ask Claude to add one. It shows as a faint band with its name inside, behind the work. Put it under a goal and it covers only that goal's rows. In the company view, each team's freezes cover only that team's goals.
