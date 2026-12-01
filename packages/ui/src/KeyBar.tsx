@@ -26,6 +26,7 @@ export function KeyBar({ doc, view, onView, allDeps, onAllDeps }: {
       <span className="key-item static"><span className="key-ms goal" /> Goal, may move</span>
       <span className="key-item static"><span className="key-bar dashed-end" /> Soft end (~)</span>
       <span className="key-item static"><span className="key-ms hollow" /> Tentative (?)</span>
+      {doc.freezes.length > 0 && <span className="key-item static"><span className="key-bar freeze" /> Release freeze</span>}
       <span className="grow" />
       <label className="key-item static"><input type="checkbox" checked={allDeps} onChange={(e) => onAllDeps(e.target.checked)} /> All dependency lines</label>
     </div>

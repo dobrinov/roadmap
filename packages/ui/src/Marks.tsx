@@ -181,6 +181,8 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
               {s.label}
             </text>
           )}
+          {/* In a release freeze: an amber ring round the diamond. */}
+          {s.frozen && !s.done && <circle cx={s.cx} cy={s.cy} r={half * 1.5 + 2 * k} fill="none" stroke={theme.watch} strokeWidth={1.75 * k} />}
           {!!s.questions && !s.done && !s.neutral && <QuestionDot x={s.cx + half * 0.9} y={s.cy - half * 0.9} theme={theme} k={k} />}
         </g>
       );
@@ -423,6 +425,28 @@ export function Grid({ layout, theme }: { layout: Layout; theme: Theme }) {
       ))}
       {layout.months.map((m) => <line key={m.x} x1={m.x} x2={m.x} y1={0} y2={layout.height} stroke={theme.grid} />)}
       {(layout.yearMarks ?? []).map((m) => <line key={`y${m.year}`} x1={m.x} x2={m.x} y1={0} y2={layout.height} stroke={theme.faint} strokeWidth="1.5" strokeDasharray="5 4" />)}
+      {/* Release freezes: quiet, behind the work, with their name inside at the top. */}
+      {(layout.freezes ?? []).length > 0 && (
+        <defs>
+          <pattern id="freeze-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="1.5" height="8" fill={theme.faint} opacity="0.22" />
+          </pattern>
+        </defs>
+      )}
+      {(layout.freezes ?? []).map((f, i) => {
+        const k = layout.scale ?? 1;
+        const h = Math.max(4, f.h);
+        return (
+          <g key={`f${i}`} aria-label={f.tip}>
+            <title>{f.tip}</title>
+            <rect x={f.x + 0.5} y={f.top + 0.5} width={Math.max(1, f.w - 1)} height={h - 1} rx={Math.min(8, f.w / 2)} fill={theme.faint} fillOpacity="0.05" stroke={theme.faint} strokeOpacity="0.55" strokeDasharray="4 3" />
+            <rect x={f.x + 0.5} y={f.top + 0.5} width={Math.max(1, f.w - 1)} height={h - 1} rx={Math.min(8, f.w / 2)} fill="url(#freeze-hatch)" />
+            {h >= (f.lines.length * 13 + 10) * k && f.lines.map((l, j) => (
+              <text key={j} x={f.x + f.w / 2} y={f.top + (15 + j * 13) * k} textAnchor="middle" fontSize={11 * k} fill={theme.faint} style={{ pointerEvents: 'none' }}>{l}</text>
+            ))}
+          </g>
+        );
+      })}
     </g>
   );
 }

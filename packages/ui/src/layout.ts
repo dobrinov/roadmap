@@ -63,7 +63,7 @@ export interface Colors { fill: string; border: string; text: string; soft: stri
 export type Seg =
   /** `neutral`: drawn in the theme's quiet grey instead of a phase colour (collapsed groups). */
   | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean; /** Open questions about its work: a "?" on its corner. */ questions?: number; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean; /** Blocked: drawn red, its late badge too. */ blocked?: boolean; /** Waits (directly or further back) on a blocked initiative: a red dashed outline. */ waiting?: boolean }
-  | { kind: 'ms'; cx: number; cy: number; size: number; itemId: string; label: string; tip: string; colors: Colors; tentative: boolean; fixed: boolean; done: boolean; showLabel: boolean; /** Extra room before its label, where lines to the work that waits on it leave from its right corner. */ lead?: number; /** Open questions about it: a "?" on its corner. */ questions?: number; neutral?: boolean; /** Joined to the bar it ends and waits on it. */ linked?: boolean; /** Waits on a blocked initiative: a red outline. */ waiting?: boolean; /** Labels to try, longest first, when there is room (see placeLabels). */ labels?: string[] }
+  | { kind: 'ms'; cx: number; cy: number; size: number; itemId: string; label: string; tip: string; colors: Colors; tentative: boolean; fixed: boolean; done: boolean; showLabel: boolean; /** Extra room before its label, where lines to the work that waits on it leave from its right corner. */ lead?: number; /** Open questions about it: a "?" on its corner. */ questions?: number; neutral?: boolean; /** Joined to the bar it ends and waits on it. */ linked?: boolean; /** Waits on a blocked initiative: a red outline. */ waiting?: boolean; /** Labels to try, longest first, when there is room (see placeLabels). */ labels?: string[]; /** Lands in a release freeze: an amber ring. */ frozen?: boolean }
   | { kind: 'tail'; x: number; w: number; top: number; h: number; itemId: string; label: string; tip: string; /** Blocked work is late in red, not amber. */ blocked?: boolean }
   /** A summary bar, tinted by the worst health of the work under it. */
   | { kind: 'pill'; x: number; w: number; top: number; h: number; tone: Status['tone']; tip: string; pickId?: string }
@@ -152,6 +152,8 @@ export interface Layout {
   end: Day;
   months: Array<{ x: number; w: number; label: string; current: boolean }>;
   todayX: number | null;
+  /** Release freezes, drawn behind everything: the whole height for everyone, or just the rows of the goals they're for. */
+  freezes: Array<{ x: number; w: number; top: number; h: number; /** Its name, wrapped onto as many lines as it needs (up to three) to fit its width. */ lines: string[]; tip: string }>;
   deps: Dep[];
   itemY: Map<string, number>;
   /** Initiatives whose work is all done (hidden unless `showDone`). */
@@ -243,6 +245,23 @@ export function msRight(g: { cx: number; size: number; label: string; showLabel:
 /** Where a launch's date label starts. */
 export function msLabelX(g: { cx: number; size: number; lead?: number }, k = 1): number {
   return g.cx + g.size / 2 + 7 * k + (g.lead ?? 0);
+}
+
+/** Words wrapped onto lines that fit `width`, at most `max` of them; what doesn't fit is cut short with "…". */
+export function wrapLabel(text: string, width: number, fontPx = 11, max = 3): string[] {
+  const n = charsFit(width + 6, fontPx);
+  if (n < 3) return [];
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let i = 0;
+  while (i < words.length && lines.length < max) {
+    let line = words[i++]!;
+    while (i < words.length && `${line} ${words[i]}`.length <= n) line += ` ${words[i++]}`;
+    lines.push(line);
+  }
+  const cut = (s: string) => `${s.slice(0, n - 1).trimEnd()}…`;
+  if (i < words.length) lines[lines.length - 1] = cut(`${lines[lines.length - 1]} ${words.slice(i).join(' ')}`);
+  return lines.map((l) => (l.length > n ? cut(l) : l));
 }
 
 export function fitLabel(text: string, width: number, fontPx = 11): string {
@@ -416,6 +435,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const phaseOf = (it: Item) => doc.phaseById.get(it.phase)!;
   const isMs = (it: Item) => isEvent(doc, it);
   const overdue = new Set(issues.filter((i) => i.kind === 'overdue').map((i) => i.itemId));
+  /** Launches in a release freeze that nobody has accepted. */
+  const frozen = new Set(issues.filter((i) => i.kind === 'freeze' && i.severity !== 'accepted').map((i) => i.itemId));
 
   const rows: Row[] = [];
   const itemY = new Map<string, number>();
@@ -481,6 +502,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
       lead: !compact && feeds.has(it.id) ? Math.round(12 * k) : undefined,
       // An agreed date at risk is already red or amber; other launches that wait on blocked work get a red outline.
       waiting: !it.fixed && !!waitingOn(it),
+      frozen: frozen.has(it.id) || undefined,
     };
   };
   /** With `merge`, phases of the same kind on the same dates share one bar ("A + B"); otherwise each gets its own. */
@@ -955,7 +977,22 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
 
   const months = unitsBetween(start, end, ppd, view.zoom, today, doc.yearStart);
   const todayX = today >= start && today <= end ? X(today) + Math.round(ppd / 2) : null;
-  return { zoom: view.zoom, rows, width, height, ppd, start, end, months, todayX, deps, itemY, doneLanes, yearStart: doc.yearStart, yearMarks: yearMarksBetween(start, end, ppd, view.zoom), scale: k, rowH: RH, laneH: LANE,
+  const freezes: Layout['freezes'] = [];
+  for (const f of doc.freezes) {
+    if (f.end < start || f.start > end) continue;
+    const fx = X(f.start);
+    const fw = X(f.end + 1) - fx;
+    if (fw < 2) continue;
+    // For some goals only: from the top of the first of their rows to the bottom of the last (rows in between that
+    // belong to other goals are covered too; goals are written together).
+    const mine = f.visionIds ? rows.filter((r) => r.kind !== 'section' && f.visionIds!.includes(r.visionId)) : rows;
+    if (!mine.length) continue;
+    const top = f.visionIds ? mine[0]!.y + 2 : 0;
+    const bottom = f.visionIds ? mine[mine.length - 1]!.y + mine[mine.length - 1]!.h - 2 : height;
+    const when = f.start === f.end ? formatShort(f.start) : `${formatShort(f.start)} – ${formatShort(f.end)}`;
+    freezes.push({ x: fx, w: fw, top, h: bottom - top, lines: wrapLabel(f.name, fw, 11 * k, 3), tip: `${f.name} · ${when} · no releases` });
+  }
+  return { zoom: view.zoom, rows, width, height, ppd, start, end, months, todayX, freezes, deps, itemY, doneLanes, yearStart: doc.yearStart, yearMarks: yearMarksBetween(start, end, ppd, view.zoom), scale: k, rowH: RH, laneH: LANE,
     rangeEnd: doc.range && !view.window && !picked.length ? doc.range.end : undefined };
 }
 

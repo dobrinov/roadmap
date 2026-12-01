@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { type Doc, type Issue, openBefore, setDoneWithBefore, shiftItem } from '@gantt/core';
+import { type Doc, type Issue, formatShort, freezeOf, itemTitle, openBefore, setDoneWithBefore, shiftItem } from '@gantt/core';
 import type { AgentOption, Platform, SaveMeta } from '../platform';
 import type { Proposal } from '../AskBar';
 import { Icon } from '../icons';
@@ -80,6 +80,17 @@ export function IssuesPanel({ doc, issues, platform, path, text, connected, focu
                         <button className="small" onClick={() => onApply(shiftItem(doc, i.itemId!, 0, 7).text, { author: 'you', source: 'issues', message: `Gave one more week: ${i.title.replace(/ is still open$/, '')}` })}>Give it a week</button>
                       </>
                     )}
+                    {i.kind === 'freeze' && i.severity !== 'accepted' && i.itemId && (() => {
+                      // Straight out of the freeze: the day after it ends (work that waits on it moves along).
+                      const it = doc.itemById.get(i.itemId!);
+                      const f = it && freezeOf(doc, it);
+                      if (!it || !f) return null;
+                      return (
+                        <button className="small" onClick={() => onApply(shiftItem(doc, it.id, f.end + 1 - it.start).text, { author: 'you', source: 'issues', message: `Moved ${itemTitle(doc, it)} out of the ${f.name}` })}>
+                          Move to {formatShort(f.end + 1)}
+                        </button>
+                      );
+                    })()}
                     {connected && i.kind !== 'diagnostic' && i.kind !== 'stale' && i.severity !== 'note' && i.severity !== 'accepted' && (
                       <button className="small" aria-expanded={open === i.id} onClick={() => findOptions(i)}><Icon name="sparkle" size={12} /> {open === i.id && (options || busy) ? 'Hide options' : 'Find options'}</button>
                     )}

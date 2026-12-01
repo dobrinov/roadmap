@@ -744,3 +744,27 @@ describe('placeCard', () => {
     expect(p.y + size.h).toBeLessThanOrEqual(800);
   });
 });
+
+describe('release freezes', () => {
+  const text = `plan "F"\nrange Nov 2026 .. Apr 2027\ntoday 2026-12-01\nphase build "Build" blue solid required\nphase ga "GA" green milestone required\nfreeze "Holiday freeze" Dec 18 .. Jan 4\n# One\nfreeze "Partner blackout" Mar 22 .. Apr 2\n## A\nbuild Dec 1 .. Feb 1\nga Dec 22 a-ga\n# Two\n## B\nga Mar 29 b-ga\n`;
+  const d = parse(text);
+  const layout = computeLayout(d, expandedView(d), computeIssues(d));
+
+  it('runs a freeze for everyone the full height, and a goal’s only over its rows', () => {
+    const [all, goal] = layout.freezes;
+    expect(all!.top).toBe(0);
+    expect(all!.h).toBe(layout.height);
+    const one = layout.rows.filter((r) => r.visionId === 'one');
+    expect(goal!.top).toBeGreaterThanOrEqual(one[0]!.y);
+    expect(goal!.top + goal!.h).toBeLessThanOrEqual(one[one.length - 1]!.y + one[one.length - 1]!.h);
+  });
+
+  it('wraps a name that is too long for the band', () => {
+    expect(layout.freezes[0]!.lines).toEqual(['Holiday', 'freeze']);
+  });
+
+  it('rings only the launches in a freeze for their goal', () => {
+    const ms = layout.rows.flatMap((r) => r.segs).filter((g): g is Extract<Seg, { kind: 'ms' }> => g.kind === 'ms');
+    expect(ms.filter((g) => g.frozen).map((g) => g.itemId)).toEqual(['a-ga']);
+  });
+});

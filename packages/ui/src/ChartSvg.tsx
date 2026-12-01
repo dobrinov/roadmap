@@ -65,6 +65,12 @@ function legendEntries(doc: Doc, layout: Layout, theme: Theme, hidden: Record<st
   if (segs.some((g) => (g.kind === 'bar' || g.kind === 'ms') && g.questions && !g.done)) {
     out.push({ name: 'Open questions', w: 14, mark: <g><circle cx={7} cy={6.5} r={6} fill={theme.accent} /><text x={7} y={9.5} textAnchor="middle" fontSize="8.5" fontWeight="700" fill={theme.accentText}>?</text></g> });
   }
+  if (layout.freezes?.length) {
+    out.push({ name: 'Release freeze', w: 22, mark: <rect x={0.5} y={1} width={21} height={11} rx={3} fill={theme.faint} fillOpacity="0.08" stroke={theme.faint} strokeOpacity="0.7" strokeDasharray="3 2" /> });
+  }
+  if (ms.some((g) => g.frozen && !g.done)) {
+    out.push({ name: 'Launch in a freeze', w: 14, mark: <g><circle cx={7.5} cy={6.5} r={6} fill="none" stroke={theme.watch} strokeWidth="1.5" />{diamond(theme.hover, '2 1.6')}</g> });
+  }
   const tones = new Set(segs.flatMap((g) => (g.kind === 'pill' ? [g.tone] : [])));
   if (tones.has('ok')) out.push({ name: 'On track', w: 22, mark: bar(pillColors('ok', theme)) });
   if (tones.has('watch')) out.push({ name: 'Needs watching', w: 22, mark: bar(pillColors('watch', theme)) });

@@ -1,6 +1,6 @@
 import { type Day, formatDay, formatShort } from './dates';
 import { docToday } from './parse';
-import type { Doc, Initiative, Item } from './types';
+import type { Doc, Freeze, Initiative, Item } from './types';
 
 /** `accepted`: a buffer or dependency warning someone accepted in the file; shown greyed out, never counted. */
 export type Severity = 'error' | 'warning' | 'info' | 'note' | 'accepted';
@@ -8,7 +8,7 @@ export type Severity = 'error' | 'warning' | 'info' | 'note' | 'accepted';
 export interface Issue {
   id: string;
   severity: Severity;
-  kind: 'diagnostic' | 'overdue' | 'stale' | 'dependency' | 'cycle' | 'buffer' | 'missing-phase' | 'blocked' | 'window';
+  kind: 'diagnostic' | 'overdue' | 'stale' | 'dependency' | 'cycle' | 'buffer' | 'missing-phase' | 'blocked' | 'window' | 'freeze';
   title: string;
   detail: string;
   itemId?: string;
@@ -58,6 +58,17 @@ export function isEvent(doc: Doc, it: Item): boolean {
   return doc.phaseById.get(it.phase)?.style === 'milestone' || it.form === 'single';
 }
 const isMilestone = isEvent;
+
+/** The freeze a launch falls in, if any: one for everyone, or for its goal. */
+export function freezeOf(doc: Doc, it: Item): Freeze | undefined {
+  if (!isEvent(doc, it)) return undefined;
+  return doc.freezes.find((f) => it.start >= f.start && it.start <= f.end && (!f.visionIds || f.visionIds.includes(it.visionId)));
+}
+
+/** Whether a freeze covers a goal's rows: one for everyone covers them all. */
+export function freezeCovers(f: Freeze, visionId: string): boolean {
+  return !f.visionIds || f.visionIds.includes(visionId);
+}
 
 export interface BlockedBy {
   /** The blocked initiative this waits on. */
@@ -235,6 +246,19 @@ export function computeIssues(doc: Doc, today: Day = docToday(doc)): Issue[] {
     }
   }
 
+  // Launches during a release freeze: nothing is released then.
+  for (const it of doc.items) {
+    if (it.done) continue;
+    const f = freezeOf(doc, it);
+    if (!f) continue;
+    const when = f.start === f.end ? formatShort(f.start) : `${formatShort(f.start)} – ${formatShort(f.end)}`;
+    issues.push({
+      id: `freeze-${it.id}`, severity: 'warning', kind: 'freeze', itemId: it.id, initiativeId: it.initiativeId, line: it.line,
+      title: `${name(it)} is during the ${f.name}`,
+      detail: `${formatShort(it.start)} is inside the ${f.name} (${when}), when nothing is released. Move it to ${formatShort(f.end + 1)} or later, or before ${formatShort(f.start)}.`,
+    });
+  }
+
   for (const ini of doc.initiatives) {
     // Undecided, empty and finished initiatives need nothing more; `no ga` on the heading says this one never has one.
     if (ini.maybe || ini.items.length === 0 || ini.items.every((it) => it.done)) continue;
@@ -252,10 +276,10 @@ export function computeIssues(doc: Doc, today: Day = docToday(doc)): Issue[] {
   return sortIssues(issues.map((i) => acceptIssue(doc, i)));
 }
 
-/** Buffer and dependency warnings on an item marked `accepted "reason"` stay listed, greyed, but stop counting. */
+/** Buffer, dependency and freeze warnings on an item marked `accepted "reason"` stay listed, greyed, but stop counting. */
 function acceptIssue(doc: Doc, issue: Issue): Issue {
   const it = issue.itemId ? doc.itemById.get(issue.itemId) : undefined;
-  if (!it?.accepted || (issue.kind !== 'buffer' && issue.kind !== 'dependency')) return issue;
+  if (!it?.accepted || (issue.kind !== 'buffer' && issue.kind !== 'dependency' && issue.kind !== 'freeze')) return issue;
   return { ...issue, severity: 'accepted', accepted: it.accepted, detail: `${issue.detail} Accepted: ${it.accepted}` };
 }
 

@@ -141,6 +141,21 @@ export interface DateSpan {
   tentative?: boolean;
 }
 
+/**
+ * A release freeze: days when nothing is released (`freeze "Holiday freeze" Dec 18 .. Jan 4`). Work carries on
+ * through it; a launch inside it is flagged. Written before any goal it is for the whole plan; under a goal (#) it is
+ * for that goal only; right under a `section` line (the company view) it is for that plan's goals.
+ */
+export interface Freeze {
+  name: string;
+  start: Day;
+  /** Inclusive. */
+  end: Day;
+  /** The goals it is for. Unset: everyone. */
+  visionIds?: string[];
+  line: number;
+}
+
 export interface Diagnostic {
   line: number;
   severity: 'error' | 'warning';
@@ -169,6 +184,8 @@ export interface Doc {
   itemById: Map<string, Item>;
   /** Recorded date changes, in file order. */
   dateChanges: DateChange[];
+  /** Release freezes, in file order. */
+  freezes: Freeze[];
   /**
    * `section "Name"` lines: the goals after one belong to it, until the next. The company view writes one per plan,
    * so the plan's name shows above its goals wherever the chart is drawn.

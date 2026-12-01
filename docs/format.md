@@ -122,7 +122,23 @@ The plan warns when work falls outside the range, when an end comes before its s
 | `lane 2` | Which line of its initiative the phase is drawn on (1 = top). Set by dragging a bar up or down; other phases fit around it. |
 | `done` | Finished. Shown greyed out; once every item of an initiative is `done`, the initiative is hidden unless you turn on **✓ N done** (D). Late items that aren't `done` are flagged. |
 | `fixed` | A **date agreed by all stakeholders**, drawn as a solid diamond. Everything else is a goal that may move (a dashed diamond). Agreed dates never move automatically, and Claude won't move them unless you explicitly ask; if a slip runs into one, however far up the chain, the plan warns "Agreed date at risk" and names what causes it, and the diamond turns amber (red when it waits on blocked work). |
-| `accepted "Legal agreed to one week"` | You've looked at this item's buffer or dependency warning and accept it. The warning stays in Plan health, greyed out with your reason, but no longer counts as a problem and stays off the Risks slide. Take the flag out to bring it back. |
+| `accepted "Legal agreed to one week"` | You've looked at this item's buffer, dependency or freeze warning and accept it. The warning stays in Plan health, greyed out with your reason, but no longer counts as a problem and stays off the Risks slide. Take the flag out to bring it back. |
+
+### Release freezes
+
+A `freeze` line marks days when nothing is released, such as a holiday code freeze or a partner's blackout:
+
+```
+freeze "Holiday freeze"  Dec 18 .. Jan 4      ← before the first goal: for the whole plan
+
+# Grow the weekly shop
+freeze "Partner blackout"  Mar 22 .. Apr 2    ← under a goal: for that goal only
+```
+
+On the chart a freeze is a faint dashed band with its name inside, behind the work. One for the whole plan runs
+the full height of the chart; one for a goal covers only that goal's rows. Work carries on through a freeze, so bars
+can cross it, but a launch inside one gets an amber ring and a warning in Plan health. Move the launch out, or add
+`accepted "reason"` to it when it's an approved exception.
 
 ### Questions
 
@@ -167,6 +183,7 @@ Comments start with `//`.
 - **Agreed date at risk:** a `fixed` date that the work before it can no longer meet, followed along the whole chain of `after` links.
 - **Dependency loops:** items that wait on each other in a circle, shown as `A → B → A`.
 - **Rules:** for example, buffers before launches.
+- **Release freezes:** a launch that isn't `done` on a day inside a `freeze` that is for its goal (or for the whole plan).
 - **Required phases:** notes when an open initiative skips a required phase (not for finished ones, or for phases its heading says it has `no` of).
 - **Syntax:** unknown phases, bad dates, unknown ids, a date range on a milestone.
 
@@ -182,6 +199,7 @@ today 2026-11-27                      // optional, like in a plan
 range Aug 2026 .. Jun 2027            // optional
 brand name "Acme"                     // optional, like in a plan
 rule buffer 2w before ga              // optional: a rule for every team
+freeze "Holiday freeze" Dec 18 .. Jan 4   // optional: a release freeze for every team
 
 team payments  payments-h2.roadmap  "Payments"
 team platform  ../platform/platform.roadmap
@@ -192,6 +210,8 @@ team platform  ../platform/platform.roadmap
 **Today.** The company view has one "today": the `.planspace` file's `today` line, else the first plan's that has one. When a plan's `today` says otherwise, the company view warns, and its Today line and lateness follow the `.planspace` (or that first plan).
 
 **Rules.** Each team's `rule` lines apply to that team's work in the company view, and a `rule` in the `.planspace` applies to every team (when both ask for a buffer before the same phase, the longer one counts). A buffer before one team's launch counts the other teams' work it waits on through `after <team>:<id>`. In the exported plan text they're written `rule buffer 14d before ga for growth`.
+
+**Release freezes.** A `freeze` in the `.planspace` is for every team, and so is one that every team's plan has with the same name and dates. A freeze for one team's whole plan covers only that team's goals, and a goal's freeze covers only that goal.
 
 **Links between teams.** In a team's plan, `after <team>:<id>` waits on something in another team's plan. `<id>` is an item id, or an initiative's id (its `##` title in lower-case with dashes, e.g. `virtual-cards`), which means "when that initiative's last item ends":
 

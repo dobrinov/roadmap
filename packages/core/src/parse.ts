@@ -4,7 +4,7 @@ import {
 } from './dates';
 import { DEFAULT_PROCESS } from './process';
 import {
-  type Brand, type DateChange, type Diagnostic, type Doc, type Initiative, type Item, type LaneMode, type MaybeWindow, type Phase,
+  type Brand, type DateChange, type Diagnostic, type Doc, type Freeze, type Initiative, type Item, type LaneMode, type MaybeWindow, type Phase,
   type PhaseStyle, type Question, type Rule, type Vision, type WhenForm, LANE_MODES,
 } from './types';
 
@@ -353,6 +353,9 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
   };
 
   const sections: Doc['sections'] = [];
+  const freezes: Freeze[] = [];
+  /** What a `freeze` line is for: the goal or section heading above it, or (none yet) the whole plan. */
+  let freezeScope: { vision: Vision } | { section: Doc['sections'][number] } | null = null;
   /** The goal or initiative whose heading came just before (only description lines since): where a `> …` line goes. */
   let describing: { description?: string } | undefined;
   lines.forEach((raw, ln) => {
@@ -374,6 +377,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
         visions.push(vision);
         sections[sections.length - 1]?.visionIds.push(vision.id);
         initiative = undefined;
+        freezeScope = { vision };
         describing = vision;
       } else {
         const v = ensureVision(ln);
@@ -420,8 +424,23 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     const toks = tokenized[ln]!;
     const head = toks[0]!;
     if (head.text === 'section' && !head.quoted) {
-      if (toks[1]?.text) sections.push({ title: toks[1].text, visionIds: [], line: ln });
+      if (toks[1]?.text) { sections.push({ title: toks[1].text, visionIds: [], line: ln }); freezeScope = { section: sections[sections.length - 1]! }; }
       else diag(ln, 'section needs a name, e.g. section "Payments"');
+      return;
+    }
+    // A plan may have a phase called `freeze`: its lines have a date, not a quoted name, after the word.
+    if (head.text === 'freeze' && !head.quoted && (toks[1]?.quoted || !phaseById.has('freeze'))) {
+      const example = 'e.g. freeze "Holiday freeze" Dec 18 .. Jan 4';
+      if (!toks[1]?.quoted || !toks[1].text.trim()) { diag(ln, `freeze needs a name in quotes and its dates, ${example}`); return; }
+      const w = parseWhen(toks, 2, win);
+      if (typeof w === 'string') { diag(ln, `freeze: ${w}, ${example}`); return; }
+      if (w.warning) diag(ln, `freeze: ${w.warning}`, 'warning');
+      if (w.next < toks.length) diag(ln, `freeze: didn't understand "${toks.slice(w.next).map((t) => t.text).join(' ')}"`, 'warning');
+      const f: Freeze = { name: toks[1].text.trim(), start: w.start, end: w.end, line: ln };
+      if (freezeScope && 'vision' in freezeScope) f.visionIds = [freezeScope.vision.id];
+      // A section's goals come after its line: filled in once they're all read.
+      else if (freezeScope) f.visionIds = freezeScope.section.visionIds;
+      freezes.push(f);
       return;
     }
     if (['plan', 'gantt', 'range', 'today', 'year', 'lanes', 'brand', 'rule', 'process', 'use', 'phase', 'moved', 'question'].includes(head.text)) return;
@@ -563,6 +582,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
   return {
     text, lines, title, range, today: opts.today ?? today, yearStart, lanes, brand, rules, processName, usesProcess,
     phases, phaseById, visions, initiatives, items, itemById, dateChanges, sections, diagnostics,
+    freezes: freezes.map((f) => (f.visionIds ? { ...f, visionIds: [...f.visionIds] } : f)),
     refDay: win.start, yearWindow: win,
   };
 }

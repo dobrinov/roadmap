@@ -2,7 +2,7 @@ import { type Day, MONTHS, endOfMonth, formatIso, formatLong, ymd } from './date
 import { parse, tokenize } from './parse';
 import { type Issue, computeIssues, itemTitle, predecessors, sortIssues } from './checks';
 import { dateChangeLine } from './changes';
-import type { Brand, Diagnostic, Doc, Initiative, Item, Phase, Rule } from './types';
+import type { Brand, Diagnostic, Doc, Freeze, Initiative, Item, Phase, Rule } from './types';
 
 /**
  * A company view: a `.planspace` file that lists several team plans.
@@ -12,6 +12,7 @@ import type { Brand, Diagnostic, Doc, Initiative, Item, Phase, Rule } from './ty
  *   team payments  payments-h2.plan  "Payments"
  *   team platform  platform.plan
  *   rule buffer 2w before ga             // optional: a rule for every team
+ *   freeze "Holiday freeze" Dec 18 .. Jan 4   // optional: a release freeze for every team
  *
  * Team plans refer to each other with `after <team>:<id>`, where <id> is an
  * item id or an initiative (## heading) id in that team's plan.
@@ -33,13 +34,15 @@ export interface Space {
   brand: Brand;
   /** Rules for every team's work, on top of each team's own. */
   rules: Rule[];
+  /** Release freezes for every team. */
+  freezes: Freeze[];
   teams: TeamRef[];
   diagnostics: Diagnostic[];
 }
 
 const TEAM_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/i;
 /** Lines a space shares with plans, read by the plan parser. */
-const SHARED = ['plan', 'gantt', 'today', 'range', 'year', 'brand', 'rule'];
+const SHARED = ['plan', 'gantt', 'today', 'range', 'year', 'brand', 'rule', 'freeze'];
 
 export function isSpacePath(path: string): boolean {
   return /\.(plan|gantt)space$/i.test(path);
@@ -88,7 +91,7 @@ export function parseSpace(text: string, opts: { today?: Day } = {}): Space {
     teams.push({ id, path, name, line: ln });
   });
 
-  return { title: base.title, today: base.today, range: base.range, yearStart: base.yearStart, brand: base.brand, rules: base.rules, teams, diagnostics };
+  return { title: base.title, today: base.today, range: base.range, yearStart: base.yearStart, brand: base.brand, rules: base.rules, freezes: base.freezes, teams, diagnostics };
 }
 
 /** Text for a new .planspace file. */
@@ -182,6 +185,21 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
   if (b.logo) out.push(`brand logo "${q(b.logo)}"`);
   if (b.accent) out.push(`brand accent ${b.accent}`);
   if (b.font) out.push(`brand font "${q(b.font)}"`);
+  // Freezes: the company's, and any every team's plan has (the same name and dates), are for everyone; a team's own
+  // goes under its plan's name, and a goal's under the goal.
+  const freezeLine = (f: Freeze) => `freeze "${q(f.name)}" ${f.start === f.end ? formatIso(f.start) : `${formatIso(f.start)} .. ${formatIso(f.end)}`}`;
+  const freezeKey = (f: Freeze) => `${f.name.toLowerCase()}|${f.start}|${f.end}`;
+  const loaded = teams.filter((t) => t.doc);
+  const everyone = new Set(space.freezes.map(freezeKey));
+  for (const f of loaded[0]?.doc?.freezes ?? []) {
+    if (!f.visionIds && loaded.every((t) => t.doc!.freezes.some((g) => !g.visionIds && freezeKey(g) === freezeKey(f)))) everyone.add(freezeKey(f));
+  }
+  const written = new Set<string>();
+  for (const f of [...space.freezes, ...loaded.flatMap((t) => t.doc!.freezes.filter((g) => !g.visionIds))]) {
+    if (!everyone.has(freezeKey(f)) || written.has(freezeKey(f))) continue;
+    written.add(freezeKey(f));
+    out.push(freezeLine(f));
+  }
   out.push('');
 
   // Phases: teams that share a phase (same id, colour and style) share one key entry.
@@ -223,7 +241,7 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
 
   // Each plan's goals stay together (goals with the same name in two plans stay apart); each initiative remembers its plan.
   const teamNames = new Map<string, string>();
-  const groups: Array<{ title: string; key: string; team: string; line: number; entries: Array<{ t: TeamPlan; ini: Initiative }> }> = [];
+  const groups: Array<{ title: string; key: string; team: string; line: number; visionIds: string[]; entries: Array<{ t: TeamPlan; ini: Initiative }> }> = [];
   const norm = (x: string) => x.toLowerCase().replace(/\s+/g, ' ').trim();
   for (const t of teams) {
     const name = (t.ref.name ?? t.doc?.title ?? t.ref.id).replace(/\s+\/\/.*/, '');
@@ -240,7 +258,8 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
       // Work written before any goal heading goes under the plan's own name.
       const title = (v.line >= 0 ? v.title : name).replace(/\s+\/\/.*/, '');
       let g = groups.find((x) => x.team === t.ref.id && x.key === norm(title));
-      if (!g) { g = { title, key: norm(title), team: t.ref.id, line: -1, entries: [] }; groups.push(g); }
+      if (!g) { g = { title, key: norm(title), team: t.ref.id, line: -1, visionIds: [], entries: [] }; groups.push(g); }
+      g.visionIds.push(v.id);
       for (const ini of v.initiatives) g.entries.push({ t, ini });
     }
   }
@@ -248,9 +267,15 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
   let lastTeam: string | null = null;
   for (const g of groups) {
     // Each plan's name above its goals (kept in the text, so exports and presentations show it too).
-    if (g.team !== lastTeam) { out.push(`section "${q(teamNames.get(g.team) ?? g.team)}"`); lastTeam = g.team; }
+    const tdoc = byTeam.get(g.team)?.doc;
+    if (g.team !== lastTeam) {
+      out.push(`section "${q(teamNames.get(g.team) ?? g.team)}"`);
+      lastTeam = g.team;
+      for (const f of tdoc?.freezes ?? []) if (!f.visionIds && !everyone.has(freezeKey(f))) out.push(freezeLine(f));
+    }
     g.line = out.length;
     out.push(`# ${g.title}`);
+    for (const f of tdoc?.freezes ?? []) if (f.visionIds?.some((id) => g.visionIds.includes(id))) out.push(freezeLine(f));
     for (const { t, ini } of g.entries) {
       const tdoc = t.doc!;
       let head = `## ${ini.title}`;

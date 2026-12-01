@@ -243,6 +243,7 @@ button{font-family:inherit;cursor:pointer}
                 <span style="position: absolute; top: 9px; left: 8px; font-size: 12px; color: #71717A; white-space: nowrap">{{ m.label }}</span>
               </div>
             </sc-for>
+            <div style="{{ freezeStyle }}"></div>
             <div style="{{ todayStyle }}">
               <span style="position: absolute; top: 18px; left: -18px; font-size: 10.5px; font-weight: 600; color: #18181B; background: #fff; padding: 0 3px">Today</span>
             </div>
@@ -294,6 +295,10 @@ button{font-family:inherit;cursor:pointer}
             </sc-for>
           </div>
 
+          <!-- the freeze's name, above the goal rows' grey -->
+          <div aria-hidden="true" style="position: absolute; top: 34px; left: var(--lw); right: 0; height: 0; z-index: 2; pointer-events: none">
+            <div style="{{ freezeLabelStyle }}">{{ freezeLabel }}</div>
+          </div>
           <div aria-hidden="true" style="position: absolute; top: 34px; left: var(--lw); right: 0; height: 0; z-index: 3">
             <sc-for list="{{ cross }}" as="cx">
               <div style="{{ cx.style }}"></div>
@@ -609,19 +614,22 @@ button{font-family:inherit;cursor:pointer}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"startStep":{"editor":"enum","default":"0","options":["0","1","2","3","4","5","6","7","8","9","10","11","12"]},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"startStep":{"editor":"enum","default":"0","options":["0","1","2","3","4","5","6","7","8","9","10","11","12","13"]},"$preview":{"width":1440,"height":900}}'>
 var DAY = 864e5, T0 = Date.UTC(2026, 9, 1), TOTAL = 243;
 var MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function d(m, day) { var y = m >= 8 ? 2026 : 2027; return Math.round((Date.UTC(y, m - 1, day) - T0) / DAY); }
 function fmt(x) { var dt = new Date(T0 + x * DAY); return MON[dt.getUTCMonth()] + ' ' + dt.getUTCDate(); }
 function pct(x) { return Math.max(0, Math.min(100, x / TOTAL * 100)); }
 var TODAY = d(11, 27);
+// The plan's release freeze: nothing ships from Dec 18 to Jan 4.
+var FREEZE = { name: 'Holiday freeze', s: d(12, 18), e: d(1, 4) };
 
 var STEPS = [
   { key: 'intro', nav: 'Intro' },
   { key: 'structure', nav: 'One line', title: 'One line per initiative', body: 'Goals hold initiatives. Each initiative’s discovery, build, external waits, beta and launch share one row. Work that runs in parallel stacks into its own lane in the same row, like the Apple and Google reviews here.' },
   { key: 'deps', nav: 'Dependencies', title: 'See what waits on what', body: 'Lines show dependencies. Beta can’t start until both payment reviews are done. If one runs late, everything after it is flagged. Move a bar and a broken link turns red.' },
   { key: 'dates', nav: 'Agreed dates', title: 'Agreed dates and goals', body: 'A dashed diamond is a goal that can move. Mark a date as agreed by every stakeholder and it turns solid. Claude never moves an agreed date.' },
+  { key: 'freeze', nav: 'Freezes', title: 'Release freezes', body: 'Mark the days nothing ships, like a holiday code freeze. Work carries on through it, but a launch planned inside it is flagged. A freeze can cover the whole plan or just one goal.' },
   { key: 'drag', nav: 'Drag', title: 'Drag a bar to change its dates', body: 'Try it: drag the Substitutions Beta bar sideways. Only that bar moves. Anything that now clashes is flagged, and you’re asked whether to log the change.' },
   { key: 'claude', nav: 'Ask Claude', title: 'Or just say what changed', body: 'Type it the way you’d say it in Slack. Claude shows what would move on the chart. Nothing changes until you apply it.' },
   { key: 'health', nav: 'Plan health', title: 'Problems find you', body: 'Late blockers, clashing dependencies and broken rules are flagged. Claude suggests ways out, and each one is previewed on the chart before you apply it.' },
@@ -634,7 +642,7 @@ var STEPS = [
 ];
 var LAST = STEPS.length - 1;
 // The tour starts with every goal collapsed and opens them one at a time as the steps need them.
-var OPEN = { intro: [], structure: [0], deps: [0], dates: [0], drag: [0], claude: [0], health: [0, 1] };
+var OPEN = { intro: [], structure: [0], deps: [0], dates: [0], freeze: [0, 1], drag: [0], claude: [0], health: [0, 1] };
 // Steps that talk about dependencies show every link, not only on hover.
 var DEPS_STEPS = ['deps', 'drag', 'claude', 'health'];
 function idx(k) { for (var i = 0; i < STEPS.length; i++) if (STEPS[i].key === k) return i; return 0; }
@@ -1024,6 +1032,7 @@ class Component extends DCLogic {
     if (key === "deps") t = L.pos["row:wallets"];
     if (key === 'dates') t = L.pos['wallets-launch'];
     if (key === 'drag') t = L.pos['subs-beta'];
+    if (key === 'freeze') t = { top: 0, h: Math.min(360, L.rows.reduce(function (a, r) { return a + (r.shut && !r.group ? 0 : r.h); }, 0)), l: pct(FREEZE.s), w: pct(FREEZE.e + 1) - pct(FREEZE.s) };
     if (key === 'health') t = L.pos['wallets-beta'] && (ph(g[0].items[0], "wallets-beta").clash ? L.pos['wallets-beta'] : L.pos['apple-review']);
     var ringStyle;
     if (t) {
@@ -1041,7 +1050,7 @@ class Component extends DCLogic {
 
     // plan file
     var base = model({ apple: 0, beta: 0, betaTrim: 0, launch: 0, subsBeta: 0, fixed: false }), B = flat(base);
-    var lines = [{ t: 'plan "Shopping roadmap"' }, { t: 'today 2026-11-27' }, { t: 'rule buffer 2w before launch' }, { t: ' ' }];
+    var lines = [{ t: 'plan "Shopping roadmap"' }, { t: 'today 2026-11-27' }, { t: 'rule buffer 2w before launch' }, { t: 'freeze "Holiday freeze" Dec 18 .. Jan 4' }, { t: ' ' }];
     function pad(s, n) { while (s.length < n) s += ' '; return s; }
     g.forEach(function (gr) {
       lines.push({ t: '# ' + gr.name, h: true });
@@ -1241,6 +1250,9 @@ class Component extends DCLogic {
     return {
       on: on, chapters: chapters, months: months, rows: rows, ringStyle: ringStyle, lines: lines,
       viewLabel: key === "company" ? "Teams" : view === "Q" ? "Goals" : "Initiatives",
+      freezeLabel: 'Holiday\nfreeze',
+      freezeLabelStyle: 'position:absolute;top:5px;text-align:center;font-size:11px;line-height:1.25;color:#94A3B8;white-space:pre-line;left:' + pct(FREEZE.s) + '%;width:' + (pct(FREEZE.e + 1) - pct(FREEZE.s)) + '%',
+      freezeStyle: 'position:absolute;top:34px;bottom:6px;box-sizing:border-box;border:1px dashed #CBD5E1;border-radius:8px;background-color:rgba(148,163,184,0.04);background-image:repeating-linear-gradient(135deg,rgba(100,116,139,0.08) 0px,rgba(100,116,139,0.08) 1.5px,transparent 1.5px,transparent 8px);left:' + pct(FREEZE.s) + '%;width:' + (pct(FREEZE.e + 1) - pct(FREEZE.s)) + '%',
       todayStyle: 'position:absolute;top:0;bottom:0;left:' + pct(TODAY) + '%;width:0;border-left:1.5px solid #18181B',
       progressStyle: 'height:2px;background:#18181B;transition:width .6s cubic-bezier(.2,.8,.2,1);width:' + (st.step / LAST * 100) + '%',
       productStyle: 'flex:1;min-height:0;display:flex;flex-direction:column;' + (intro ? 'opacity:.28;filter:blur(1.5px) saturate(.8);transform:scale(1.015);' : 'opacity:1;filter:none;transform:none;'),
@@ -1273,7 +1285,7 @@ class Component extends DCLogic {
       slipKnob: "position:absolute;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .2s;left:" + (st.slip ? "17px" : "3px"),
       toggleSlip: function () { self.setState({ slip: self.state.slip ? 0 : 21 }); },
       openShop: function () { self.go(idx("structure")); },
-      heroChips: [['Dependencies', 'deps', '#A1A1AA'], ['Parallel lanes', 'structure', '#3B82F6'], ['Ask Claude', 'claude', '#18181B'], ['Plan health', 'health', '#DC2626'], ['Company view', 'company', '#8B5CF6'], ['Presentation mode', 'present', '#0EA5E9'], ['Export', 'present', '#F59E0B'], ['History', 'history', '#22C55E']].map(function (c) { return { label: c[0], dot: 'width:7px;height:7px;border-radius:50%;flex-shrink:0;background:' + c[2], go: function () { self.go(idx(c[1])); } }; }),
+      heroChips: [['Dependencies', 'deps', '#A1A1AA'], ['Parallel lanes', 'structure', '#3B82F6'], ['Ask Claude', 'claude', '#18181B'], ['Plan health', 'health', '#DC2626'], ['Release freezes', 'freeze', '#94A3B8'], ['Company view', 'company', '#8B5CF6'], ['Presentation mode', 'present', '#0EA5E9'], ['Export', 'present', '#F59E0B'], ['History', 'history', '#22C55E']].map(function (c) { return { label: c[0], dot: 'width:7px;height:7px;border-radius:50%;flex-shrink:0;background:' + c[2], go: function () { self.go(idx(c[1])); } }; }),
       where: (st.step < 9 ? "0" : "") + (st.step + 1) + " · " + STEPS[st.step].nav,
       noPrev: st.step === 0 ? 'true' : 'false', noNext: st.step === LAST ? 'true' : 'false',
       prevLabel: st.step > 0 ? STEPS[st.step - 1].nav : '', nextLabel2: st.step < LAST ? STEPS[st.step + 1].nav : '',

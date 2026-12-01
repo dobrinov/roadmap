@@ -4,6 +4,7 @@ today 2026-11-27
 year starts Feb
 brand name "Example Inc."
 rule buffer 2w before launch
+freeze "Holiday freeze" Dec 18 .. Jan 4
 
 process "Discovery → Design → Build → Beta → Launch"
 phase discovery "Discovery"      blue    dashed   optional

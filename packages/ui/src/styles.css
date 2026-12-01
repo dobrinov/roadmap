@@ -75,6 +75,7 @@ p { margin: 0; }
 .key-item.static { color: var(--muted); }
 .key-bar { width: 18px; height: 9px; border-radius: 3px; border: 1.5px solid transparent; display: inline-block; }
 .key-bar.dashed { border-style: dashed; }
+.key-bar.freeze { border: 1px dashed var(--faint); background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--faint) 30%, transparent) 3px 4px); }
 .key-bar.dashed-end { background: linear-gradient(90deg, var(--faint) 50%, transparent); border: 0; }
 .key-ms { width: 8px; height: 8px; transform: rotate(45deg); border-radius: 1.5px; display: inline-block; margin: 0 3px; }
 .key-ms.fixed { background: var(--muted); }
