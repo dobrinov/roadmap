@@ -6,6 +6,11 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.16 — 2026-12-01
+
+- **Release freezes.** Mark the days nothing ships, like a holiday code freeze: write `freeze "Holiday freeze" Dec 18 .. Jan 4` in the plan, or ask Claude to add one. It shows as a faint band with its name inside, behind the work. Put it under a goal and it covers only that goal's rows. In the company view, each team's freezes cover only that team's goals.
+- **Launches in a freeze are flagged.** They get an amber ring and a note in Plan health, with a button to move them to the day after the freeze. Mark one `accepted "reason"` when it's an approved exception.
+
 ## 0.2.15 — 2026-11-30
 
 - **Hover cards stay on screen.** Near the bottom of the chart, and on presentation slides, the card shown when you hover a goal opens above the row instead of being cut off.
