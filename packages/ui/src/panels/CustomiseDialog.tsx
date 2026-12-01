@@ -1,11 +1,13 @@
 import { uiPhaseColors } from '../theme';
 import { useEffect, useState } from 'react';
 import {
-  type Doc, type LaneMode, type PhaseStyle, COLOR_NAMES, MONTHS, MONTHS_LONG, addPhase, dayFromYMD, docRange, parse, removePhase, setBufferRule, setPhase, setRange as setPlanRange, upsertDirective, ymd,
+  type Doc, type Freeze, type LaneMode, type PhaseStyle, COLOR_NAMES, MONTHS, MONTHS_LONG, addPhase, dayFromYMD, docRange, docToday, formatIso, formatShort,
+  freezeStops, parse, parseIso, removePhase, setBufferRule, setFreeze, setPhase, setRange as setPlanRange, upsertDirective, ymd,
 } from '@gantt/core';
 import type { Platform, Settings } from '../platform';
 import { Icon } from '../icons';
 import { ClaudeSetupBody } from '../ClaudeSetup';
+import { isUndecidedVision } from '../layout';
 
 export type CustomiseTab = 'process' | 'timeline' | 'look' | 'rules' | 'claude' | 'app' | 'file';
 
@@ -23,9 +25,10 @@ const FONTS = ['', 'Inter', 'IBM Plex Sans', 'Roboto', 'Source Sans 3', 'Georgia
 const ACCENTS = ['#18181B', '#3B5BDB', '#0F766E', '#7C3AED', '#BE185D', '#C2410C'];
 
 /** Everything about a plan you can change, in one place. Each setting says what it does; the defaults are marked. */
-export function CustomiseDialog({ platform, settings, onSettings, doc, text, path, fileName, tab: initial = 'process', onPlanChange, onClose }: {
+export function CustomiseDialog({ platform, settings, onSettings, doc, text, path, fileName, tab: initial = 'process', focusFreeze, onPlanChange, onClose }: {
   platform: Platform; settings: Settings; onSettings: (s: Settings) => void; doc: Doc; text: string; path: string; fileName: string;
-  tab?: CustomiseTab; onPlanChange: (text: string, message: string) => void; onClose: () => void;
+  tab?: CustomiseTab; /** The line of the freeze to open on (clicked on the chart). */ focusFreeze?: number | null;
+  onPlanChange: (text: string, message: string) => void; onClose: () => void;
 }) {
   const [tab, setTab] = useState<CustomiseTab>(initial);
   return (
@@ -42,7 +45,7 @@ export function CustomiseDialog({ platform, settings, onSettings, doc, text, pat
           </nav>
           <div className="pane">
             {tab === 'process' && <ProcessPane doc={doc} onPlanChange={onPlanChange} />}
-            {tab === 'timeline' && <TimelinePane doc={doc} text={text} onPlanChange={onPlanChange} />}
+            {tab === 'timeline' && <TimelinePane doc={doc} text={text} focusFreeze={focusFreeze} onPlanChange={onPlanChange} />}
             {tab === 'look' && <LookPane platform={platform} settings={settings} onSettings={onSettings} doc={doc} text={text} path={path} onPlanChange={onPlanChange} />}
             {tab === 'rules' && <RulesPane doc={doc} onPlanChange={onPlanChange} onProcess={() => setTab('process')} />}
             {tab === 'claude' && <ClaudePane platform={platform} settings={settings} onSettings={onSettings} />}
@@ -114,7 +117,7 @@ function ProcessPane({ doc, onPlanChange }: { doc: Doc; onPlanChange: (t: string
 const monthValue = (d: number) => { const { year, month0 } = ymd(d); return `${year}-${String(month0 + 1).padStart(2, '0')}`; };
 const fromMonth = (v: string) => { const [y, m] = v.split('-').map(Number); return dayFromYMD(y!, m! - 1, 1); };
 
-function TimelinePane({ doc, text, onPlanChange }: { doc: Doc; text: string; onPlanChange: (t: string, m: string) => void }) {
+function TimelinePane({ doc, text, focusFreeze, onPlanChange }: { doc: Doc; text: string; focusFreeze?: number | null; onPlanChange: (t: string, m: string) => void }) {
   const r = docRange(doc);
   // setPlanRange writes the line unquoted and writes years into dates that would otherwise read as another year,
   // so changing what the chart shows never moves work.
@@ -152,6 +155,7 @@ function TimelinePane({ doc, text, onPlanChange }: { doc: Doc; text: string; onP
           {MONTHS_LONG.map((name, m) => <option key={name} value={m}>{name}{m === 0 ? ' (calendar year)' : ''}</option>)}
         </select>
       </Row>
+      <FreezesEditor doc={current()} focus={focusFreeze} onPlanChange={onPlanChange} />
       <div className="field">
         <span className="lab">Lanes for each initiative</span>
         <div className="lanepick">
@@ -167,6 +171,77 @@ function TimelinePane({ doc, text, onPlanChange }: { doc: Doc; text: string; onP
       </div>
     </>
   );
+}
+
+/**
+ * Release freezes: days when some kinds of work (launches, unless you choose others) must not happen. Each one says
+ * what it covers (the whole plan or one goal) and which phases clash with it.
+ */
+function FreezesEditor({ doc, focus, onPlanChange }: { doc: Doc; focus?: number | null; onPlanChange: (t: string, m: string) => void }) {
+  const goals = doc.visions.filter((v) => !isUndecidedVision(v) && /^#\s/.test(doc.lines[v.line]?.trim() ?? ''));
+  const specOf = (f: Freeze) => ({ name: f.name, start: f.start, end: f.end, visionId: f.visionIds?.length === 1 ? f.visionIds[0]! : null, stops: f.stops ?? null });
+  const change = (f: Freeze, patch: Partial<ReturnType<typeof specOf>>, msg: string) => onPlanChange(setFreeze(doc, f.line, { ...specOf(f), ...patch }), msg);
+  const add = () => {
+    const start = docToday(doc) + 14;
+    onPlanChange(setFreeze(doc, null, { name: 'Release freeze', start, end: start + 13 }), 'Added a release freeze');
+  };
+  return (
+    <div className="field freezes" style={{ paddingBottom: 12, marginBottom: 4, borderBottom: '1px solid var(--grid)' }}>
+      <span className="lab">Release freezes</span>
+      <span className="faint small">Days when some work must not happen, such as a holiday code freeze. Work of the kinds a freeze stops is flagged when it overlaps it.</span>
+      {doc.freezes.map((f) => {
+        const stops = freezeStops(doc, f);
+        const goal = f.visionIds?.length === 1 ? f.visionIds[0]! : '';
+        return (
+          <div key={f.line} className={`freeze-ed${focus === f.line ? ' focus' : ''}`}>
+            <div className="freeze-ed-top">
+              <FreezeName value={f.name} autoFocus={focus === f.line} onCommit={(v) => change(f, { name: v }, `Renamed the ${f.name} to ${v}`)} />
+              <input type="date" aria-label={`${f.name} starts`} value={formatIso(f.start)} onChange={(e) => {
+                const d = parseIso(e.target.value);
+                if (d !== null) change(f, { start: d, end: Math.max(d, f.end) }, `The ${f.name} starts ${formatShort(d)}`);
+              }} />
+              <span className="faint">to</span>
+              <input type="date" aria-label={`${f.name} ends`} value={formatIso(f.end)} min={formatIso(f.start)} onChange={(e) => {
+                const d = parseIso(e.target.value);
+                if (d !== null) change(f, { end: Math.max(d, f.start) }, `The ${f.name} ends ${formatShort(d)}`);
+              }} />
+              <button className="icon-btn small" aria-label={`Remove the ${f.name}`} data-tip="Remove" onClick={() => onPlanChange(setFreeze(doc, f.line, null), `Removed the ${f.name}`)}><Icon name="trash" size={13} /></button>
+            </div>
+            <div className="freeze-ed-row">
+              <span className="faint small">Covers</span>
+              <select aria-label={`What the ${f.name} covers`} value={goal} disabled={!!f.visionIds && f.visionIds.length > 1} onChange={(e) => {
+                const v = e.target.value || null;
+                change(f, { visionId: v }, v ? `The ${f.name} is now for ${goals.find((x) => x.id === v)?.title}` : `The ${f.name} is now for the whole plan`);
+              }}>
+                <option value="">The whole plan</option>
+                {goals.map((v) => <option key={v.id} value={v.id}>{v.title}</option>)}
+              </select>
+            </div>
+            <div className="freeze-ed-row">
+              <span className="faint small">Stops</span>
+              <div className="row gap wrap">
+                {doc.phases.map((p) => {
+                  const on = stops.includes(p.id);
+                  return (
+                    <button key={p.id} className="mini-toggle" aria-pressed={on}
+                      onClick={() => change(f, { stops: on ? stops.filter((x) => x !== p.id) : [...stops, p.id] }, `The ${f.name} ${on ? 'no longer stops' : 'stops'} ${p.name}`)}>{p.name}</button>
+                  );
+                })}
+              </div>
+            </div>
+            {stops.length === 0 && <span className="faint small">Stops nothing: it's shown on the chart, but nothing is flagged.</span>}
+          </div>
+        );
+      })}
+      <div className="row gap"><button className="small" onClick={add}><Icon name="plus" size={12} /> Add a freeze</button></div>
+    </div>
+  );
+}
+
+function FreezeName({ value, autoFocus, onCommit }: { value: string; autoFocus?: boolean; onCommit: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  return <input value={v} aria-label="Freeze name" autoFocus={autoFocus} onChange={(e) => setV(e.target.value)} onBlur={() => v.trim() && v.trim() !== value && onCommit(v.trim())} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />;
 }
 
 function LookPane({ platform, settings, onSettings, doc, text, path, onPlanChange }: {

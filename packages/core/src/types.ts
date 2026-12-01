@@ -153,6 +153,11 @@ export interface Freeze {
   end: Day;
   /** The goals it is for. Unset: everyone. */
   visionIds?: string[];
+  /**
+   * The phases it stops (`stops beta launch`): work of these kinds is flagged when it overlaps the freeze. Unset: the
+   * plan's milestone phases (launches).
+   */
+  stops?: string[];
   line: number;
 }
 

@@ -18,6 +18,8 @@ export interface ChartProps {
   onToggle: (visionId: string) => void;
   /** Expand (false) or collapse (true) every group. */
   onToggleAll?: (collapse: boolean) => void;
+  /** Click a release freeze's name on the chart: edit it (the line it's written on). */
+  onFreeze?: (line: number) => void;
   /** Rendered inside the popover for the selected item, or "#<initiative id>" (comment box, actions). */
   renderPopoverActions?: (id: string) => ReactNode;
   /** The phase card's Edit tab (name, dates, who, links). Without it the card has no tabs. */
@@ -923,7 +925,7 @@ export function Chart(props: ChartProps) {
             }}>
             <MarkDefs layout={layout} theme={theme} />
             {lane && <rect x={0} y={lane.y} width={layout.width} height={lane.h} fill={theme.hover} style={{ pointerEvents: 'none' }} />}
-            <Grid layout={layout} theme={theme} />
+            <Grid layout={layout} theme={theme} onFreeze={props.readOnly ? undefined : props.onFreeze} />
             {layout.todayX !== null && <line x1={layout.todayX} x2={layout.todayX} y1={0} y2={layout.height + 8} stroke={theme.text} strokeWidth="1" opacity="0.7" />}
             <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="under" onJump={selectItem} />
             {(props.baseline || props.ghost) && <Overlays doc={doc} layout={layout} theme={theme} ghost={props.ghost ?? null} baseline={props.baseline ?? null} />}

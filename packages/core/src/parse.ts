@@ -435,8 +435,21 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
       const w = parseWhen(toks, 2, win);
       if (typeof w === 'string') { diag(ln, `freeze: ${w}, ${example}`); return; }
       if (w.warning) diag(ln, `freeze: ${w.warning}`, 'warning');
-      if (w.next < toks.length) diag(ln, `freeze: didn't understand "${toks.slice(w.next).map((t) => t.text).join(' ')}"`, 'warning');
       const f: Freeze = { name: toks[1].text.trim(), start: w.start, end: w.end, line: ln };
+      let k = w.next;
+      if (toks[k]?.text === 'stops' && !toks[k]!.quoted) {
+        const ids: string[] = [];
+        for (k++; k < toks.length && !toks[k]!.quoted; k++) {
+          const id = toks[k]!.text;
+          if (id === 'all') ids.push(...phases.map((p) => p.id));
+          else if (id === 'none') { f.stops = []; }
+          else if (phaseById.has(id)) ids.push(id);
+          else diag(ln, `freeze: "${id}" is not a phase. Known phases: ${phases.map((p) => p.id).join(', ')}`, 'warning');
+        }
+        if (ids.length) f.stops = [...new Set(ids)];
+        else if (!f.stops) diag(ln, 'freeze: stops needs one or more phases (or none), e.g. stops launch beta', 'warning');
+      }
+      if (k < toks.length) diag(ln, `freeze: didn't understand "${toks.slice(k).map((t) => t.text).join(' ')}"`, 'warning');
       if (freezeScope && 'vision' in freezeScope) f.visionIds = [freezeScope.vision.id];
       // A section's goals come after its line: filled in once they're all read.
       else if (freezeScope) f.visionIds = freezeScope.section.visionIds;

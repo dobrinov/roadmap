@@ -768,3 +768,15 @@ describe('release freezes', () => {
     expect(ms.filter((g) => g.frozen).map((g) => g.itemId)).toEqual(['a-ga']);
   });
 });
+
+describe('what a freeze stops, on the chart', () => {
+  const text = `plan "F"\nrange Nov 2026 .. Apr 2027\ntoday 2026-12-01\nphase build "Build" blue solid required\nphase ga "GA" green milestone required\nfreeze "Holiday freeze" Dec 18 .. Jan 4 stops build\n# One\n## A\nbuild Dec 1 .. Feb 1 a-build\nga Dec 22 a-ga\n`;
+  const d = parse(text);
+  const layout = computeLayout(d, expandedView(d), computeIssues(d));
+  it('outlines the bars it stops, and leaves launches it lets through alone', () => {
+    const segs = layout.rows.flatMap((r) => r.segs);
+    expect(segs.filter((g) => g.kind === 'bar' && g.frozen).flatMap((g) => (g.kind === 'bar' ? g.itemIds : []))).toContain('a-build');
+    expect(segs.some((g) => g.kind === 'ms' && g.frozen)).toBe(false);
+    expect(layout.freezes[0]!.line).toBe(5);
+  });
+});

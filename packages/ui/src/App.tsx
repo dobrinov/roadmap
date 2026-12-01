@@ -84,6 +84,8 @@ function Workspace({ platform }: { platform: Platform }) {
   const [side, setSide] = useState<Side>(null);
   const [modal, setModal] = useState<Modal>(null);
   const [customiseTab, setCustomiseTab] = useState<CustomiseTab>('process');
+  /** The freeze clicked on the chart, opened in Customise › Timeline. */
+  const [freezeFocus, setFreezeFocus] = useState<number | null>(null);
   const [newDescription, setNewDescription] = useState('');
   const [menu, setMenu] = useState(false);
   const [allDeps, setAllDeps] = useState(false);
@@ -395,7 +397,7 @@ function Workspace({ platform }: { platform: Platform }) {
   const redoRef = useRef(redo);
   redoRef.current = redo;
 
-  const openCustomise = useCallback((tab: CustomiseTab = 'process') => { setCustomiseTab(tab); setModal('customise'); setMenu(false); }, []);
+  const openCustomise = useCallback((tab: CustomiseTab = 'process', freeze: number | null = null) => { setCustomiseTab(tab); setFreezeFocus(freeze); setModal('customise'); setMenu(false); }, []);
 
   // Keyboard shortcuts.
   useEffect(() => {
@@ -834,6 +836,7 @@ function Workspace({ platform }: { platform: Platform }) {
             selected={selected} onSelect={select}
             onToggle={(id) => setView((v) => toggleGroup(v, id))}
             onToggleAll={(collapse) => setView((v) => setAllGroups(v, collapse))}
+            onFreeze={company ? undefined : (line) => openCustomise('timeline', line)}
             onOpenGroup={company ? (id) => { const t = id.startsWith('plan:') ? id.slice(5) : company.teamOfVision.get(id); if (t) openTeam(t); } : undefined}
             canOpenGroup={company ? (id) => id.startsWith('plan:') || company.teamOfVision.has(id) : undefined}
             openGroupLabel="Open the plan"
@@ -897,7 +900,7 @@ function Workspace({ platform }: { platform: Platform }) {
         <ExportDialog doc={doc} file={file} view={{ ...view, sections }} allDeps={allDeps} theme={theme} logo={logo} platform={platform} onClose={() => setModal(null)} onPresent={() => setModal('present')} />
       )}
       {modal === 'customise' && settings && (
-        <CustomiseDialog platform={platform} settings={settings} onSettings={setSettings} doc={doc} text={text} path={file.path} fileName={file.name} tab={customiseTab}
+        <CustomiseDialog platform={platform} settings={settings} onSettings={setSettings} doc={doc} text={text} path={file.path} fileName={file.name} tab={customiseTab} focusFreeze={freezeFocus}
           onPlanChange={(t, msg) => void commit(t, { author: 'you', source: 'customise', message: msg })} onClose={() => setModal(null)} />
       )}
       {modal === 'new' && (

@@ -59,10 +59,21 @@ export function isEvent(doc: Doc, it: Item): boolean {
 }
 const isMilestone = isEvent;
 
-/** The freeze a launch falls in, if any: one for everyone, or for its goal. */
+/** The phases a freeze stops: the ones it lists, else the plan's milestone phases (launches). */
+export function freezeStops(doc: Doc, f: Freeze): string[] {
+  return f.stops ?? doc.phases.filter((p) => p.style === 'milestone').map((p) => p.id);
+}
+
+/** Whether a piece of work clashes with a freeze: its kind is one the freeze stops, and it overlaps the freeze's days. */
+export function clashesWith(doc: Doc, f: Freeze, it: Item): boolean {
+  if (f.visionIds && !f.visionIds.includes(it.visionId)) return false;
+  if (!freezeStops(doc, f).includes(it.phase)) return false;
+  return isEvent(doc, it) ? it.start >= f.start && it.start <= f.end : it.start <= f.end && it.end >= f.start;
+}
+
+/** The freeze a piece of work clashes with, if any. */
 export function freezeOf(doc: Doc, it: Item): Freeze | undefined {
-  if (!isEvent(doc, it)) return undefined;
-  return doc.freezes.find((f) => it.start >= f.start && it.start <= f.end && (!f.visionIds || f.visionIds.includes(it.visionId)));
+  return doc.freezes.find((f) => clashesWith(doc, f, it));
 }
 
 /** Whether a freeze covers a goal's rows: one for everyone covers them all. */
@@ -246,16 +257,20 @@ export function computeIssues(doc: Doc, today: Day = docToday(doc)): Issue[] {
     }
   }
 
-  // Launches during a release freeze: nothing is released then.
+  // Work a release freeze stops (launches, unless it says otherwise) that falls in it.
   for (const it of doc.items) {
     if (it.done) continue;
     const f = freezeOf(doc, it);
     if (!f) continue;
-    const when = f.start === f.end ? formatShort(f.start) : `${formatShort(f.start)} – ${formatShort(f.end)}`;
+    const span = (a: Day, b: Day) => (a === b ? formatShort(a) : `${formatShort(a)} – ${formatShort(b)}`);
+    const kinds = freezeStops(doc, f).map((id) => doc.phaseById.get(id)?.name ?? id);
+    const list = kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} or ${kinds[kinds.length - 1]}` : kinds[0];
+    const event = isEvent(doc, it);
     issues.push({
       id: `freeze-${it.id}`, severity: 'warning', kind: 'freeze', itemId: it.id, initiativeId: it.initiativeId, line: it.line,
-      title: `${name(it)} is during the ${f.name}`,
-      detail: `${formatShort(it.start)} is inside the ${f.name} (${when}), when nothing is released. Move it to ${formatShort(f.end + 1)} or later, or before ${formatShort(f.start)}.`,
+      title: event ? `${name(it)} is during the ${f.name}` : `${name(it)} runs into the ${f.name}`,
+      detail: `${event ? formatShort(it.start) : span(it.start, it.end)} ${event ? 'is inside' : 'overlaps'} the ${f.name} (${span(f.start, f.end)}), which stops ${list}. `
+        + (event ? `Move it to ${formatShort(f.end + 1)} or later, or before ${formatShort(f.start)}.` : `Move it to start ${formatShort(f.end + 1)} or later, or to end before ${formatShort(f.start)}.`),
     });
   }
 

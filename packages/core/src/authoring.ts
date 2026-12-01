@@ -9,7 +9,7 @@ import { earliestAfter, itemTitle } from './checks';
 import { formatRangeFor, formatWhen, keepDates, replaceLines, rewriteHeading, shiftItem, upsertDirective } from './edit';
 import { headingFlags, parse, slugify, tokenize } from './parse';
 import { phaseLine } from './templates';
-import type { Doc, Initiative, Item, Phase, PhaseStyle } from './types';
+import type { Doc, Freeze, Initiative, Item, Phase, PhaseStyle } from './types';
 
 const HEADER_WORDS = ['plan', 'gantt', 'range', 'today', 'year', 'lanes', 'brand', 'rule'];
 
@@ -653,4 +653,56 @@ export function linkClash(doc: Doc, id: string, onId: string): number {
   const on = doc.itemById.get(onId);
   if (!it || !on) return 0;
   return Math.max(0, earliestAfter(doc, on, it) - it.start);
+}
+
+/** A release freeze as the Customise dialog edits it. */
+export interface FreezeSpec {
+  name: string;
+  start: Day;
+  end: Day;
+  /** The goal it is for; null or unset: the whole plan. */
+  visionId?: string | null;
+  /** The phases it stops; null or unset: the plan's milestone phases (launches). An empty list stops nothing. */
+  stops?: string[] | null;
+}
+
+/** The `freeze` line for a spec. What it stops is left out when it's the default (the plan's milestone phases). */
+export function freezeLineFor(doc: Doc, spec: FreezeSpec): string {
+  const name = spec.name.replace(/"/g, "'").trim() || 'Release freeze';
+  const end = Math.max(spec.start, spec.end);
+  const def = doc.phases.filter((p) => p.style === 'milestone').map((p) => p.id);
+  const stops = spec.stops ? doc.phases.map((p) => p.id).filter((id) => spec.stops!.includes(id)) : null;
+  const same = !stops || (stops.length === def.length && stops.every((id) => def.includes(id)));
+  const tail = same ? '' : stops.length === 0 ? '  stops none' : `  stops ${stops.join(' ')}`;
+  return `freeze "${name}"  ${formatRangeFor(doc, spec.start, end)}${tail}`;
+}
+
+/**
+ * Adds a release freeze (`at` null), changes the one written on line `at`, or removes it (`spec` null). A freeze for
+ * the whole plan goes with the plan's other freezes near the top; one for a goal goes right under the goal's heading.
+ */
+export function setFreeze(doc: Doc, at: number | null, spec: FreezeSpec | null): string {
+  const old = at === null ? undefined : doc.freezes.find((f) => f.line === at);
+  if (at !== null && !old) throw new Error(`No freeze on line ${at + 1}`);
+  const scopeOf = (f: Freeze) => (f.visionIds?.length === 1 ? f.visionIds[0]! : null);
+  const without = () => doc.lines.filter((_, i) => i !== at).join('\n');
+  if (!spec) return without();
+  const line = freezeLineFor(doc, spec);
+  const scope = spec.visionId ?? null;
+  // Same place: rewrite the line where it is.
+  if (old && scopeOf(old) === scope) return doc.lines.map((l, i) => (i === at ? line : l)).join('\n');
+  const d = old ? parse(without(), { today: doc.today }) : doc;
+  const lines = [...d.lines];
+  let pos: number;
+  if (scope) {
+    const v = d.visions.find((x) => x.id === scope);
+    if (!v) throw new Error(`No goal with id "${scope}"`);
+    pos = v.line + 1 + descriptionLines(d, v.line);
+    while (tokenize(lines[pos] ?? '')[0]?.text === 'freeze') pos++;
+  } else {
+    const mine = d.freezes.filter((f) => !f.visionIds);
+    pos = mine.length ? mine[mine.length - 1]!.line + 1 : headerEnd(lines);
+  }
+  lines.splice(pos, 0, line);
+  return lines.join('\n');
 }

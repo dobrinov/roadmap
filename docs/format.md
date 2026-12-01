@@ -136,9 +136,23 @@ freeze "Partner blackout"  Mar 22 .. Apr 2    ← under a goal: for that goal on
 ```
 
 On the chart a freeze is a faint dashed band with its name inside, behind the work. One for the whole plan runs
-the full height of the chart; one for a goal covers only that goal's rows. Work carries on through a freeze, so bars
-can cross it, but a launch inside one gets an amber ring and a warning in Plan health. Move the launch out, or add
-`accepted "reason"` to it when it's an approved exception.
+the full height of the chart; one for a goal covers only that goal's rows.
+
+A freeze **stops** launches (your milestone phases) unless it says otherwise. To choose, list the phases after the
+dates:
+
+```
+freeze "Holiday freeze"  Dec 18 .. Jan 4  stops beta launch   ← no betas or launches
+freeze "Company offsite"  Mar 9 .. Mar 13  stops all          ← nothing at all
+freeze "Peak season"  Nov 20 .. Dec 1  stops none             ← shown, never flagged
+```
+
+Work of a kind it stops that overlaps the freeze is flagged: a launch inside it gets an amber ring, a bar that runs
+into it an amber outline, and each gets a warning in Plan health with a button to move it to the day after. Other
+work carries on through it. Add `accepted "reason"` to a line when it's an approved exception.
+
+In the app, add and change freezes in **Customise › Timeline**: name, dates, what each one covers and the phases it
+stops. Click a freeze's name on the chart to open it there.
 
 ### Questions
 
@@ -183,7 +197,7 @@ Comments start with `//`.
 - **Agreed date at risk:** a `fixed` date that the work before it can no longer meet, followed along the whole chain of `after` links.
 - **Dependency loops:** items that wait on each other in a circle, shown as `A → B → A`.
 - **Rules:** for example, buffers before launches.
-- **Release freezes:** a launch that isn't `done` on a day inside a `freeze` that is for its goal (or for the whole plan).
+- **Release freezes:** work that isn't `done`, of a kind a `freeze` stops (launches by default), that overlaps a freeze for its goal or for the whole plan.
 - **Required phases:** notes when an open initiative skips a required phase (not for finished ones, or for phases its heading says it has `no` of).
 - **Syntax:** unknown phases, bad dates, unknown ids, a date range on a milestone.
 

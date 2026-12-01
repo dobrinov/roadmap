@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCompany, computeIssues, countable, parse, parseSpace } from '../src';
+import { buildCompany, computeIssues, countable, dayFromYMD, parse, parseSpace, setFreeze } from '../src';
 
 const HEAD = `plan "Freezes"
 range Nov 2026 .. Dec 2027
@@ -62,5 +62,53 @@ describe('a phase called freeze', () => {
     expect(d.diagnostics).toEqual([]);
     expect(d.itemById.get('f1')!.phase).toBe('freeze');
     expect(d.freezes.map((f) => f.name)).toEqual(['Holiday freeze']);
+  });
+});
+
+describe('what a freeze stops', () => {
+  const body = '# Shop\n## A\nbuild Dec 1 .. Dec 20 a-build\nga Dec 22 a-ga\n';
+  const kinds = (line: string) => computeIssues(parse(`${HEAD}${line}\n${body}`)).filter((i) => i.kind === 'freeze').map((i) => i.itemId);
+
+  it('stops launches by default, and whatever it lists otherwise', () => {
+    expect(kinds('freeze "F" Dec 18 .. Jan 4')).toEqual(['a-ga']);
+    expect(kinds('freeze "F" Dec 18 .. Jan 4 stops build')).toEqual(['a-build']);
+    expect(kinds('freeze "F" Dec 18 .. Jan 4 stops all')).toEqual(['a-build', 'a-ga']);
+    expect(kinds('freeze "F" Dec 18 .. Jan 4 stops none')).toEqual([]);
+  });
+
+  it('says a bar runs into it', () => {
+    const i = computeIssues(parse(`${HEAD}freeze "F" Dec 18 .. Jan 4 stops build\n${body}`)).find((x) => x.kind === 'freeze')!;
+    expect(i.title).toBe('A Build runs into the F');
+    expect(i.detail).toMatch(/which stops Build\. Move it to start Jan 5 2027 or later, or to end before Dec 18/);
+  });
+
+  it('warns about a phase it does not know', () => {
+    expect(parse(`${HEAD}freeze "F" Dec 18 .. Jan 4 stops beta\n`).diagnostics[0]!.message).toMatch(/"beta" is not a phase/);
+  });
+});
+
+describe('editing freezes', () => {
+  const base = parse(`${HEAD}# Shop\n> Groceries.\n## A\nga Dec 22 a-ga\n# Other\n## B\nga Mar 1\n`);
+  const day = (m: number, d: number, y = 2026) => dayFromYMD(y, m - 1, d);
+
+  it('adds one for the whole plan near the top, and one for a goal under its heading', () => {
+    const t1 = setFreeze(base, null, { name: 'Holiday freeze', start: day(12, 18), end: day(1, 4, 2027) });
+    const t2 = setFreeze(parse(t1), null, { name: 'Blackout', start: day(3, 22, 2027), end: day(4, 2, 2027), visionId: 'shop', stops: ['ga', 'build'] });
+    const d = parse(t2);
+    expect(d.diagnostics).toEqual([]);
+    expect(d.freezes.map((f) => [f.name, f.visionIds, f.stops])).toEqual([['Holiday freeze', undefined, undefined], ['Blackout', ['shop'], ['build', 'ga']]]);
+    expect(d.lines[d.freezes[1]!.line - 1]).toBe('> Groceries.');
+    expect(d.lines[d.freezes[0]!.line]).toBe('freeze "Holiday freeze"  Dec 18 .. Jan 4');
+  });
+
+  it('changes one in place, moves it to another goal, and removes it', () => {
+    const d1 = parse(setFreeze(base, null, { name: 'F', start: day(12, 18), end: day(1, 4, 2027) }));
+    const at = d1.freezes[0]!.line;
+    const d2 = parse(setFreeze(d1, at, { name: 'Renamed', start: day(12, 20), end: day(1, 4, 2027), stops: [] }));
+    expect(d2.freezes[0]!.line).toBe(at);
+    expect(d2.freezes[0]!.stops).toEqual([]);
+    const d3 = parse(setFreeze(d2, at, { name: 'Renamed', start: day(12, 20), end: day(1, 4, 2027), visionId: 'other' }));
+    expect(d3.freezes.map((f) => f.visionIds)).toEqual([['other']]);
+    expect(parse(setFreeze(d3, d3.freezes[0]!.line, null)).freezes).toEqual([]);
   });
 });

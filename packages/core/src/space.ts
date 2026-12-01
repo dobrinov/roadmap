@@ -187,18 +187,16 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
   if (b.font) out.push(`brand font "${q(b.font)}"`);
   // Freezes: the company's, and any every team's plan has (the same name and dates), are for everyone; a team's own
   // goes under its plan's name, and a goal's under the goal.
-  const freezeLine = (f: Freeze) => `freeze "${q(f.name)}" ${f.start === f.end ? formatIso(f.start) : `${formatIso(f.start)} .. ${formatIso(f.end)}`}`;
-  const freezeKey = (f: Freeze) => `${f.name.toLowerCase()}|${f.start}|${f.end}`;
+  // What a team's freeze stops is written with the company's ids for that team's phases.
+  const freezeLine = (f: Freeze, team?: string) => {
+    const stops = f.stops && (team ? f.stops.map((id) => phaseIdOf.get(`${team}|${id}`) ?? id) : f.stops);
+    return `freeze "${q(f.name)}" ${f.start === f.end ? formatIso(f.start) : `${formatIso(f.start)} .. ${formatIso(f.end)}`}${stops?.length ? ` stops ${stops.join(' ')}` : ''}`;
+  };
+  const freezeKey = (f: Freeze) => `${f.name.toLowerCase()}|${f.start}|${f.end}|${(f.stops ?? []).join(' ')}`;
   const loaded = teams.filter((t) => t.doc);
   const everyone = new Set(space.freezes.map(freezeKey));
   for (const f of loaded[0]?.doc?.freezes ?? []) {
     if (!f.visionIds && loaded.every((t) => t.doc!.freezes.some((g) => !g.visionIds && freezeKey(g) === freezeKey(f)))) everyone.add(freezeKey(f));
-  }
-  const written = new Set<string>();
-  for (const f of [...space.freezes, ...loaded.flatMap((t) => t.doc!.freezes.filter((g) => !g.visionIds))]) {
-    if (!everyone.has(freezeKey(f)) || written.has(freezeKey(f))) continue;
-    written.add(freezeKey(f));
-    out.push(freezeLine(f));
   }
   out.push('');
 
@@ -224,6 +222,13 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
   // notes stay with each team: companyIssues leaves them out.
   for (const l of phaseLine.values()) out[l.at] = `${l.text} ${l.required ? 'required' : 'optional'}`;
   out.push(...companyRules(space, teams, phaseIdOf, problems), '');
+  const written = new Set<string>();
+  for (const [f, team] of [...space.freezes.map((f) => [f, undefined] as const), ...loaded.flatMap((t) => t.doc!.freezes.filter((g) => !g.visionIds).map((g) => [g, t.ref.id] as const))]) {
+    if (!everyone.has(freezeKey(f)) || written.has(freezeKey(f))) continue;
+    written.add(freezeKey(f));
+    out.push(freezeLine(f, team));
+  }
+  if (written.size) out.push('');
 
   const byTeam = new Map(teams.map((t) => [t.ref.id, t] as const));
   const lastItem = (items: Item[]) => items.reduce<Item | undefined>((a, x) => (!a || x.end >= a.end ? x : a), undefined);
@@ -271,11 +276,11 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
     if (g.team !== lastTeam) {
       out.push(`section "${q(teamNames.get(g.team) ?? g.team)}"`);
       lastTeam = g.team;
-      for (const f of tdoc?.freezes ?? []) if (!f.visionIds && !everyone.has(freezeKey(f))) out.push(freezeLine(f));
+      for (const f of tdoc?.freezes ?? []) if (!f.visionIds && !everyone.has(freezeKey(f))) out.push(freezeLine(f, g.team));
     }
     g.line = out.length;
     out.push(`# ${g.title}`);
-    for (const f of tdoc?.freezes ?? []) if (f.visionIds?.some((id) => g.visionIds.includes(id))) out.push(freezeLine(f));
+    for (const f of tdoc?.freezes ?? []) if (f.visionIds?.some((id) => g.visionIds.includes(id))) out.push(freezeLine(f, g.team));
     for (const { t, ini } of g.entries) {
       const tdoc = t.doc!;
       let head = `## ${ini.title}`;

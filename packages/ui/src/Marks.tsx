@@ -111,9 +111,10 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
       const r = s.compact ? 3 : 5;
       const fill = s.style === 'hatched' ? `url(#hatch-${safeId(s.colors.border)})` : s.soft ? `url(#soft-${safeId(s.colors.fill)})` : s.colors.fill;
       // Waiting on blocked work: its own colour inside a red dashed outline (the blocked work itself is filled red).
-      const stroke = s.waiting ? theme.risk : s.colors.border;
+      // Runs into a release freeze that stops it: an amber outline (red waiting outlines win).
+      const stroke = s.waiting ? theme.risk : s.frozen ? theme.watch : s.colors.border;
       const dash = s.waiting ? '4 2.5' : s.style === 'dashed' ? '4 3' : undefined;
-      const strokeW = s.waiting ? 2 : 1.5;
+      const strokeW = s.waiting || s.frozen ? 2 : 1.5;
       const picked = s.compact ? {} : pick(s.itemIds[0]!, s.x, s.top + s.h, s.top);
       const full = s.full;
       const handlers = full && h.onTip ? {
@@ -217,7 +218,7 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
         <g aria-label={s.tip}>
           {!quiet && <title>{s.tip}</title>}
           {s.variant === 'track'
-            ? <rect className="track" x={s.x} y={s.top} width={s.w} height={s.h} rx="7" fill={theme.grid} stroke={theme.line} strokeWidth="1" />
+            ? <rect className="track" x={s.x} y={s.top} width={s.w} height={s.h} rx="7" fill={theme.grid} fillOpacity="0.7" stroke={theme.line} strokeWidth="1" />
             : s.variant === 'window'
               ? <rect x={s.x + 0.75} y={s.top + 0.75} width={s.w - 1.5} height={s.h - 1.5} rx="5" fill={theme.raised} stroke={theme.faint} strokeWidth="1.5" />
               : <rect x={s.x + 0.75} y={s.top + 0.75} width={s.w - 1.5} height={s.h - 1.5} rx="5" fill="none" stroke={theme.faint} strokeWidth="1.5" strokeDasharray="1.5 3" strokeLinecap="round" />}
@@ -413,7 +414,7 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer, onJu
   );
 }
 
-export function Grid({ layout, theme }: { layout: Layout; theme: Theme }) {
+export function Grid({ layout, theme, onFreeze }: { layout: Layout; theme: Theme; /** Click a freeze's name to edit it. */ onFreeze?: (line: number) => void }) {
   return (
     <g>
       {/* Company view: a plan's heading runs across the chart as a band. */}
@@ -441,9 +442,18 @@ export function Grid({ layout, theme }: { layout: Layout; theme: Theme }) {
             <title>{f.tip}</title>
             <rect x={f.x + 0.5} y={f.top + 0.5} width={Math.max(1, f.w - 1)} height={h - 1} rx={Math.min(8, f.w / 2)} fill={theme.faint} fillOpacity="0.05" stroke={theme.faint} strokeOpacity="0.55" strokeDasharray="4 3" />
             <rect x={f.x + 0.5} y={f.top + 0.5} width={Math.max(1, f.w - 1)} height={h - 1} rx={Math.min(8, f.w / 2)} fill="url(#freeze-hatch)" />
-            {h >= (f.lines.length * 13 + 10) * k && f.lines.map((l, j) => (
-              <text key={j} x={f.x + f.w / 2} y={f.top + (15 + j * 13) * k} textAnchor="middle" fontSize={11 * k} fill={theme.faint} style={{ pointerEvents: 'none' }}>{l}</text>
-            ))}
+            {h >= (f.lines.length * 13 + 10) * k && (
+              <g {...(onFreeze ? {
+                role: 'button', tabIndex: 0, 'aria-label': `Edit ${f.tip.split(' · ')[0]}`, style: { cursor: 'pointer' },
+                onClick: (e: React.MouseEvent) => { e.stopPropagation(); onFreeze(f.line); },
+                onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onFreeze(f.line); } },
+              } : { style: { pointerEvents: 'none' } })}>
+                {onFreeze && <rect x={f.x + 2} y={f.top + 3 * k} width={Math.max(1, f.w - 4)} height={(f.lines.length * 13 + 4) * k} fill="transparent" />}
+                {f.lines.map((l, j) => (
+                  <text key={j} x={f.x + f.w / 2} y={f.top + (15 + j * 13) * k} textAnchor="middle" fontSize={11 * k} fill={theme.faint}>{l}</text>
+                ))}
+              </g>
+            )}
           </g>
         );
       })}

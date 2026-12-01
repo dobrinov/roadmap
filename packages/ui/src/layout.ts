@@ -62,7 +62,7 @@ export interface Colors { fill: string; border: string; text: string; soft: stri
 
 export type Seg =
   /** `neutral`: drawn in the theme's quiet grey instead of a phase colour (collapsed groups). */
-  | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean; /** Open questions about its work: a "?" on its corner. */ questions?: number; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean; /** Blocked: drawn red, its late badge too. */ blocked?: boolean; /** Waits (directly or further back) on a blocked initiative: a red dashed outline. */ waiting?: boolean }
+  | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean; /** Open questions about its work: a "?" on its corner. */ questions?: number; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean; /** Blocked: drawn red, its late badge too. */ blocked?: boolean; /** Waits (directly or further back) on a blocked initiative: a red dashed outline. */ waiting?: boolean; /** Runs into a release freeze that stops its kind of work: an amber outline. */ frozen?: boolean }
   | { kind: 'ms'; cx: number; cy: number; size: number; itemId: string; label: string; tip: string; colors: Colors; tentative: boolean; fixed: boolean; done: boolean; showLabel: boolean; /** Extra room before its label, where lines to the work that waits on it leave from its right corner. */ lead?: number; /** Open questions about it: a "?" on its corner. */ questions?: number; neutral?: boolean; /** Joined to the bar it ends and waits on it. */ linked?: boolean; /** Waits on a blocked initiative: a red outline. */ waiting?: boolean; /** Labels to try, longest first, when there is room (see placeLabels). */ labels?: string[]; /** Lands in a release freeze: an amber ring. */ frozen?: boolean }
   | { kind: 'tail'; x: number; w: number; top: number; h: number; itemId: string; label: string; tip: string; /** Blocked work is late in red, not amber. */ blocked?: boolean }
   /** A summary bar, tinted by the worst health of the work under it. */
@@ -153,7 +153,7 @@ export interface Layout {
   months: Array<{ x: number; w: number; label: string; current: boolean }>;
   todayX: number | null;
   /** Release freezes, drawn behind everything: the whole height for everyone, or just the rows of the goals they're for. */
-  freezes: Array<{ x: number; w: number; top: number; h: number; /** Its name, wrapped onto as many lines as it needs (up to three) to fit its width. */ lines: string[]; tip: string }>;
+  freezes: Array<{ /** Its line in the file. */ line: number; x: number; w: number; top: number; h: number; /** Its name, wrapped onto as many lines as it needs (up to three) to fit its width. */ lines: string[]; tip: string }>;
   deps: Dep[];
   itemY: Map<string, number>;
   /** Initiatives whose work is all done (hidden unless `showDone`). */
@@ -475,7 +475,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
       kind: 'bar', x, w, top: Math.round((rowH - h) / 2), h, itemIds: group.map((g) => g.id), late,
       label: shown, full: compact ? undefined : titles.join(' + '), when: compact ? undefined : `${whenText(it)}${flags ? ` · ${flags}` : ''}`, tip: `${titles.join(' + ')} · ${whenText(it)}${flags ? ` · ${flags}` : ''}`,
       colors: allDone ? DONE_COLORS : group.some(isBlocked) ? BLOCKED_COLORS : group.some(dateAtRisk) ? AT_RISK_COLORS : group.some((g) => !g.done && overdue.has(g.id)) ? LATE_COLORS : phaseColors(ph.color), style: ph.style === 'milestone' || allDone ? 'solid' : ph.style, soft: it.softEnd && !allDone,
-      fixed: group.some((g) => g.fixed), done: allDone, blocked: !allDone && group.some(isBlocked), waiting: !allDone && !group.some(isBlocked) && group.some((g) => !!waitingOn(g)),
+      fixed: group.some((g) => g.fixed), done: allDone, blocked: !allDone && group.some(isBlocked), waiting: !allDone && !group.some(isBlocked) && group.some((g) => !!waitingOn(g)), frozen: !allDone && group.some((g) => frozen.has(g.id)) || undefined,
       comments: group.reduce((n, g) => n + (comments[g.id] ?? 0), 0), compact,
       questions: group.reduce((n, g) => n + openQuestions(g), 0),
     };
@@ -990,7 +990,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     const top = f.visionIds ? mine[0]!.y + 2 : 0;
     const bottom = f.visionIds ? mine[mine.length - 1]!.y + mine[mine.length - 1]!.h - 2 : height;
     const when = f.start === f.end ? formatShort(f.start) : `${formatShort(f.start)} – ${formatShort(f.end)}`;
-    freezes.push({ x: fx, w: fw, top, h: bottom - top, lines: wrapLabel(f.name, fw, 11 * k, 3), tip: `${f.name} · ${when} · no releases` });
+    freezes.push({ line: f.line, x: fx, w: fw, top, h: bottom - top, lines: wrapLabel(f.name, fw, 11 * k, 3), tip: `${f.name} · ${when} · no releases` });
   }
   return { zoom: view.zoom, rows, width, height, ppd, start, end, months, todayX, freezes, deps, itemY, doneLanes, yearStart: doc.yearStart, yearMarks: yearMarksBetween(start, end, ppd, view.zoom), scale: k, rowH: RH, laneH: LANE,
     rangeEnd: doc.range && !view.window && !picked.length ? doc.range.end : undefined };
