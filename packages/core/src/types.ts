@@ -50,6 +50,12 @@ export interface Item {
   /** A date agreed by all stakeholders (`fixed` in the file). Goal dates, which may move, are the default. */
   fixed: boolean;
   /**
+   * A milestone that happens when what it waits on is ready (`when ready` in place of its date). Its date is worked
+   * out when the plan is read: the day its `after` work ends, plus any buffer rule for its phase, moved past a freeze
+   * that stops it, and never before today while it is open. So it moves by itself when that work moves.
+   */
+  ready?: boolean;
+  /**
    * A buffer or dependency warning someone has looked at and accepted (`accepted "reason"` in the file). The warning
    * stays in the list, greyed out with the reason, but no longer counts as a problem.
    */
@@ -119,6 +125,8 @@ export interface Vision {
   title: string;
   /** A short description: `> …` lines right under its heading. */
   description?: string;
+  /** Who leads the whole goal: a `lead "id"` line under its heading (a person's id from the team). */
+  lead?: string;
   line: number;
   initiatives: Initiative[];
 }

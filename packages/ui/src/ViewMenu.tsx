@@ -55,6 +55,7 @@ export function ViewMenu({ doc, view, onView, allDeps, onAllDeps, compare, onCom
         <span><span className="key-ms fixed" /> Agreed date</span>
         <span><span className="key-ms goal" /> Goal, may move</span>
         <span><span className="key-ms hollow" /> Tentative (?)</span>
+        <span><span className="key-ms ready" /> When ready</span>
         <span><span className="key-bar dashed-end" /> Soft end (~)</span>
         <span><span className="key-late" /> Late</span>
         <span><span className="key-blocked" /> Blocked</span>

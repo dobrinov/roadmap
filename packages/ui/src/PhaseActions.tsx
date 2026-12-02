@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Dependant, Doc, Item } from '@gantt/core';
-import { isEvent, itemTitle, openBefore, setBlocked, setDone, setDoneWithBefore, setFixed, setItemDates, whatWaitsOn } from '@gantt/core';
+import { isEvent, itemTitle, openBefore, setBlocked, setDone, setDoneWithBefore, setFixed, setItemDates, setReady, whatWaitsOn } from '@gantt/core';
 import { Icon } from './icons';
 
 /** "Beta" or "Promo build (Growth)": what waits on a phase, with the team when it is in another plan. */
@@ -54,6 +54,11 @@ export function PhaseActions({ doc, it, commit, onDelete, waiting }: {
             onClick={() => commit(setFixed(doc, it.id, !it.fixed), it.fixed ? `${name} is now a goal that can move` : `${name} is now agreed by everyone`)}>
             <Icon name="diamond" size={15} />
           </button>
+        )}
+        {ms && (it.ready || it.after.length > 0) && (
+          <button className={`pc-comment${it.ready ? ' ready' : ''}`} aria-pressed={!!it.ready}
+            data-tip={it.ready ? 'Happens when what it waits on is done, and moves with it · click to give it a date' : 'Happen as soon as what it waits on is done, and move with it'}
+            onClick={() => commit(setReady(doc, it.id, !it.ready), it.ready ? `${name} has a date again` : `${name} happens when ready`)}>When ready</button>
         )}
         <button className={`pc-icon${blocked ? ' risk' : ''}`} aria-pressed={blocked || open === 'block'}
           data-tip={blocked ? `Unblock ${ini.title}` : `Mark ${ini.title} as blocked`} aria-label={blocked ? `Unblock ${ini.title}` : `Mark ${ini.title} as blocked`}

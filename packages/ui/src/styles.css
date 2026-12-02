@@ -79,6 +79,7 @@ p { margin: 0; }
 .key-bar.dashed-end { background: linear-gradient(90deg, var(--faint) 50%, transparent); border: 0; }
 .key-ms { width: 8px; height: 8px; transform: rotate(45deg); border-radius: 1.5px; display: inline-block; margin: 0 3px; }
 .key-ms.fixed { background: var(--muted); }
+.key-ms.ready { background: #CCFBF1; border: 1.5px solid #0D9488; box-sizing: border-box; }
 .key-ms.goal { border: 1.5px dashed var(--muted); }
 .key-ms.hollow { border: 1.5px dashed var(--faint); background: var(--surface); }
 .key-sep { width: 1px; height: 16px; background: var(--line); }
@@ -684,6 +685,8 @@ input.invalid { border-color: var(--risk); }
 .label.lit { background: var(--hover); }
 .label.lit .label-btn:hover:not(:disabled) { background: transparent; }
 .pc-actions .pc-comment { border: 0; background: transparent; color: var(--muted); }
+.pc-actions .pc-comment.ready { background: #CCFBF1; color: #134E4A; }
+.pc-actions .pc-comment { white-space: nowrap; }
 .pc-actions .pc-comment:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 
 /* Renaming a goal or an initiative in place (double-click its name). */
@@ -815,6 +818,11 @@ body.dragging-card, body.dragging-card * { cursor: grabbing !important; user-sel
 .board-axis { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
 .board-freeze { position: absolute; top: 2px; bottom: 0; border: 1px dashed #cbd5e1; border-radius: 9px; background: repeating-linear-gradient(135deg, rgba(148,163,184,.08) 0 6px, transparent 6px 12px); box-sizing: border-box; }
 .board-freeze span { position: absolute; bottom: 4px; left: 8px; z-index: 1; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.board-tick { position: absolute; width: 0; }
+.board-tick::before { content: ''; position: absolute; left: 0; top: -3px; height: 6px; border-left: 1px solid var(--line); }
+.board-tick span { position: absolute; top: 7px; left: 0; transform: translateX(-50%); font-size: 10.5px; color: var(--faint, var(--muted)); white-space: nowrap; }
+.board-tick.today span { transform: none; left: -2px; color: var(--text); font-weight: 500; }
+.board-tick.today::before { top: -8px; height: 16px; border-left: 1.5px solid var(--text); }
 .board-launch { position: absolute; top: 0; width: 0; }
 .board-launch b { position: absolute; left: 0; width: 1px; background: var(--line); }
 .board-launch i { position: absolute; left: -5px; width: 10px; height: 10px; background: var(--text); transform: rotate(45deg); border-radius: 2px; }

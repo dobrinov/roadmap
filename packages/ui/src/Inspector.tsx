@@ -5,7 +5,7 @@ import {
   addDependency, addInitiative, blockedItems, deleteInitiative, deleteItem, deleteVision, movableVisions, moveVisionBy, moveInitiativeBy, setItemLane, dependentsOf, docRange, docToday,
   formatShort, insertItem, isEvent, itemTitle, moveInitiative, openBefore, parse, readDate, removeDependency,
   renameInitiative, renameVision, setAudience, setBlocked, setDescription, setDone, setDoneWithBefore, setFixed, setInitiativeWindow, setItemBy, setItemDates,
-  setItemLabel, setLanes, shiftItem, ymd, linkClash, waitsOn, whatWaitsOn,
+  setItemLabel, setLanes, setReady, shiftItem, ymd, linkClash, waitsOn, whatWaitsOn,
 } from '@gantt/core';
 import { Icon } from './icons';
 import { deleteNote } from './PhaseActions';
@@ -222,6 +222,12 @@ function ItemPanel({ doc, it, issues, commit, select, onOptions, onClose }: { do
         )}
         <Toggle on={it.fixed} icon="lock" title="Agreed date" hint={it.fixed ? 'Everyone signed off. It never moves on its own.' : 'Off: a goal that moves when work before it slips.'}
           onClick={() => commit(setFixed(doc, it.id, !it.fixed), it.fixed ? `${name} is now a goal that can move` : `${name} is now agreed by everyone`)} />
+        {ms && (
+          <Toggle on={!!it.ready} icon="calendar" title="When ready"
+            hint={it.ready ? 'Moves by itself: the day what it waits on is done. Drag it to give it a date again.'
+              : it.after.length ? 'Happens as soon as what it waits on is done, and moves with it.' : 'Link it to the work it waits on first.'}
+            onClick={() => { if (it.ready || it.after.length) commit(setReady(doc, it.id, !it.ready), it.ready ? `${name} has a date again` : `${name} happens when ready`); }} />
+        )}
         <Toggle on={!!ini.blocked} risk icon="blocked" title={ini.blocked ? 'Blocked' : 'Mark blocked'} hint={ini.blocked ? ini.blocked.reason || 'No reason given. Click to unblock.' : `Flags ${ini.title} and everything waiting on it.`}
           onClick={() => (ini.blocked ? commit(setBlocked(doc, ini.id, null), `${ini.title} is no longer blocked`) : setBlocking(!blocking))} />
         {blocking && <BlockForm name={ini.title} onCancel={() => setBlocking(false)} onBlock={(r) => { setBlocking(false); commit(setBlocked(doc, ini.id, r), `${ini.title} marked blocked: ${r}`); }} />}

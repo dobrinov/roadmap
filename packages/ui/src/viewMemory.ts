@@ -14,6 +14,8 @@ export interface SavedView {
   attention?: boolean;
   allDeps?: boolean;
   compare?: boolean;
+  /** The plan's page: chart, log, update or team. */
+  page?: string;
 }
 
 const KEY = 'roadmap.view:';
@@ -28,7 +30,7 @@ export function loadView(path: string): SavedView {
   } catch { return {}; }
 }
 
-export function saveView(path: string, view: ViewState, extra: { allDeps: boolean; compare: boolean }): void {
+export function saveView(path: string, view: ViewState, extra: { allDeps: boolean; compare: boolean; page?: string }): void {
   const v: SavedView = {
     zoom: view.zoom, board: view.board, reach: view.reach, collapsed: view.collapsed, collapseByDefault: view.collapseByDefault, hiddenPhases: view.hiddenPhases,
     showDone: view.showDone, attention: view.attention, ...extra,

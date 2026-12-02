@@ -66,9 +66,10 @@ export function LogPage({ doc, path, platform, settings, commit, onWriteUpdate }
     const topic = about === 'topic:+' ? newTopic.trim() : about.startsWith('topic:') ? about.slice(6) : undefined;
     const iniId = about.startsWith('ini:') ? about.slice(4) : undefined;
     const ini = iniId ? doc.initiatives.find((i) => i.id === iniId) : undefined;
+    const goal = about.startsWith('goal:') ? doc.visions.find((v) => v.id === about.slice(5)) : undefined;
     commit(addNote(doc, {
       kind, on: today, text: t, ...(who ? { by: who } : {}),
-      ...(ini ? { about: ini.id, aboutName: ini.title } : { topic: topic || 'Other work' }),
+      ...(ini ? { about: ini.id, aboutName: ini.title } : goal ? { goal: goal.id, aboutName: goal.title } : { topic: topic || 'Other work' }),
       ...(kind === 'problem' && need.trim() ? { need: need.trim() } : {}),
     }), `Logged: ${t.length > 60 ? `${t.slice(0, 59)}…` : t}`);
     setText(''); setNeed(''); setNewTopic('');
@@ -122,6 +123,7 @@ export function LogPage({ doc, path, platform, settings, commit, onWriteUpdate }
               <select id="log-about" value={about} onChange={(e) => setAbout(e.target.value)}>
                 {doc.visions.filter((v) => v.line >= 0 && v.initiatives.some((i) => i.line >= 0)).map((v) => (
                   <optgroup key={v.id} label={v.title}>
+                    <option value={`goal:${v.id}`}>{v.title}: the whole goal</option>
                     {v.initiatives.filter((i) => i.line >= 0).map((i) => <option key={i.id} value={`ini:${i.id}`}>{i.title}</option>)}
                   </optgroup>
                 ))}

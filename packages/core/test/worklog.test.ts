@@ -192,3 +192,30 @@ describe('the weekly update', () => {
     expect(suggestStatus(d, vans.id, [], WEEK)).toBe('done');
   });
 });
+
+describe('a note about a whole goal', () => {
+  it('reads and writes `goal <id>`, and shows under the goal’s name', async () => {
+    const { addNote, readNotes, weekEntries, noteLine } = await import('../src');
+    const src = 'plan "P"\ntoday 2026-12-02\nphase ga "GA" green milestone\n# Direct debit\n## BECS\nga Dec 20\n';
+    const t = addNote(parse(src), { kind: 'delivered', on: parse(src).today!, text: 'All banks signed', goal: 'direct-debit', aboutName: 'Direct debit' });
+    expect(t).toContain('goal direct-debit as "Direct debit"  "All banks signed"');
+    const doc = parse(t);
+    expect(readNotes(doc)[0]).toMatchObject({ goal: 'direct-debit', aboutName: 'Direct debit' });
+    expect(weekEntries(doc, doc.today! - 2)[0]).toMatchObject({ goalId: 'direct-debit', topic: 'Direct debit', initiativeId: undefined });
+    expect(noteLine({ kind: 'decided', on: doc.today!, text: 'x', goal: 'g' })).toBe('note decided  on Dec 2 2026  goal g  "x"');
+  });
+});
+
+describe('who leads a goal', () => {
+  it('reads and writes lead under a goal heading, apart from its initiatives’ leads', async () => {
+    const { setLead } = await import('../src');
+    const src = 'plan "P"\ntoday 2026-12-02\nphase ga "GA" green milestone\n# Direct debit\n> Pay by bank\n## BECS\nlead "sam"\nga Dec 20\n';
+    const t = setLead(parse(src), 'goal:direct-debit', 'maya');
+    expect(t).toContain('# Direct debit\n> Pay by bank\nlead "maya"\n## BECS\nlead "sam"');
+    const d = parse(t);
+    expect(d.diagnostics).toEqual([]);
+    expect(d.visions[0]!.lead).toBe('maya');
+    expect(d.initiatives[0]!.lead).toBe('sam');
+    expect(setLead(d, 'goal:direct-debit', null)).toBe(src);
+  });
+});

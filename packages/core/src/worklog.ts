@@ -17,6 +17,7 @@ import type { Doc } from './types';
  * // Work log. Delete a line to take it out.
  * note delivered  on Dec 2 2026  by maya  about slot-engine-rebuild as "Slot engine rebuild"  "Capacity model is live"
  * note problem  on Dec 2 2026  by alex  about electric-vans as "Electric vans"  "Vans arrive late Feb"  need "Lease approval"
+ * note delivered  on Dec 2 2026  by sam  goal delivery as "Delivery"  "All depots on the new rota"
  * note happened  on Dec 1 2026  topic "Operations"  "Release freeze confirmed"
  * sent  on Dec 4 2026  "Driver app is live everywhere"  status electric-vans at-risk  status slot-engine-rebuild watch
  * ```
@@ -60,6 +61,8 @@ export interface Note {
   /** The initiative it is about (its id), with its name when logged, so a rename or removal still reads. */
   about?: string;
   aboutName?: string;
+  /** A whole goal it is about (its id), when it isn't one initiative. Its name when logged is in `aboutName`. */
+  goal?: string;
   /** Not on the roadmap: a free topic such as "Incidents". */
   topic?: string;
   text: string;
@@ -166,6 +169,7 @@ export function readNotes(doc: Doc): Note[] {
       if (t.text === 'on') { const d = dateAt(toks, k + 1); if (d) { on = d.day; k = d.next - 1; } }
       else if (t.text === 'by' && toks[k + 1] && !toks[k + 1]!.quoted) { n.by = toks[k + 1]!.text; k++; }
       else if (t.text === 'about' && toks[k + 1] && !toks[k + 1]!.quoted) { n.about = toks[k + 1]!.text; k++; }
+      else if (t.text === 'goal' && toks[k + 1] && !toks[k + 1]!.quoted) { n.goal = toks[k + 1]!.text; k++; }
       else if (t.text === 'as' && val !== undefined) { n.aboutName = val; k++; }
       else if (t.text === 'topic' && val !== undefined) { if (val) n.topic = val; k++; }
       else if (t.text === 'need' && val !== undefined) { if (val) n.need = val; k++; }
@@ -213,7 +217,8 @@ export function noteLine(n: Omit<Note, 'line'>): string {
     `on ${fullDate(n.on)}`,
     n.by ? `by ${n.by}` : '',
     n.about ? `about ${n.about}${n.aboutName ? ` as ${q(n.aboutName)}` : ''}` : '',
-    !n.about && n.topic?.trim() ? `topic ${q(n.topic)}` : '',
+    !n.about && n.goal ? `goal ${n.goal}${n.aboutName ? ` as ${q(n.aboutName)}` : ''}` : '',
+    !n.about && !n.goal && n.topic?.trim() ? `topic ${q(n.topic)}` : '',
     q(n.text),
     n.need?.trim() ? `need ${q(n.need)}` : '',
     n.resolved ? 'resolved' : '',
@@ -268,17 +273,21 @@ export function writeTeam(doc: Doc, people: Array<Omit<Person, 'line'>>, roles: 
   return lines.join('\n');
 }
 
-/** Sets who leads an initiative (a `lead "id"` line under its heading), or takes it off with null. */
-export function setLead(doc: Doc, initiativeId: string, personId: string | null): string {
-  const ini = doc.initiatives.find((i) => i.id === initiativeId);
-  if (!ini || ini.line < 0 || !/^\s*##\s/.test(doc.lines[ini.line] ?? '')) return doc.text;
+/**
+ * Sets who leads an initiative, or a whole goal with `goal:<id>` (a `lead "id"` line under its heading), or takes it
+ * off with null.
+ */
+export function setLead(doc: Doc, id: string, personId: string | null): string {
+  const goal = id.startsWith('goal:') ? doc.visions.find((v) => v.id === id.slice(5)) : undefined;
+  const target = goal ?? doc.initiatives.find((i) => i.id === id);
+  if (!target || target.line < 0 || !(goal ? /^\s*#\s/ : /^\s*##\s/).test(doc.lines[target.line] ?? '')) return doc.text;
   const lines = doc.lines.slice();
-  // The initiative's own lines: up to the next heading.
-  let end = ini.line + 1;
+  // Its own lines: up to the next heading (a goal's lead sits above its first initiative).
+  let end = target.line + 1;
   while (end < lines.length && !/^\s*#{1,2}\s/.test(lines[end]!) && !worklogLine(lines[end]!) && !/^\s*moved\s/.test(lines[end]!)) end++;
-  for (let i = end - 1; i > ini.line; i--) if (leadLine(lines[i]!) !== null) lines.splice(i, 1);
+  for (let i = end - 1; i > target.line; i--) if (leadLine(lines[i]!) !== null) lines.splice(i, 1);
   if (personId) {
-    let at = ini.line + 1;
+    let at = target.line + 1;
     while (lines[at]?.trim().startsWith('>')) at++;
     lines.splice(at, 0, `lead ${q(personId)}`);
   }

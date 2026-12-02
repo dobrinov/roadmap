@@ -32,7 +32,11 @@ export function TeamPage({ doc, path, platform, settings, onSettings, commit, on
   const people: Draft[] = team.people.map(({ line: _l, ...p }) => p);
   const save = (next: Draft[], message: string, roles: string[] | null = null) => commit(writeTeam(doc, next, roles), message);
   const update = (id: string, patch: Partial<Draft>, message: string) => save(people.map((p) => (p.id === id ? { ...p, ...patch } : p)), message);
-  const leads = (id: string) => doc.initiatives.filter((i) => i.lead === id);
+  /** What a person leads: whole goals (as `goal:<id>`) and initiatives. */
+  const leads = (id: string) => [
+    ...doc.visions.filter((v) => v.lead === id).map((v) => ({ id: `goal:${v.id}`, title: v.title })),
+    ...doc.initiatives.filter((i) => i.lead === id).map((i) => ({ id: i.id, title: i.title })),
+  ];
 
   const addRole = (name: string, assignTo?: string) => {
     const n = name.trim();
@@ -52,14 +56,14 @@ export function TeamPage({ doc, path, platform, settings, onSettings, commit, on
     setFilter(null);
     setTimeout(() => { const el = document.getElementById(`person-name-${id}`) as HTMLInputElement | null; el?.focus(); el?.select(); }, 80);
   };
-  /** Leads one initiative (or none): the `lead` lines under the headings. */
-  const setLeads = (id: string, iniId: string) => {
+  /** Leads one goal or initiative (or none): the `lead` lines under the headings. */
+  const setLeads = (id: string, target: string) => {
     let d = doc;
     for (const i of leads(id)) d = parse(setLead(d, i.id, null));
-    if (iniId) d = parse(setLead(d, iniId, id));
-    const ini = doc.initiatives.find((i) => i.id === iniId);
+    if (target) d = parse(setLead(d, target, id));
+    const name = target.startsWith('goal:') ? doc.visions.find((v) => v.id === target.slice(5))?.title : doc.initiatives.find((i) => i.id === target)?.title;
     const who = people.find((p) => p.id === id)?.name ?? id;
-    commit(d.text, ini ? `${who} leads ${ini.title}` : `${who} no longer leads an initiative`);
+    commit(d.text, name ? `${who} leads ${name}` : `${who} no longer leads anything`);
   };
   const pickPhoto = async (id: string) => {
     const ref = platform.pickPhoto ? await platform.pickPhoto(path, id) : await platform.pickLogo(path);
@@ -67,7 +71,7 @@ export function TeamPage({ doc, path, platform, settings, onSettings, commit, on
   };
   /** A new person's placeholder id ("new") becomes one from their name, while nothing refers to it yet. */
   const rename = (p: Draft, name: string) => {
-    const placeholder = /^new(-person)?(-\d+)?$/.test(p.id) && !readNotes(doc).some((n) => n.by === p.id) && !doc.initiatives.some((i) => i.lead === p.id);
+    const placeholder = /^new(-person)?(-\d+)?$/.test(p.id) && !readNotes(doc).some((n) => n.by === p.id) && !doc.initiatives.some((i) => i.lead === p.id) && !doc.visions.some((v) => v.lead === p.id);
     const id = placeholder && name ? newPersonId({ ...team, people: team.people.filter((x) => x.id !== p.id) }, name) : p.id;
     save(people.map((x) => (x.id === p.id ? { ...x, id, name } : x)), name ? `Renamed ${p.name || 'a person'} to ${name}` : 'Cleared a name');
   };
@@ -190,11 +194,16 @@ export function TeamPage({ doc, path, platform, settings, onSettings, commit, on
                     )}
                   </td>
                   <td>
-                    <select aria-label="Initiative they lead" value={leads(p.id)[0]?.id ?? ''} onChange={(e) => setLeads(p.id, e.target.value)}>
+                    <select aria-label="Goal or initiative they lead" value={leads(p.id)[0]?.id ?? ''} onChange={(e) => setLeads(p.id, e.target.value)}>
                       <option value="">—</option>
-                      {doc.initiatives.filter((i) => i.line >= 0).map((i) => {
-                        const other = i.lead && i.lead !== p.id ? people.find((x) => x.id === i.lead)?.name : undefined;
-                        return <option key={i.id} value={i.id}>{i.title}{other ? ` (now ${other})` : ''}</option>;
+                      {doc.visions.filter((v) => v.line >= 0).map((v) => {
+                        const now = (lead?: string) => (lead && lead !== p.id ? people.find((x) => x.id === lead)?.name : undefined);
+                        return (
+                          <optgroup key={v.id} label={v.title}>
+                            <option value={`goal:${v.id}`}>{v.title}: the whole goal{now(v.lead) ? ` (now ${now(v.lead)})` : ''}</option>
+                            {v.initiatives.filter((i) => i.line >= 0).map((i) => <option key={i.id} value={i.id}>{i.title}{now(i.lead) ? ` (now ${now(i.lead)})` : ''}</option>)}
+                          </optgroup>
+                        );
                       })}
                     </select>
                     {leads(p.id).length > 1 && <span className="small faint"> +{leads(p.id).length - 1} more</span>}

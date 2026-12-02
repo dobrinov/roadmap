@@ -21,8 +21,10 @@ export interface WeekEntry {
   initiativeId?: string;
   /** The initiative's name (as it is now, or as logged when it's gone). */
   initiativeName?: string;
-  /** Not on the roadmap. */
+  /** Not on the roadmap, or a whole goal (then its name, and `goalId`). */
   topic?: string;
+  /** The goal it is about, when it is about a whole goal rather than one initiative. */
+  goalId?: string;
   by?: string;
   /** What was logged; for a date move, why it moved. */
   text: string;
@@ -97,7 +99,8 @@ export function weekEntries(doc: Doc, week: Day): WeekEntry[] {
     out.push({
       key: `note:${n.on}:${n.kind}:${n.text.slice(0, 48)}`, kind: n.kind, on: n.on,
       initiativeId: there ? n.about : undefined, initiativeName: iniName(n.about) ?? n.aboutName,
-      topic: n.about ? undefined : n.topic, by: n.by, text: n.text, need: n.need, resolved: n.resolved, noteLine: n.line,
+      topic: n.about ? undefined : n.goal ? (doc.visions.find((v) => v.id === n.goal)?.title ?? n.aboutName ?? n.goal) : n.topic,
+      ...(n.goal && !n.about ? { goalId: n.goal } : {}), by: n.by, text: n.text, need: n.need, resolved: n.resolved, noteLine: n.line,
     });
   }
   for (const c of doc.dateChanges) {
@@ -227,7 +230,8 @@ export function draftUpdate(doc: Doc, week: Day, entries = weekEntries(doc, week
     .filter((n) => n.kind === 'problem' && !n.resolved && n.need)
     .map((n) => {
       const e = entries.find((x) => x.noteLine === n.line);
-      const name = (n.about && doc.initiatives.find((i) => i.id === n.about)?.title) ?? n.aboutName ?? n.topic;
+      const name = (n.about && doc.initiatives.find((i) => i.id === n.about)?.title)
+        ?? (n.goal && doc.visions.find((v) => v.id === n.goal)?.title) ?? n.aboutName ?? n.topic;
       return { key: e?.key ?? `own:ask:${n.line}`, text: name ? `${name}: ${n.need}` : n.need! };
     });
   return { week, headline: '', summary: '', sections, asks, statuses, grouping: 'initiative' };

@@ -41,9 +41,8 @@ import { readTeam } from '@gantt/core';
 
 /** The plan's pages: the chart, the work log, the weekly update and the team. */
 type Page = 'chart' | 'log' | 'update' | 'team';
-const PAGES: Array<{ key: Page; name: string; icon: string }> = [
-  { key: 'chart', name: 'Chart', icon: 'lanes' }, { key: 'log', name: 'Log', icon: 'log' },
-  { key: 'update', name: 'Update', icon: 'send' }, { key: 'team', name: 'Team', icon: 'users' },
+const PAGES: Array<{ key: Page; name: string }> = [
+  { key: 'chart', name: 'Chart' }, { key: 'log', name: 'Log' }, { key: 'update', name: 'Update' }, { key: 'team', name: 'Team' },
 ];
 
 /** Side panels beside the chart. Details for the selection open there too, when nothing else is open. */
@@ -181,8 +180,8 @@ function Workspace({ platform }: { platform: Platform }) {
 
   // Remember how this plan is being looked at, so a refresh or a restart opens it the same way.
   useEffect(() => {
-    if (file) saveView(file.path, view, { allDeps, compare });
-  }, [file?.path, view, allDeps, compare]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (file) saveView(file.path, view, { allDeps, compare, page });
+  }, [file?.path, view, allDeps, compare, page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Comparing with a baseline: load the most recent version marked as one.
   useEffect(() => {
@@ -210,6 +209,8 @@ function Workspace({ platform }: { platform: Platform }) {
     const saved = loadView(f.path);
     setAllDeps(!!saved.allDeps);
     setCompare(!spaceFile && !!saved.compare);
+    // Back on the page it was left on (chart, log, update or team); the company view only has the chart.
+    setPage(!spaceFile && !opts.focusInitiative && PAGES.some((p) => p.key === saved.page) ? (saved.page as Page) : 'chart');
     if (spaceFile) setView(withSaved({ zoom: 'month', collapsed: {}, collapseByDefault: true, hiddenPhases: {}, company: true }, saved));
     else {
       const d = parse(f.text);
@@ -808,7 +809,7 @@ function Workspace({ platform }: { platform: Platform }) {
             <nav className="segmented pages-nav" aria-label="Pages">
               {PAGES.map((p) => (
                 <button key={p.key} aria-pressed={page === p.key} onClick={() => setPage(p.key)} title={p.name}>
-                  <Icon name={p.icon} size={13} /><span className="hide-s">{p.name}</span>
+                  {p.name}
                 </button>
               ))}
             </nav>

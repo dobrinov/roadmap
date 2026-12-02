@@ -145,7 +145,7 @@ describe('the next three months strip', () => {
     const { stripLabels } = await import('../src/overview');
     const crowded = parse(`plan "x"\ntoday 2026-12-02\nphase ga "GA" green milestone required\n# G\n${['A first launch', 'B second launch', 'C third launch'].map((t) => `## ${t}\nga Dec 10\n`).join('')}## D launch far away in February\nga Feb 20\n`);
     const { labels, rows } = stripLabels(buildBoard(crowded, computeIssues(crowded), 'high', crowded.today!, 90), 900);
-    expect(labels.map((l) => l.row)).toEqual([0, 1, 2, 0]);
+    expect(labels.map((l) => l.row)).toEqual([2, 1, 0, 0]);
     expect(rows).toBe(3);
     // Near the right edge a name ends at its diamond instead of running off the strip.
     expect(labels[3]!.side).toBe('left');
@@ -155,5 +155,32 @@ describe('the next three months strip', () => {
       const [a0, a1] = span(a); const [b0, b1] = span(b);
       expect(a1 <= b0 || b1 <= a0).toBe(true);
     }
+  });
+});
+
+describe('the strip of what is ahead', () => {
+  const plan = (days: string[]) => parse(`plan "x"\ntoday 2026-12-02\nphase ga "GA" green milestone required\n# G\n${days.map((d, k) => `## Launch number ${k}\nga ${d}\n`).join('')}`);
+
+  it('never puts a name across another launch’s line, and never loops forever on launches on the same day', async () => {
+    const { stripLabels } = await import('../src/overview');
+    const doc = plan(['Dec 10', 'Dec 10', 'Dec 10', 'Dec 11', 'Dec 12', 'Dec 20']);
+    const { labels } = stripLabels(buildBoard(doc, computeIssues(doc), 'high', doc.today!), 600);
+    expect(labels).toHaveLength(6);
+    const span = (l: (typeof labels)[number]) => (l.side === 'right' ? [l.x - 4, l.x + l.w] : [l.x - l.w, l.x + 4]);
+    for (const a of labels) for (const b of labels) {
+      if (a === b || b.row >= a.row) continue;
+      // b is lower down: a's line passes through b's row, so b's name must not cover it, unless they share a day.
+      const [b0, b1] = span(b);
+      if (a.x !== b.x) expect(a.x <= b0 - 3 || a.x >= b1 + 3).toBe(true);
+    }
+  });
+
+  it('marks dates along the line: weeks for a month, months further out', async () => {
+    const { stripTicks } = await import('../src/overview');
+    const doc = plan(['Dec 10']);
+    const month = stripTicks(buildBoard(doc, [], 'high', doc.today!, 30)).map((t) => t.label);
+    expect(month).toEqual(['Today', 'Dec 7', 'Dec 14', 'Dec 21', 'Dec 28']);
+    const half = stripTicks(buildBoard(doc, [], 'high', doc.today!, 182)).map((t) => t.label);
+    expect(half).toEqual(['Today', 'Jan 2027', 'Feb', 'Mar', 'Apr', 'May', 'Jun']);
   });
 });

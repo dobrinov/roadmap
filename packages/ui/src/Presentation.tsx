@@ -465,7 +465,11 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, path, onExit, compa
       ),
     });
     if (team.people.length) {
-      const leadOf = (id: string) => fullDoc.initiatives.filter((i) => i.lead === id);
+      // Whole goals first, then initiatives, each with the work under it (for its status).
+      const leadOf = (id: string) => [
+        ...fullDoc.visions.filter((v) => v.lead === id).map((v) => ({ id: `goal:${v.id}`, title: v.title, items: v.initiatives.flatMap((i) => i.items) })),
+        ...fullDoc.initiatives.filter((i) => i.lead === id),
+      ];
       const top = team.people.filter((p) => /^(sponsor|owner)$/i.test(p.role ?? ''));
       const leads = team.people.filter((p) => !top.includes(p) && leadOf(p.id).length);
       const rest = team.people.filter((p) => !top.includes(p) && !leads.includes(p));

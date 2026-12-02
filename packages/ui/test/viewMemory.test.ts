@@ -17,3 +17,18 @@ describe('saved views', () => {
     expect(withSaved(base, {})).toEqual(base);
   });
 });
+
+describe('remembering the page', () => {
+  it('keeps the page a plan was left on (chart, log, update or team) through a refresh', async () => {
+    const store = new Map<string, string>();
+    const g = globalThis as { localStorage?: unknown };
+    const before = g.localStorage;
+    g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    try {
+      const { loadView, saveView } = await import('../src/viewMemory');
+      saveView('/plans/a.roadmap', { zoom: 'month', collapsed: {}, hiddenPhases: {} }, { allDeps: false, compare: false, page: 'log' });
+      expect(loadView('/plans/a.roadmap').page).toBe('log');
+      expect(loadView('/plans/b.roadmap').page).toBeUndefined();
+    } finally { g.localStorage = before; }
+  });
+});

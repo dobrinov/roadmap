@@ -91,10 +91,9 @@ export function replaceLines(text: string, replacements: Map<number, string | nu
   return out.join('\n');
 }
 
-function rewriteWhen(doc: Doc, it: Item, start: Day, end: Day): string {
+function rewriteWhen(doc: Doc, it: Item, start: Day, end: Day, next = formatWhen(doc, it, start, end)): string {
   const line = doc.lines[it.line]!;
   const [a, b] = it.whenSpan;
-  const next = formatWhen(doc, it, start, end);
   let rest = line.slice(b);
   const lead = /^[ \t]*/.exec(rest)![0].length;
   if (lead > 0 && rest.length > lead) {
@@ -105,6 +104,20 @@ function rewriteWhen(doc: Doc, it: Item, start: Day, end: Day): string {
   }
   // Then line up with the rest of the initiative, where it keeps columns (a longer date can push them along).
   return alignItemLine(doc, it.line, line.slice(0, a) + next + rest, [a, a + next.length], it.initiativeId);
+}
+
+/**
+ * Makes a milestone happen when what it waits on is ready (`when ready` in place of its date), or gives it back a
+ * date: the day it is on now.
+ */
+export function setReady(doc: Doc, id: string, ready: boolean): string {
+  const it = doc.itemById.get(id);
+  if (!it) throw new Error(`No item with id "${id}"`);
+  if (!!it.ready === ready) return doc.text;
+  // An agreed date can't also float: drop `fixed` first.
+  const d = ready && it.fixed ? parseDoc(setFlag(doc, id, 'fixed', false)) : doc;
+  const cur = d.itemById.get(id)!;
+  return replaceLines(d.text, new Map([[cur.line, rewriteWhen(d, cur, cur.start, cur.end, ready ? 'when ready' : undefined)]]));
 }
 
 export function setItemDates(doc: Doc, id: string, start: Day, end: Day): string {
@@ -148,6 +161,8 @@ export function shiftItem(doc: Doc, id: string, startDelta: number, endDelta: nu
   const repl = new Map<number, string>();
   for (const m of moves.values()) {
     const it = doc.itemById.get(m.id)!;
+    // A "when ready" milestone moves by itself with what it waits on: its line stays as it is.
+    if (it.ready && it.id !== root.id) continue;
     repl.set(it.line, rewriteWhen(doc, it, m.to.start, m.to.end));
   }
   return { text: replaceLines(doc.text, repl), moves: [...moves.values()], blocked: [...blocked] };

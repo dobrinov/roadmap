@@ -443,7 +443,9 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     // The team and the work log (see worklog.ts) are read on their own.
     if (worklogLine(raw)) return;
     if (lead !== null) {
-      if (!initiative || initiative.line < 0) diag(ln, 'lead "…" goes under an initiative (##): the id of the person who leads it, e.g. lead "maya"', 'warning');
+      // Right under a goal's heading (before any initiative) it leads the goal; under an initiative, the initiative.
+      if (vision && describing === vision && vision.line >= 0) { if (lead) vision.lead = lead; }
+      else if (!initiative || initiative.line < 0) diag(ln, 'lead "…" goes under a goal (#) or an initiative (##): the id of the person who leads it, e.g. lead "maya"', 'warning');
       else if (lead) initiative.lead = lead;
       return;
     }
@@ -499,9 +501,17 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
       diag(ln, `"${head.text}" is not a phase. Known phases: ${phases.map((p) => p.id).join(', ')}`);
       return;
     }
-    const w = parseWhen(toks, 1, win);
+    // `when ready` in place of the date: the day is worked out from what it waits on, below.
+    const ready = toks[1]?.text === 'when' && !toks[1].quoted && toks[2]?.text === 'ready' && !toks[2].quoted;
+    if (ready && phase.style !== 'milestone') {
+      diag(ln, `when ready is for milestones (a launch, a decision). ${phase.name} needs dates`);
+      return;
+    }
+    const w = ready
+      ? { start: 0, end: 0, softEnd: false, tentative: false, form: 'single' as const, span: [toks[1]!.start, toks[2]!.end] as [number, number], next: 3 }
+      : parseWhen(toks, 1, win);
     if (typeof w === 'string') { diag(ln, w); return; }
-    if (w.warning) diag(ln, w.warning, 'warning');
+    if ('warning' in w && w.warning) diag(ln, w.warning, 'warning');
     const ini = ensureInitiative(ln);
     let id: string | undefined;
     let label: string | undefined;
@@ -548,6 +558,10 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
       }
     }
     // A milestone is one day. Keeping the start of a range without a word hides that the rest of it was dropped.
+    if (ready && fixed) {
+      diag(ln, 'An agreed (fixed) date can’t also be “when ready”: fixed is ignored', 'warning');
+      fixed = false;
+    }
     if (phase.style === 'milestone' && w.end !== w.start) {
       diag(ln, `${phase.name} is a milestone, so it takes one date. Only ${formatShort(w.start)} is used; for a window, use a bar phase`, 'warning');
     }
@@ -562,7 +576,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     const item: Item = {
       id, explicitId, phase: phase.id, start: w.start, end: phase.style === 'milestone' ? w.start : w.end,
       softEnd: w.softEnd, tentative: w.tentative, form: w.form, label, by, lane, after, done, fixed, accepted, questions: [], line: ln,
-      whenSpan: w.span, initiativeId: ini.id, visionId: ini.visionId,
+      whenSpan: w.span, initiativeId: ini.id, visionId: ini.visionId, ...(ready ? { ready: true } : {}),
     };
     ini.items.push(item);
     items.push(item);
@@ -575,6 +589,8 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
       if (!itemById.has(ref)) diag(it.line, `after: no item has the id "${ref}"`);
     }
   }
+  resolveReady(items, itemById, rules, freezes, phases, effectiveToday, diag);
+
   // Questions about a phase or launch: `question <id> "…"`, and `answer "…"` once it's answered.
   tokenized.forEach((toks, ln) => {
     if (toks[0]?.text !== 'question' || toks[0].quoted) return;
@@ -635,6 +651,53 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     freezes: freezes.map((f) => (f.visionIds ? { ...f, visionIds: [...f.visionIds] } : f)),
     refDay: win.start, yearWindow: win,
   };
+}
+
+/**
+ * Dates for `when ready` milestones: the day the work they wait on ends (a milestone they wait on counts on its day),
+ * plus any buffer rule for their phase, moved past freezes that stop them, and not before today while open. One
+ * waiting on another is worked out first; a loop keeps today.
+ */
+function resolveReady(
+  items: Item[], itemById: Map<string, Item>, rules: Rule[], freezes: Freeze[], phases: Phase[],
+  today: Day, diag: (line: number, message: string, severity?: 'error' | 'warning') => void,
+): void {
+  const state = new Map<string, 'busy' | 'done'>();
+  const visit = (it: Item): void => {
+    if (!it.ready || state.get(it.id) === 'done') return;
+    if (state.get(it.id) === 'busy') { diag(it.line, 'when ready: this waits on itself through its after links'); return; }
+    state.set(it.id, 'busy');
+    let day = -Infinity;
+    for (const ref of it.after) {
+      const s = itemById.get(ref);
+      if (!s) continue;
+      visit(s);
+      day = Math.max(day, s.end);
+    }
+    if (day === -Infinity) {
+      diag(it.line, 'when ready needs to know what it waits on: add after <id>, e.g. after beta');
+      day = today;
+    } else {
+      for (const r of rules) {
+        if (r.kind === 'buffer' && r.phase === it.phase && (!r.team || it.id.startsWith(`${r.team}--`))) day += r.days;
+      }
+    }
+    if (!it.done) day = Math.max(day, today);
+    // A freeze that stops it pushes it to the day after; freezes back to back push it on again.
+    const milestones = phases.filter((p) => p.style === 'milestone').map((p) => p.id);
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const f of freezes) {
+        if (f.visionIds && !f.visionIds.includes(it.visionId)) continue;
+        if (!(f.stops ?? milestones).includes(it.phase)) continue;
+        if (day >= f.start && day <= f.end) { day = f.end + 1; moved = true; }
+      }
+    }
+    it.start = day;
+    it.end = day;
+    state.set(it.id, 'done');
+  };
+  items.forEach(visit);
 }
 
 /** "Nov 26 2027" or "Sep 1 2026 – Nov 30 2026": always with years, since these warnings are about the year. */

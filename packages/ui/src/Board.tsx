@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatShort } from '@gantt/core';
-import { type Board as BoardData, type BoardCard, COLUMNS, REACHES, columnHint, missingWords, reachLabel, reachStop, reachText, stripLabels } from './overview';
+import { type Board as BoardData, type BoardCard, COLUMNS, REACHES, columnHint, missingWords, reachLabel, reachStop, reachText, stripLabels, stripTicks } from './overview';
 import { Icon } from './icons';
 
 /**
@@ -98,13 +98,18 @@ export function Board({ board, onOpen, onAddWords, onKeepInternal, onReach }: {
       {!external && (labels.length > 0 || board.freezes.length > 0) && (
         <section className="board-strip" aria-label={`Next ${reachLabel(board.reach)}`}>
           <div className="board-strip-head"><b>Next {reachLabel(board.reach)}</b><span className="faint">Launches and release freezes</span></div>
-          <div className="board-track" ref={track} style={{ height: axis + 30 }}>
+          <div className="board-track" ref={track} style={{ height: axis + 44 }}>
             {board.freezes.map((f) => (
               <div key={f.name + f.start} className="board-freeze" style={{ left: pct(f.start), width: `calc(${pct(f.end + 1)} - ${pct(f.start)})` }} title={`${f.name}: ${formatShort(f.start)} – ${formatShort(f.end)}`}>
                 <span>{f.name}</span>
               </div>
             ))}
             <div className="board-axis" style={{ top: axis }} />
+            {stripTicks(board).map((t) => (
+              <div key={t.day} className={`board-tick${t.at === 0 ? ' today' : ''}`} style={{ left: `${t.at * 100}%`, top: axis }}>
+                <span>{t.label}</span>
+              </div>
+            ))}
             {labels.map((l) => {
               const top = axis - 22 - l.row * ROW;
               return (

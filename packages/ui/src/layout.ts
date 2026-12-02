@@ -69,7 +69,7 @@ export interface Colors { fill: string; border: string; text: string; soft: stri
 
 export type Seg =
   /** `neutral`: drawn in the theme's quiet grey instead of a phase colour (collapsed groups). */
-  | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean; /** Open questions about its work: a "?" on its corner. */ questions?: number; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean; /** Blocked: drawn red, its late badge too. */ blocked?: boolean; /** Waits (directly or further back) on a blocked initiative: a red dashed outline. */ waiting?: boolean; /** Runs into a release freeze that stops its kind of work: an amber outline. */ frozen?: boolean }
+  | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean; /** Open questions about its work: a "?" on its corner. */ questions?: number; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean; /** Blocked: drawn red, its late badge too. */ blocked?: boolean; /** Waits (directly or further back) on a blocked initiative: red too, with a dashed outline. */ waiting?: boolean; /** Runs into a release freeze that stops its kind of work: an amber outline. */ frozen?: boolean }
   | { kind: 'ms'; cx: number; cy: number; size: number; itemId: string; label: string; tip: string; colors: Colors; tentative: boolean; fixed: boolean; done: boolean; showLabel: boolean; /** Extra room before its label, where lines to the work that waits on it leave from its right corner. */ lead?: number; /** Open questions about it: a "?" on its corner. */ questions?: number; neutral?: boolean; /** Joined to the bar it ends and waits on it. */ linked?: boolean; /** Waits on a blocked initiative: a red outline. */ waiting?: boolean; /** Labels to try, longest first, when there is room (see placeLabels). */ labels?: string[]; /** Lands in a release freeze: an amber ring. */ frozen?: boolean }
   | { kind: 'tail'; x: number; w: number; top: number; h: number; itemId: string; label: string; tip: string; /** Blocked work is late in red, not amber. */ blocked?: boolean }
   /** A summary bar, tinted by the worst health of the work under it. */
@@ -197,6 +197,8 @@ const DONE_COLORS: Colors = phaseColors('slate');
 const LATE_COLORS: Colors = { fill: '#FEF3C7', border: '#F59E0B', text: '#78350F', soft: '#FFFBEB' };
 /** An agreed date that is at risk (an amber solid diamond). */
 const AT_RISK_COLORS: Colors = LATE_COLORS;
+/** A milestone that happens when what it waits on is ready (`when ready`): teal, so it reads apart from dated ones. */
+export const READY_COLORS: Colors = { fill: '#CCFBF1', border: '#0D9488', text: '#134E4A', soft: '#F0FDFA' };
 /** Open work in a blocked initiative. */
 const BLOCKED_COLORS: Colors = { fill: '#FEE2E2', border: '#DC2626', text: '#7F1D1D', soft: '#FEF2F2' };
 
@@ -441,8 +443,10 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const clashing = new Set(issues.filter((i) => i.kind === 'dependency' && i.itemId && !i.causeOf && (i.agreed || i.severity === 'error')).map((i) => i.itemId!));
   /** An agreed date that won't hold as things stand: something runs into it, or it waits on blocked work. */
   const dateAtRisk = (it: Item) => it.fixed && !it.done && (clashing.has(it.id) || !!waitingOn(it));
-  const colorsOf = (it: Item) => (it.done ? DONE_COLORS : isBlocked(it) ? BLOCKED_COLORS
-    : dateAtRisk(it) ? (waitingOn(it) ? BLOCKED_COLORS : AT_RISK_COLORS)
+  // Blocked work is red, and so is everything that waits on it, all the way down (that keeps its dashed outline).
+  const colorsOf = (it: Item) => (it.done ? DONE_COLORS : isBlocked(it) || waitingOn(it) ? BLOCKED_COLORS
+    : dateAtRisk(it) ? AT_RISK_COLORS
+    : it.ready && !it.done ? READY_COLORS
     : overdue.has(it.id) ? LATE_COLORS : phaseColors(phaseOf(it).color));
   const phaseOf = (it: Item) => doc.phaseById.get(it.phase)!;
   const isMs = (it: Item) => isEvent(doc, it);
@@ -462,6 +466,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const openQuestions = (it: Item) => it.questions.filter((q) => !q.answer).length;
   const flagText = (it: Item) => [
     it.fixed ? (dateAtRisk(it) ? 'agreed date at risk' : 'agreed by all stakeholders') : '',
+    it.ready && !it.done ? 'when what it waits on is ready' : '',
     waitingOn(it) ? `waiting on ${waitingOn(it)!.title}, which is blocked` : '',
     it.done ? 'done' : '',
     openQuestions(it) ? `${openQuestions(it)} open question${openQuestions(it) === 1 ? '' : 's'}` : '',
@@ -486,7 +491,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     return {
       kind: 'bar', x, w, top: Math.round((rowH - h) / 2), h, itemIds: group.map((g) => g.id), late,
       label: shown, full: compact ? undefined : titles.join(' + '), when: compact ? undefined : `${whenText(it)}${flags ? ` · ${flags}` : ''}`, tip: `${titles.join(' + ')} · ${whenText(it)}${flags ? ` · ${flags}` : ''}`,
-      colors: allDone ? DONE_COLORS : group.some(isBlocked) ? BLOCKED_COLORS : group.some(dateAtRisk) ? AT_RISK_COLORS : group.some((g) => !g.done && overdue.has(g.id)) ? LATE_COLORS : phaseColors(ph.color), style: ph.style === 'milestone' || allDone ? 'solid' : ph.style, soft: it.softEnd && !allDone,
+      colors: allDone ? DONE_COLORS : group.some((g) => isBlocked(g) || !!waitingOn(g)) ? BLOCKED_COLORS : group.some(dateAtRisk) ? AT_RISK_COLORS : group.some((g) => !g.done && overdue.has(g.id)) ? LATE_COLORS : phaseColors(ph.color), style: ph.style === 'milestone' || allDone ? 'solid' : ph.style, soft: it.softEnd && !allDone,
       fixed: group.some((g) => g.fixed), done: allDone, blocked: !allDone && group.some(isBlocked), waiting: !allDone && !group.some(isBlocked) && group.some((g) => !!waitingOn(g)), frozen: !allDone && group.some((g) => frozen.has(g.id)) || undefined,
       comments: group.reduce((n, g) => n + (comments[g.id] ?? 0), 0), compact,
       questions: group.reduce((n, g) => n + openQuestions(g), 0),

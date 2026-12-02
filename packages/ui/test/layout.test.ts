@@ -67,7 +67,7 @@ describe('blocked', () => {
     expect(note).toMatchObject({ text: "Blocked: Legal hasn't signed off the vendor terms", tone: 'risk' });
   });
 
-  it('fills a blocked initiative\'s open bars and milestones red, and outlines work waiting on it in red', () => {
+  it('fills a blocked initiative\'s open bars and milestones red, and everything waiting on it too, outlined dashed', () => {
     const d = parse('plan "A"\ntoday 2026-11-27\n# V\n## One  blocked "why"\nbuild Dec 1 +2w one-build\nga Dec 20 one-ga after one-build\n## Two\nbuild Jan 4 +2w two-build after one-ga\nga Feb 1 two-ga after two-build');
     for (const zoom of ['week', 'month'] as const) {
       for (const company of [false, true]) {
@@ -82,13 +82,24 @@ describe('blocked', () => {
         }
         expect(segOf('one-build')).toMatchObject({ colors: { border: '#DC2626' }, waiting: false });
         expect(segOf('one-ga')?.colors.border).toBe('#DC2626');
-        // Waiting, all the way down: its own colour, with a red outline and a tooltip that says why.
+        // Waiting, all the way down: red as well, with a dashed outline and a tooltip that says why.
         for (const id of ['two-build', 'two-ga']) {
-          expect(segOf(id)?.colors.border).not.toBe('#DC2626');
+          expect(segOf(id)?.colors.border).toBe('#DC2626');
           expect(segOf(id)?.waiting).toBe(true);
           expect(segOf(id)?.tip).toContain('waiting on One, which is blocked');
         }
       }
+    }
+  });
+
+  it('draws a when-ready milestone teal, on the day its work ends, unless what it waits on is blocked', () => {
+    const src = 'plan "A"\ntoday 2026-11-27\n# V\n## One\nbuild Dec 1 +2w one-build\nga when ready one-ga after one-build\n';
+    for (const [text, border] of [[src, '#0D9488'], [src.replace('## One', '## One  blocked "why"'), '#DC2626']] as const) {
+      const d = parse(text);
+      const l = computeLayout(d, { ...expandedView(d), zoom: 'week' }, computeIssues(d));
+      const ga = l.rows.flatMap((r) => r.segs).find((g) => g.kind === 'ms' && g.itemId === 'one-ga') as { colors: { border: string }; tip: string };
+      expect(ga.colors.border).toBe(border);
+      if (border === '#0D9488') expect(ga.tip).toContain('when what it waits on is ready');
     }
   });
 

@@ -312,7 +312,16 @@ button{font-family:inherit;cursor:pointer}
           <!-- High level and External: Shipped, Coming soon, Later, as in the app -->
           <sc-if value="{{ boardOn }}" hint-placeholder-val="{{ false }}">
             <div class="panel" onWheel="{{ stop }}" style="position: absolute; inset: 0; z-index: 5; background: #fff; overflow: auto; padding: 14px 16px 140px; box-sizing: border-box">
-              <div style="font-size: 12.5px; color: #52525B; line-height: 1.5; margin-bottom: 14px"><b style="color: #18181B">{{ boardTitle }}</b> {{ boardAbout }}</div>
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 14px">
+                <div style="flex: 1 1 320px; font-size: 12.5px; color: #52525B; line-height: 1.5"><b style="color: #18181B">{{ boardTitle }}</b> {{ boardAbout }}</div>
+                <sc-if value="{{ reachOn }}" hint-placeholder-val="{{ true }}">
+                  <label style="{{ reachBox }}">
+                    <span>Look back and ahead</span>
+                    <input type="range" min="0" max="5" step="1" value="{{ reachIdx }}" onInput="{{ setReach }}" onChange="{{ setReach }}" aria-valuetext="{{ reachText }}" style="width: 130px; accent-color: #18181B">
+                    <b style="color: #18181B; min-width: 64px">{{ reachText }}</b>
+                  </label>
+                </sc-if>
+              </div>
               <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; align-items: start">
                 <sc-for list="{{ boardCols }}" as="bc" hint-placeholder-count="3">
                   <div style="display: flex; flex-direction: column; gap: 8px; min-width: 0">
@@ -673,7 +682,7 @@ var STEPS = [
   { key: 'drag', nav: 'Drag', title: 'Drag a bar to change its dates', body: 'Try it: drag the Substitutions Beta bar sideways. Only that bar moves. Anything that now clashes is flagged, and you’re asked whether to log the change.' },
   { key: 'claude', nav: 'Ask Claude', title: 'Or just say what changed', body: 'Type it the way you’d say it in Slack. Claude shows what would move on the chart. Nothing changes until you apply it.' },
   { key: 'health', nav: 'Plan health', title: 'Problems find you', body: 'Late blockers, clashing dependencies and broken rules are flagged. Claude suggests ways out, and each one is previewed on the chart before you apply it.' },
-  { key: 'zoom', nav: 'Detail', title: 'The right detail for whoever’s looking', body: 'Weeks puts every phase on its own row, for the team. Months shows one line per initiative, for R&D. High level shows what shipped, what’s coming soon and what’s later, with risks, for leadership. External is the same for customers, in words written for them, with nothing internal.' },
+  { key: 'zoom', nav: 'Detail', title: 'The right detail for whoever’s looking', body: 'Weeks puts every phase on its own row, for the team. Months shows one line per initiative, for R&D. High level shows what shipped, what’s coming soon and what’s later, with risks, for leadership, as far back and ahead as you slide. External is the same for customers, in words written for them, with nothing internal.' },
   { key: 'history', nav: 'History', title: 'Every change, with who and why', body: 'Each change is a revision you can revert to. The date log groups the moves you chose to log, ready to copy for stakeholders as text or a picture.' },
   { key: "present", nav: "Present", title: "Presentation mode", body: "Present the plan as slides with your logo and colours. Say who’s in the room, the team, R&D, leadership or customers, and the slides show the right detail: what shipped, the plan at a glance, key dates, what moved, or just what’s coming next." },
   { key: 'file', nav: 'Plain text', title: 'Your plan is a text file', body: 'Every bar on the chart is one line in shop.roadmap. Click a line to find its bar. Lines you change are highlighted.' },
@@ -990,9 +999,12 @@ var ABOUT = {
   slots: { about: 'Choose a one-hour delivery slot at checkout.', words: 'Pick a delivery slot that suits you.' }
 };
 // Shipped, coming soon (the next three months) and later, from the plan as it is now.
-function boardOf(g, iss, mode) {
-  var ext = mode === 'E', soonEnd = TODAY + 90;
+// The High level slider: how far back Shipped and how far ahead Coming soon look. External keeps three months.
+var REACH = [[14, '2 weeks'], [30, 'month'], [61, '2 months'], [91, '3 months'], [182, '6 months'], [365, 'year']];
+function boardOf(g, iss, mode, ri) {
+  var ext = mode === 'E', reach = ext ? 91 : REACH[ri][0], soonEnd = TODAY + reach, word = ext ? '3 months' : REACH[ri][1];
   var cols = { shipped: [], soon: [], later: [] };
+  cols.shipped.push({ title: 'Saved addresses', at: d(11, 18), about: 'Pick a saved delivery address at checkout.', words: 'Choose a saved address in one tap.', goal: 'Checkout that never gets in the way', notes: [], chip: '' });
   cols.shipped.push({ title: 'One-tap reorder', at: d(10, 13), about: 'Reorder last week’s basket from the home screen.', words: 'Reorder your usual shop in one tap.', goal: 'Grow the weekly shop', notes: [], chip: '' });
   g.forEach(function (gr) { gr.items.forEach(function (it) {
     var a = ABOUT[it.id] || {};
@@ -1011,12 +1023,12 @@ function boardOf(g, iss, mode) {
   var TONE = { ok: 'background:#F0FDF4;color:#15803D', watch: 'background:#FFFBEB;color:#B45309', risk: 'background:#FEF2F2;color:#B91C1C' };
   var DEF = [['shipped', 'Shipped', 'Just shipped', '#16A34A'], ['soon', 'Coming soon', 'Coming soon', '#3B82F6'], ['later', 'Later', 'Later', '#A1A1AA']];
   return DEF.map(function (c) {
-    var list = cols[c[0]].slice().sort(function (x, y) { return c[0] === 'shipped' ? y.at - x.at : x.at - y.at; });
+    var list = cols[c[0]].filter(function (x) { return c[0] !== 'shipped' || x.at >= TODAY - reach; }).slice().sort(function (x, y) { return c[0] === 'shipped' ? y.at - x.at : x.at - y.at; });
     return {
-      title: ext ? c[2] : c[1], hint: c[0] === 'shipped' ? (ext ? 'Available now' : 'Last three months') : c[0] === 'soon' ? 'Next three months' : '',
+      title: ext ? c[2] : c[1], hint: c[0] === 'shipped' ? (ext ? 'Available now' : 'Last ' + word) : c[0] === 'soon' ? 'Next ' + word : '',
       dot: 'width:8px;height:8px;border-radius:50%;flex-shrink:0;background:' + c[3],
       hasEmpty: list.length === 0,
-      empty: c[0] === 'soon' && ext ? 'Nothing here until a launch in the next three months has an agreed date and nothing blocking it. Mark the Apple Pay launch as agreed and it moves here.' : 'Nothing here yet.',
+      empty: c[0] === 'soon' && ext ? 'Nothing here until a launch in the next three months has an agreed date and nothing blocking it. Mark the Apple Pay launch as agreed and it moves here.' : c[0] === 'later' ? 'Nothing here yet.' : 'Nothing in the ' + (c[0] === 'shipped' ? 'last ' : 'next ') + word + '. Move the slider to look further.',
       cards: list.map(function (x) {
         var nag = ext && !x.words, dt = new Date(T0 + x.at * DAY);
         var when = ext ? (c[0] === 'later' ? '' : MONTH[dt.getUTCMonth()]) : fmt(x.at) + (x.q ? '?' : '');
@@ -1037,7 +1049,7 @@ class Component extends DCLogic {
   constructor(props) {
     super(props);
     var s = parseInt(props.startStep || '0', 10) || 0;
-    this.state = { step: s, apple: 0, beta: 0, betaTrim: 0, launch: 0, subsBeta: 0, fixed: false, view: 'M', fileSel: null,
+    this.state = { step: s, apple: 0, beta: 0, betaTrim: 0, launch: 0, subsBeta: 0, fixed: false, view: 'M', reach: 1, fileSel: null,
       claude: 'idle', ask: 'Apple needs two more weeks', healthSel: null, log: [], revs: [], pendingLog: null, drag: null, histTab: 'log', slide: 0, slip: 0, presMode: "setup", presAt: 0, presFrom: "m3", presAhead: "m6", po: { overview: true, visions: true, launches: true, risks: true, dateChanges: true } };
     this.lockUntil = 0; this.lastWheel = 0; this.stepAt = 0;
     var me = this; ["onWheel","onKey","onTouchStart","onTouchEnd","onBarDown","onPointerMove","onPointerUp"].forEach(function (k) { me[k] = me[k].bind(me); });
@@ -1350,7 +1362,11 @@ class Component extends DCLogic {
       boardOn: boardView,
       boardTitle: st.view === 'E' ? 'External.' : 'High level.',
       boardAbout: st.view === 'E' ? 'What customers see: only work described for them. Coming soon needs an agreed launch date; the rest waits under Later, without a date. No teams, risks or freezes.' : 'What shipped, what’s coming and what’s later, with what’s at risk. For inside the company.',
-      boardCols: boardView ? boardOf(g, iss, st.view) : [],
+      boardCols: boardView ? boardOf(g, iss, st.view, st.reach) : [],
+      reachOn: boardView && st.view === 'H', reachIdx: String(st.reach),
+      reachText: /^\d/.test(REACH[st.reach][1]) ? REACH[st.reach][1] : '1 ' + REACH[st.reach][1],
+      reachBox: 'display:inline-flex;align-items:center;gap:10px;font-size:12px;color:#52525B;flex-shrink:0',
+      setReach: function (e) { var v = parseInt(e.target.value, 10); if (v !== self.state.reach) self.setState({ reach: v }); },
       freezeLabel: 'Holiday\nfreeze',
       freezeLabelStyle: 'position:absolute;top:5px;text-align:center;font-size:11px;line-height:1.25;color:#94A3B8;white-space:pre-line;left:' + pct(FREEZE.s) + '%;width:' + (pct(FREEZE.e + 1) - pct(FREEZE.s)) + '%',
       freezeStyle: 'position:absolute;top:34px;bottom:6px;box-sizing:border-box;border:1px dashed #CBD5E1;border-radius:8px;background-color:rgba(148,163,184,0.04);background-image:repeating-linear-gradient(135deg,rgba(100,116,139,0.08) 0px,rgba(100,116,139,0.08) 1.5px,transparent 1.5px,transparent 8px);left:' + pct(FREEZE.s) + '%;width:' + (pct(FREEZE.e + 1) - pct(FREEZE.s)) + '%',

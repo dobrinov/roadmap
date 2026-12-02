@@ -9,7 +9,7 @@
  *
  * Worked out without React so the app, exports and presentations agree, and so it can be tested.
  */
-import { type Day, type Doc, type Initiative, type Issue, MONTHS_LONG, blockedItems, formatShort, initiativeStatus, isEvent, ymd } from '@gantt/core';
+import { type Day, type Doc, type Initiative, type Issue, MONTHS, MONTHS_LONG, addMonths, blockedItems, formatShort, startOfMonth, initiativeStatus, isEvent, ymd } from '@gantt/core';
 import { healthIssues } from './health';
 
 export type BoardMode = 'high' | 'external';
@@ -264,22 +264,62 @@ export interface StripLabel { id: string; title: string; tone: 'ok' | 'watch' | 
 const labelWidth = (s: string) => Math.ceil(s.length * 6.1) + 10;
 
 /**
- * Lays out the strip's names so none overlap: each goes on the first row (counted up from the line) where it fits,
- * starting at its diamond, or ending at it when there is no room to the right. Launches close together stack up.
+ * Lays out the strip's names so none overlap: each goes on the lowest row (counted up from the line) where it fits,
+ * starting at its diamond, or ending at it when there is no room to the right. A name's line runs down from its row
+ * to its diamond, so no name may sit across another's line either.
  */
 export function stripLabels(board: Board, width: number): { labels: StripLabel[]; rows: number } {
   const span = board.horizon - board.today;
-  const ends: number[] = [];
-  const labels = board.soon
-    .filter((c) => c.when !== undefined && c.when >= board.today && c.when <= board.horizon)
-    .map((c) => {
-      const x = Math.round(((c.when! - board.today) / span) * width);
-      const w = labelWidth(c.title);
-      const side: StripLabel['side'] = x + w <= width ? 'right' : 'left';
-      const [from, to] = side === 'right' ? [x - 4, x + w] : [x - w, x + 4];
-      let row = ends.findIndex((end) => end < from);
-      if (row < 0) { row = ends.length; ends.push(to); } else ends[row] = to;
-      return { id: c.id, title: c.title, tone: c.status?.tone ?? 'ok', whenText: c.whenText, x, row, side, w };
-    });
-  return { labels, rows: ends.length };
+  const taken: Array<Array<{ from: number; to: number; x: number }>> = [];
+  const placed: StripLabel[] = [];
+  const clear = (row: number, a: number, b: number) => (taken[row] ?? []).every((t) => b <= t.from || a >= t.to);
+  // Right to left, so earlier launches climb above later ones and no name sits across a later launch's line.
+  const cards = board.soon.filter((c) => c.when !== undefined && c.when >= board.today && c.when <= board.horizon);
+  for (const c of [...cards].reverse()) {
+    const x = Math.round(((c.when! - board.today) / span) * width);
+    const w = labelWidth(c.title);
+    const side: StripLabel['side'] = x + w <= width ? 'right' : 'left';
+    const [from, to] = side === 'right' ? [x - 4, x + w] : [x - w, x + 4];
+    // Its name fits; no lower name covers its line; it covers no line coming down from higher up. Launches on the
+    // same day share one line. A name that can't meet all that (rare) only has to fit.
+    const lineFree = (row: number) => taken.slice(0, row).every((r) => r.every((t) => t.x === x || x <= t.from - 3 || x >= t.to + 3));
+    const coversLine = (row: number) => placed.some((l) => l.row > row && l.x !== x && l.x > from - 3 && l.x < to + 3);
+    const ok = (row: number, strict: boolean) => clear(row, from, to) && (!strict || (lineFree(row) && !coversLine(row)));
+    const top = taken.length + 1;
+    let row = 0;
+    while (row < top && !ok(row, true)) row++;
+    if (row === top && !ok(row, true)) { row = 0; while (!ok(row, false)) row++; }
+    (taken[row] ??= []).push({ from, to, x });
+    placed.push({ id: c.id, title: c.title, tone: c.status?.tone ?? 'ok', whenText: c.whenText, x, row, side, w });
+  }
+  return { labels: placed.reverse(), rows: taken.length };
+}
+
+/**
+ * Dates along the strip's line: weekly for a month or two ahead, the first of each month further out, and every
+ * other month for a year. Today is always the first.
+ */
+export function stripTicks(board: Board): Array<{ day: Day; label: string; at: number }> {
+  const span = board.horizon - board.today;
+  const out: Array<{ day: Day; label: string; at: number }> = [{ day: board.today, label: 'Today', at: 0 }];
+  const minGap = span / 12;
+  const add = (day: Day, label: string) => {
+    if (day - board.today < minGap || board.horizon - day < 0) return;
+    out.push({ day, label, at: (day - board.today) / span });
+  };
+  if (span <= 70) {
+    // Mondays (weekday 1).
+    let d = board.today + 1;
+    while (ymd(d).weekday !== 1) d++;
+    for (; d <= board.horizon; d += 7) add(d, formatShort(d));
+  } else {
+    const step = span > 200 ? 2 : 1;
+    let k = 0;
+    for (let d = startOfMonth(addMonths(board.today, 1)); d <= board.horizon; d = startOfMonth(addMonths(d, 1)), k++) {
+      if (k % step) continue;
+      const { month0, year } = ymd(d);
+      add(d, month0 === 0 ? `Jan ${year}` : MONTHS[month0]!);
+    }
+  }
+  return out;
 }
