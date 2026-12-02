@@ -73,6 +73,8 @@ export function App({ platform }: { platform: Platform }) {
 
 function Workspace({ platform }: { platform: Platform }) {
   const [file, setFile] = useState<PlanFile | null>(null);
+  /** True until the plan from the link (or the last one open) has loaded, so the start page doesn't flash first. */
+  const [restoring, setRestoring] = useState(true);
   const [text, setText] = useState('');
   const textRef = useRef('');
   textRef.current = text;
@@ -261,7 +263,7 @@ function Workspace({ platform }: { platform: Platform }) {
   }, [teamKey, file?.path, platform]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    platform.restore().then((f) => { if (f) open(f); }).catch(() => {});
+    platform.restore().then((f) => { if (f) open(f); }).catch(() => {}).finally(() => setRestoring(false));
   }, [platform, open]);
 
   useEffect(() => platform.onExternalChange((f) => {
@@ -502,6 +504,9 @@ function Workspace({ platform }: { platform: Platform }) {
   }, [back, platform, open]);
 
   if (!file || !doc || !layout) {
+    if (restoring) {
+      return <div className="loading-screen" role="status" aria-label="Opening the plan"><span className="spinner" /></div>;
+    }
     return (
       <>
         <Welcome platform={platform} connected={connected} onOpen={(f) => open(f)} onNew={startNew} onNewSpace={startSpace}
