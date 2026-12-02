@@ -6,6 +6,7 @@ import { type DragState, DepLines, Grid, MarkDefs, RowMarks, depTone, slackText 
 import { type Theme, themedColors, toneColor } from './theme';
 import { Icon } from './icons';
 import { Questions } from './Questions';
+import { createPortal } from 'react-dom';
 
 export interface ChartProps {
   doc: Doc;
@@ -38,6 +39,11 @@ export interface ChartProps {
   onLanes?: (initiativeId: string, mode: LaneMode | null) => void;
   /** Start scrolled so today is in view (default). Slides start at the beginning. */
   scrollToToday?: boolean;
+  /**
+   * The focus view: the chart zoomed in on the selected phase, its card in this panel beside it. Dragging the empty
+   * chart moves around it, and clicking the background doesn't close it.
+   */
+  dock?: HTMLElement | null;
   /** Show a card on the chart for the selected item (default). The plan view shows details in a side panel instead. */
   cards?: boolean;
   /** With cards off: still show the selected phase's card (details and actions) next to it. */
@@ -144,6 +150,15 @@ export function Chart(props: ChartProps) {
   /** The phase card's search for a phase to link: what this one depends on (after), or what needs it (before). */
   const [adding, setAdding] = useState<'after' | 'before' | null>(null);
   useEffect(() => setAdding(null), [selected]);
+  /** Picking on the chart what the selected phase depends on (after) or what needs it (before): a click links it. */
+  const [picking, setPicking] = useState<'after' | 'before' | null>(null);
+  useEffect(() => setPicking(null), [selected]);
+  useEffect(() => {
+    if (!picking) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); setPicking(null); } };
+    window.addEventListener('keydown', esc, true);
+    return () => window.removeEventListener('keydown', esc, true);
+  }, [picking]);
   /** The bar under the pointer: its whole name and dates. */
   const [barTip, setBarTip] = useState<{ text: string; when?: string; x: number; y: number; w: number } | null>(null);
   /** The name under the pointer in the left column: its swimlane is shaded across the chart. */
@@ -221,11 +236,30 @@ export function Chart(props: ChartProps) {
     return () => window.removeEventListener('keydown', esc);
   }, [props.multi?.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const centred = useRef<string | null>(null);
+  const centredOnce = useRef(false);
   // Selected from elsewhere (a side panel, plan health): bring it into view.
   useEffect(() => {
     const el = scroller.current;
-    if (cards || !el || !selected || selected.startsWith('#')) return;
+    // The focus view's panel isn't there yet: wait for it.
+    if (cards || !el || !selected || selected.startsWith('#') || props.dock === null) return;
     const it = doc.itemById.get(selected);
+    if (props.dock) {
+      // Zoomed in: the phase in the middle of what's visible (instantly when the view opens).
+      const y0 = layout.itemY.get(selected);
+      if (!it || y0 === undefined) return;
+      const labelsW = el.querySelector('.chart-labels')?.clientWidth ?? 0;
+      const mid = ((Math.max(it.start, layout.start) + Math.min(it.end + 1, layout.end)) / 2 - layout.start) * layout.ppd;
+      // Instantly while the view opens (and settles to its size), smoothly when another phase is picked in it.
+      const smooth = centredOnce.current && centred.current !== selected;
+      centred.current = selected;
+      centredOnce.current = true;
+      const go = () => el.scrollTo({ left: Math.max(0, mid - (el.clientWidth - labelsW) / 2), top: Math.max(0, y0 + HEADER_H - el.clientHeight / 2), behavior: smooth ? 'smooth' : 'auto' });
+      go();
+      // Opening, the chart may not be its full width yet: again once it is drawn.
+      if (!smooth) { const f = requestAnimationFrame(() => requestAnimationFrame(go)); return () => cancelAnimationFrame(f); }
+      return;
+    }
     const y = layout.itemY.get(selected);
     if (!it || y === undefined) return;
     const x = (it.start - layout.start) * layout.ppd;
@@ -234,7 +268,7 @@ export function Chart(props: ChartProps) {
     // Leave room on the right for the phase's card (288px wide).
     if (x < el.scrollLeft || x > el.scrollLeft + view - 320) el.scrollTo({ left: Math.max(0, x - view * 0.3), behavior: 'smooth' });
     if (y + HEADER_H < el.scrollTop + 40 || y + HEADER_H > el.scrollTop + el.clientHeight - 140) el.scrollTo({ top: Math.max(0, y - 160), behavior: 'smooth' });
-  }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected, props.dock, props.dock ? room.w : 0, props.dock ? room.h : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Drag a bar sideways to change its dates (only its own: nothing else moves), or its right end to make it longer.
@@ -365,8 +399,12 @@ export function Chart(props: ChartProps) {
         props.onMulti([...cur]);
         return;
       }
+      if (picking && selected && props.onLink) {
+        if (id !== selected) { if (picking === 'after') props.onLink(id, selected); else props.onLink(selected, id); }
+        return;
+      }
       if (props.multi?.length) props.onMulti?.([]);
-      if (selected === id) { props.onSelect(null); return; }
+      if (selected === id) { if (!props.dock) props.onSelect(null); return; }
       setAnchor(a);
       props.onSelect(id);
     },
@@ -785,7 +823,7 @@ export function Chart(props: ChartProps) {
   useLayoutEffect(() => {
     const el = cardEl.current;
     const sc = scroller.current;
-    if (!el || !sc || !selected) { placedFor.current = ''; return; }
+    if (!el || !sc || !selected || props.dock) { placedFor.current = ''; return; }
     const boxes = segBoxes(layout);
     const mine = boxes.filter((b) => b.ids.includes(selected)).map((b) => b.box);
     const a = cardAt ?? anchor;
@@ -833,6 +871,28 @@ export function Chart(props: ChartProps) {
   useEffect(() => setMoved(null), [selected]);
   const auto = cardPos && cardPos.for === selected ? cardPos : null;
   const placed = moved && moved.for === selected ? moved : auto;
+  /** The focus view: dragging the chart's empty space moves around it, like a map. */
+  const pan = (e: React.PointerEvent) => {
+    const sc = scroller.current;
+    if (!sc || e.button !== 0 || (e.target as Element).closest('[role="button"], [data-drag], [data-pill], .link-handle, .popover, .dep-card, button, input, textarea, select, a')) return;
+    const start = { x: e.clientX, y: e.clientY, left: sc.scrollLeft, top: sc.scrollTop };
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      moved = true;
+      document.body.classList.add('panning');
+      sc.scrollLeft = start.left - dx;
+      sc.scrollTop = start.top - dy;
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+      document.body.classList.remove('panning');
+      if (moved) { suppressClick.current = true; setTimeout(() => { suppressClick.current = false; }, 0); }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
   /** Dragging the card by its top (not its buttons): it stays where you let go until it closes. */
   const grabCard = (e: React.PointerEvent) => {
     if (e.button !== 0 || !selected || !placed || (e.target as Element).closest('button, input, textarea, select, a')) return;
@@ -890,7 +950,8 @@ export function Chart(props: ChartProps) {
           ? <div className="drop-onto" style={{ top: HEADER_H + reorder.onto.y + 2, height: reorder.onto.h - 4 }} />
           : <div className="goal-drop" style={{ top: HEADER_H + reorder.at - 1, left: reorder.left }} />)}
       </div>
-      <div className="chart-scroll" ref={area} onClick={(e) => { if (e.target === e.currentTarget) props.onSelect(null); }}>
+      <div className={`chart-scroll${props.dock ? ' pannable' : ''}${picking ? ' picking' : ''}`} ref={area} onPointerDown={props.dock ? pan : undefined}
+        onClick={(e) => { if (e.target === e.currentTarget && !props.dock) props.onSelect(null); }}>
         <div style={{ position: 'relative', width: layout.width, minHeight: '100%' }}>
           <div className="chart-months" style={{ height: HEADER_H }}>
             {layout.yearMarks.map((m) => (
@@ -920,6 +981,7 @@ export function Chart(props: ChartProps) {
                   return;
                 }
               }
+              if (props.dock) return;
               if (selected) props.onSelect(null);
               if (props.multi?.length) props.onMulti?.([]);
             }}>
@@ -1054,11 +1116,11 @@ export function Chart(props: ChartProps) {
               {props.renderPopoverActions?.(`#${ini.id}`)}
             </div>
           )}
-          {popover && cardAt && (
+          {popover && cardAt && ((card: ReactNode) => (props.dock ? createPortal(card, props.dock) : card))(
             // The selected phase's card: name and dates, a problem if there is one, what it waits on, and its actions.
-            <div className="popover phase-card" role="dialog" aria-label={itemTitle(doc, popover.item)} onPointerDown={(e) => e.stopPropagation()}
+            <div className={`popover phase-card${props.dock ? ' docked' : ''}`} role="dialog" aria-label={itemTitle(doc, popover.item)} onPointerDown={(e) => e.stopPropagation()}
               ref={cardEl}
-              style={placed ? { left: placed.x, top: HEADER_H + placed.y } : { left: Math.max(8, Math.min(cardAt.x, layout.width - 296)), top: HEADER_H + (cardAt.y + 8 + 300 < layout.height + 120 ? cardAt.y + 8 : Math.max(0, cardAt.top - 300)), visibility: 'hidden' }}>
+              style={props.dock ? undefined : placed ? { left: placed.x, top: HEADER_H + placed.y } : { left: Math.max(8, Math.min(cardAt.x, layout.width - 296)), top: HEADER_H + (cardAt.y + 8 + 300 < layout.height + 120 ? cardAt.y + 8 : Math.max(0, cardAt.top - 300)), visibility: 'hidden' }}>
               <div className="pc-head card-grip" onPointerDown={grabCard}>
                 <div className="pc-name">
                   <span className="pc-type" style={{ background: popover.c.soft, color: popover.c.text, borderColor: popover.c.border }}>
@@ -1096,15 +1158,24 @@ export function Chart(props: ChartProps) {
                   <div key={head} className={`pc-deps${adding === dir ? ' adding' : ''}`}>
                     <div className="pc-deps-head">
                       <span>{head}{list.length > 0 ? ` · ${list.length}` : ''}</span>
-                      {canAdd && adding !== dir && (
-                        <button className="link small pc-deps-add" onClick={() => setAdding(dir)} aria-label={head === 'Depends on' ? 'Add a phase this one depends on' : 'Add a phase that needs this one'}>
-                          <Icon name="plus" size={12} /> Add
-                        </button>
+                      {canAdd && (
+                        <span className="pc-deps-actions">
+                          <button className={`link small pc-deps-pick${picking === dir ? ' on' : ''}`} aria-pressed={picking === dir}
+                            onClick={() => { setAdding(null); setPicking(picking === dir ? null : dir); }}
+                            title={head === 'Depends on' ? 'Click what it depends on, on the chart' : 'Click what needs it, on the chart'}>
+                            <Icon name="target" size={12} /> {picking === dir ? 'Picking…' : 'Pick on chart'}
+                          </button>
+                          {adding !== dir && (
+                            <button className="link small pc-deps-add" onClick={() => { setPicking(null); setAdding(dir); }} aria-label={head === 'Depends on' ? 'Add a phase this one depends on' : 'Add a phase that needs this one'}>
+                              <Icon name="plus" size={12} /> Add
+                            </button>
+                          )}
+                        </span>
                       )}
                     </div>
                     {canAdd && adding === dir && (
                       <DepPicker doc={doc} item={popover.item} dir={dir} theme={theme} onClose={() => setAdding(null)}
-                        onPick={(id) => { setAdding(null); if (dir === 'after') props.onLink!(id, popover.item.id); else props.onLink!(popover.item.id, id); }} />
+                        onPick={(id) => { if (dir === 'after') props.onLink!(id, popover.item.id); else props.onLink!(popover.item.id, id); }} />
                     )}
                     {list.map((a) => {
                       // Depends on: `a` comes first. Required for: this phase does.
@@ -1137,6 +1208,12 @@ export function Chart(props: ChartProps) {
               <Questions key={popover.item.id} doc={doc} it={popover.item} commit={props.readOnly ? undefined : props.onQuestions} />
               {props.renderPopoverActions?.(popover.item.id)}
               </>)}
+            </div>
+          )}
+          {picking && popover && (
+            <div className="pick-banner" role="status">
+              <span>Click a phase or launch: {picking === 'after' ? `${itemTitle(doc, popover.item)} will depend on it` : `it will need ${itemTitle(doc, popover.item)}`}. Drag the chart to move around.</span>
+              <button className="small primary" onClick={() => setPicking(null)}>Done</button>
             </div>
           )}
         </div>
@@ -1374,10 +1451,13 @@ function DepPicker({ doc, item, dir, theme, onPick, onClose }: {
     .sort((a, b) => Number(a.loop) - Number(b.loop) || Number(b.x.initiativeId === item.initiativeId) - Number(a.x.initiativeId === item.initiativeId) || a.x.start - b.x.start)
     .slice(0, 8);
   const pickable = matches.filter((m) => !m.loop);
+  // It stays open after a pick, emptied and ready for the next one: add several in a row, Esc or Done when finished.
+  const input = useRef<HTMLInputElement>(null);
+  const pick = (id: string) => { onPick(id); setQ(''); setAt(0); input.current?.focus(); };
   const cur = Math.min(at, Math.max(0, pickable.length - 1));
   return (
     <div className="dep-picker">
-      <input autoFocus value={q} placeholder={dir === 'after' ? 'Find what this depends on…' : 'Find what needs this…'}
+      <input ref={input} autoFocus value={q} placeholder={dir === 'after' ? 'Find what this depends on…' : 'Find what needs this…'}
         aria-label={dir === 'after' ? 'Find a phase this one depends on' : 'Find a phase that needs this one'}
         onChange={(e) => { setQ(e.target.value); setAt(0); }}
         onKeyDown={(e) => {
@@ -1385,7 +1465,7 @@ function DepPicker({ doc, item, dir, theme, onPick, onClose }: {
           if (e.key === 'Escape') onClose();
           else if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(cur + 1, pickable.length - 1)); }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(cur - 1, 0)); }
-          else if (e.key === 'Enter' && pickable[cur]) onPick(pickable[cur]!.x.id);
+          else if (e.key === 'Enter' && pickable[cur]) pick(pickable[cur]!.x.id);
         }} />
       <div className="dep-picker-list" role="listbox">
         {matches.length === 0 && <div className="dep-picker-empty">No phases match</div>}
@@ -1394,7 +1474,7 @@ function DepPicker({ doc, item, dir, theme, onPick, onClose }: {
           return (
             <button key={m.x.id} role="option" aria-selected={!m.loop && pickable[cur] === m} disabled={m.loop}
               className={`dep-picker-opt${!m.loop && pickable[cur] === m ? ' on' : ''}`}
-              onMouseEnter={() => { if (!m.loop) setAt(pickable.indexOf(m)); }} onClick={() => onPick(m.x.id)}>
+              onMouseEnter={() => { if (!m.loop) setAt(pickable.indexOf(m)); }} onClick={() => pick(m.x.id)}>
               <span className={m.ev ? 'sw-ms' : 'sw-bar'} style={{ background: m.ev ? m.c.border : m.c.fill, borderColor: m.c.border }} />
               <span className="dep-picker-text">
                 <span className="dep-picker-title">{m.title}</span>
@@ -1405,7 +1485,7 @@ function DepPicker({ doc, item, dir, theme, onPick, onClose }: {
           );
         })}
       </div>
-      <button className="link small" onClick={onClose}>Cancel</button>
+      <button className="link small" onClick={onClose}>Done</button>
     </div>
   );
 }

@@ -470,32 +470,22 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, path, onExit, compa
         ...fullDoc.visions.filter((v) => v.lead === id).map((v) => ({ id: `goal:${v.id}`, title: v.title, items: v.initiatives.flatMap((i) => i.items) })),
         ...fullDoc.initiatives.filter((i) => i.lead === id),
       ];
-      const top = team.people.filter((p) => /^(sponsor|owner)$/i.test(p.role ?? ''));
-      const leads = team.people.filter((p) => !top.includes(p) && leadOf(p.id).length);
-      const rest = team.people.filter((p) => !top.includes(p) && !leads.includes(p));
+      // In the order of the Team page, as a grid of even cards: a few to a row, so it reads at any size.
+      const n = team.people.length;
+      const cols = n <= 4 ? n : n <= 6 ? 3 : n <= 8 ? 4 : 5;
       s.push({
         key: 'team',
         label: 'Team',
         render: () => (
           <div className="slide team-slide">
-            <header className="team-slide-head">
-              <h2>The team</h2>
-              <div className="team-top">
-                {top.map((p) => (
-                  <div key={p.id} className="team-person">
-                    <Avatar person={p} photo={photos[p.id]} size={52} />
-                    <span><b>{p.name}</b><small><em>{p.role}</em>{p.title ? ` · ${p.title}` : ''}</small></span>
-                  </div>
-                ))}
-              </div>
-            </header>
-            {leads.length > 0 && (
-              <div className="team-leads">
-                {leads.map((p) => (
-                  <div key={p.id} className="team-card">
-                    <Avatar person={p} photo={photos[p.id]} size={84} />
-                    <b>{p.name}</b>
-                    {p.title && <span className="muted">{p.title}</span>}
+            <h2>The team</h2>
+            <div className={`team-grid${n > 8 ? ' dense' : ''}`} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+              {team.people.map((p) => (
+                <div key={p.id} className="team-card">
+                  <Avatar person={p} photo={photos[p.id]} size={n > 8 ? 52 : 72} />
+                  <b>{p.name}</b>
+                  {p.title && <span className="muted">{p.title}</span>}
+                  {leadOf(p.id).length > 0 && (
                     <div className="team-card-leads">
                       <small>Leads</small>
                       {leadOf(p.id).map((i) => {
@@ -503,21 +493,10 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, path, onExit, compa
                         return <span key={i.id}><b>{i.title}</b><span className={`tone ${st.tone}`}>{st.text}</span></span>;
                       })}
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            {rest.length > 0 && (
-              <div className="team-rest">
-                <small>{leads.length || top.length ? 'Also on the team' : 'On the team'}</small>
-                {rest.map((p) => (
-                  <div key={p.id} className="team-person">
-                    <Avatar person={p} photo={photos[p.id]} size={40} />
-                    <span><b>{p.name}</b><small>{[p.role, p.title].filter(Boolean).join(' · ')}</small></span>
-                  </div>
-                ))}
-              </div>
-            )}
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         ),
       });

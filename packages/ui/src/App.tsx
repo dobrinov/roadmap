@@ -70,6 +70,9 @@ export function App({ platform }: { platform: Platform }) {
   );
 }
 
+/** How much closer the focus view is than the chart. */
+const FOCUS_ZOOM = 1.5;
+
 function Workspace({ platform }: { platform: Platform }) {
   const [file, setFile] = useState<PlanFile | null>(null);
   /** True until the plan from the link (or the last one open) has loaded, so the start page doesn't flash first. */
@@ -155,6 +158,11 @@ function Workspace({ platform }: { platform: Platform }) {
   /** Company view: each plan's goals together, under the plan's name. */
   const sections = useMemo(() => company?.plans.map((p) => ({ id: p.team, title: p.name, visionIds: p.visionIds })), [company]);
   const layout = useMemo(() => (doc ? computeLayout(doc, { ...view, scale, sections }, issues) : null), [doc, view, issues, scale, sections]);
+  /** The focus view: a phase picked on the chart opens with the chart zoomed in on it and its card beside it. */
+  const focusId = !company && page === 'chart' && !view.board && selected && doc?.itemById.has(selected) ? selected : null;
+  const focusing = !!focusId;
+  const focusLayout = useMemo(() => (doc && focusing ? computeLayout(doc, { ...view, scale: scale * FOCUS_ZOOM, sections }, issues) : null), [doc, view, issues, scale, sections, focusing]);
+  const [dock, setDock] = useState<HTMLElement | null>(null);
   const board = useMemo(() => (doc && view.board ? buildBoard(doc, issues, view.board, docToday(doc), view.reach) : null), [doc, view.board, view.reach, issues]);
   const ghost = useMemo(() => (proposal ? parse(proposal.text) : null), [proposal]);
   const connected = settings?.claude.state === 'ready';
@@ -877,7 +885,7 @@ function Workspace({ platform }: { platform: Platform }) {
             <UpdatePage key={file.path} doc={doc} path={file.path} platform={platform} issues={issues} connected={connected} font={theme.font} logo={logo}
               commit={(t, m) => void commit(t, { author: 'you', source: 'update', message: m })} onOpenLog={() => setPage('log')} onConnectClaude={() => setModal('claude')} />
           ) : !onChart && page === 'team' ? (
-            <TeamPage doc={doc} path={file.path} platform={platform} settings={settings} onSettings={setSettings}
+            <TeamPage doc={doc} path={file.path} platform={platform}
               commit={(t, m) => void commit(t, { author: 'you', source: 'team', message: m })} onPresent={() => setModal('present')} />
           ) : board ? (
             <Board board={board} onReach={(reach) => setView((v) => ({ ...v, reach }))} {...(company ? {
@@ -899,9 +907,10 @@ function Workspace({ platform }: { platform: Platform }) {
                 if (ini) change(setAudience(doc, id, { internal: true }), `${ini.title} is now kept from customers`);
               },
             })} />
-          ) : <Chart
-            doc={doc} layout={layout} theme={theme} issues={issues} allDeps={allDeps}
-            selected={selected} onSelect={select}
+          ) : (() => {
+            const chart = (lay: NonNullable<typeof layout>, sel: string | null, dockTo?: HTMLElement | null) => <Chart
+            doc={doc} layout={lay} theme={theme} issues={issues} allDeps={allDeps}
+            selected={sel} onSelect={select} {...(dockTo !== undefined ? { dock: dockTo, scrollToToday: false } : {})}
             onToggle={(id) => setView((v) => toggleGroup(v, id))}
             onToggleAll={(collapse) => setView((v) => setAllGroups(v, collapse))}
             onFreeze={company ? undefined : (line) => openCustomise('timeline', line)}
@@ -923,7 +932,22 @@ function Workspace({ platform }: { platform: Platform }) {
               onQuestions: (t: string, m: string, id: string) => change(t, m, () => id),
               multi, onMulti: setMulti, onExportSelection: () => setModal('share-selection'), baseline: compare ? baseline : null,
             })}
-          />}
+          />;
+            return (
+              <>
+                {chart(layout, focusId ? null : selected)}
+                {focusId && focusLayout && (
+                  // Zoomed in on the phase: more room for its details, and the chart still there to move around.
+                  <div className="focus-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) select(null); }}>
+                    <div className="focus-modal" role="dialog" aria-modal="true" aria-label={itemTitle(doc, doc.itemById.get(focusId)!)}>
+                      <div className="focus-chart">{chart(focusLayout, focusId, dock)}</div>
+                      <aside className="focus-side" ref={setDock} />
+                    </div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
           {!company && (page === 'chart' || page === 'log') && (connected || proposal) && (
             <AskBar doc={doc} platform={platform} path={file.path} text={text} selected={onChart ? selected : null} proposal={proposal} connected={connected}
               me={meIn(readTeam(doc), settings?.yourName)?.id}

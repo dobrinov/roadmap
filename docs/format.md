@@ -223,11 +223,8 @@ Comments start with `//`.
 The Team, Log and Update pages write these lines. They travel with the plan like everything else.
 
 ```plan
-person maya   "Maya Rossi"  title "Engineering lead"  role "Lead"  photo "photos/maya.jpg"
-person chris  "Chris Bell"  title "VP Operations"     role "Sponsor"  update
-role "Sponsor"
-role "Lead"
-role "Compliance reviewer"
+person chris  "Chris Bell"  title "VP Operations"
+person maya   "Maya Rossi"  title "Engineering lead"  photo "photos/maya.jpg"
 
 # Every slot on time
 ## Slot engine rebuild
@@ -244,8 +241,7 @@ sent  on Dec 4 2026  "Slot engine slips two weeks"  status slot-engine-rebuild w
 
 | Line | Meaning |
 |---|---|
-| `person <id> "Name"` | Someone on the project. `title "…"` is their job title (free text), `role "…"` their role on the project, `photo "…"` an image next to the plan or a URL, and `update` means they get the weekly update. The id is what `by` and `lead` refer to. |
-| `role "Name"` | The plan's own list of roles. Without any, the roles are Sponsor, Owner, Lead, Contributor and Stakeholder. |
+| `person <id> "Name"` | Someone on the project. `title "…"` is their job title (free text) and `photo "…"` an image next to the plan or a URL. The order of these lines is the order on the Team page and the team slide. The id is what `by` and `lead` refer to. Older plans may also have `role "…"` and `update` on these lines, and `role "Name"` lines: they're no longer used, and go the next time the team is changed. |
 | `lead "<person id>"` | Under a goal's heading (above its first initiative): who leads the whole goal. Under an initiative's heading: who leads that initiative. |
 | `note <kind> on <date> …` | The work log. Kinds: `delivered`, `problem`, `happened`, `decided`. `by` is who logged it; `about <initiative id> as "Title"` ties it to an initiative (the title as it was, so a rename still reads), `goal <goal id> as "Title"` to a whole goal, or `topic "…"` for something not on the roadmap. Then the text in quotes. A problem can say `need "…"` (what would help, and from whom) and `resolved` once it's sorted. |
 | `sent on <date> "Headline" status <initiative id> <on-track\|watch\|at-risk\|done> …` | A weekly update that was sent: its headline and each initiative's status, so the next update can say what changed. |
