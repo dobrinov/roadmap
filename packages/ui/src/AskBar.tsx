@@ -33,8 +33,10 @@ function suggestionsFor(doc: Doc, selected: string | null): string[] {
   return out.slice(0, 3);
 }
 
-export function AskBar({ doc, platform, path, text, selected, proposal, connected, onProposal, onApply, onDiscard }: {
+export function AskBar({ doc, platform, path, text, selected, proposal, connected, me, onProposal, onApply, onDiscard }: {
   doc: Doc; platform: Platform; path: string; text: string; selected: string | null; proposal: Proposal | null; connected: boolean;
+  /** Who is asking (their id in the plan's team), so what Claude logs is logged as them. */
+  me?: string;
   onProposal: (p: Proposal) => void; onApply: () => void; onDiscard: () => void;
 }) {
   const [msg, setMsg] = useState('');
@@ -56,7 +58,7 @@ export function AskBar({ doc, platform, path, text, selected, proposal, connecte
     setBusy('Reading the plan…');
     try {
       const res = await platform.askClaude({
-        path, text, instruction: q, mode: 'edit',
+        path, text, instruction: q, mode: 'edit', me,
         focus: item ? { itemId: item.id } : target ? { initiativeId: target.id } : undefined,
       }, setBusy);
       if (res.ok && res.text && res.text !== text) {

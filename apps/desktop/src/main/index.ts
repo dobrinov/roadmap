@@ -1,7 +1,7 @@
 import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, shell, type MenuItemConstructorOptions } from 'electron';
-import { copyFileSync, existsSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { type ClaudeStatus, claudeStatus, runAgent } from '@gantt/agent';
+import { type ClaudeStatus, claudeStatus, runAgent, runUpdateAgent } from '@gantt/agent';
 import { spawn } from 'node:child_process';
 import { SAMPLE_COMPANY, SAMPLE_PLAN, newSpaceText, parse, teamIdFor } from '@gantt/core';
 import {
@@ -184,13 +184,41 @@ function registerIpc() {
     return basename(src);
   });
 
-  ipcMain.handle('agent:run', async (e, req: { path: string; text: string; instruction: string; focus?: object; mode: 'edit' | 'options' }) => {
+  // A person's photo for the Team page: copied into a photos folder next to the plan, named after the person.
+  ipcMain.handle('asset:pickPhoto', async (_e, planPath: string, personId: string) => {
+    const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }] });
+    const src = r.filePaths[0];
+    if (r.canceled || !src) return null;
+    const ext = extname(src).toLowerCase();
+    if (!planPath) return `data:image/${ext.slice(1).replace('jpg', 'jpeg')};base64,${readFileSync(src).toString('base64')}`;
+    const folder = join(dirname(planPath), 'photos');
+    mkdirSync(folder, { recursive: true });
+    const name = `${personId.replace(/[^a-z0-9-]/gi, '') || 'person'}${ext}`;
+    const dest = join(folder, name);
+    if (resolve(src) !== resolve(dest)) copyFileSync(src, dest);
+    return `photos/${name}`;
+  });
+
+  ipcMain.handle('agent:update', async (e, req: { text: string; draft: Parameters<typeof runUpdateAgent>[0]['draft']; entries: Parameters<typeof runUpdateAgent>[0]['entries']; instruction: string }) => {
+    const status = await refreshClaude();
+    if (status.state !== 'ready') return { ok: false, summary: '', error: status.state === 'missing' ? 'Claude Code isn’t installed on this computer.' : 'Claude Code isn’t signed in.' };
+    agentAbort?.abort();
+    agentAbort = new AbortController();
+    const res = await runUpdateAgent({
+      claudePath: status.path, text: req.text, draft: req.draft, entries: req.entries, instruction: req.instruction, signal: agentAbort.signal,
+      onProgress: (m) => e.sender.send('agent:progress', m),
+    });
+    agentAbort = null;
+    return res;
+  });
+
+  ipcMain.handle('agent:run', async (e, req: { path: string; text: string; instruction: string; focus?: object; mode: 'edit' | 'options'; me?: string }) => {
     const status = await refreshClaude();
     if (status.state !== 'ready') return { ok: false, summary: '', error: status.state === 'missing' ? 'Claude Code isn’t installed on this computer.' : 'Claude Code isn’t signed in.' };
     agentAbort?.abort();
     agentAbort = new AbortController();
     const res = await runAgent({
-      claudePath: status.path, text: req.text, instruction: req.instruction, focus: req.focus, mode: req.mode, signal: agentAbort.signal,
+      claudePath: status.path, text: req.text, instruction: req.instruction, focus: req.focus, mode: req.mode, me: req.me, signal: agentAbort.signal,
       readApps: getSettings().claudeReadApps ?? false,
       onProgress: (m) => e.sender.send('agent:progress', m),
     });
@@ -270,7 +298,7 @@ function openTerminal(file: string, args: string[]) {
 
 function publicSettings() {
   const s = getSettings();
-  return { theme: s.theme, brand: s.brand, logo: s.logo ?? null, claudeApply: s.claudeApply ?? 'preview', claudeReadApps: s.claudeReadApps ?? false, claude: claudeConnection() };
+  return { theme: s.theme, brand: s.brand, logo: s.logo ?? null, claudeApply: s.claudeApply ?? 'preview', claudeReadApps: s.claudeReadApps ?? false, yourName: s.yourName ?? '', claude: claudeConnection() };
 }
 
 // ── Window & menu ──────────────────────────────────────────────────────────

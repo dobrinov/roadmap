@@ -217,6 +217,40 @@ Logging the same phase again on the same day updates that day's line instead of 
 
 Comments start with `//`.
 
+## The team, the work log and weekly updates
+
+The Team, Log and Update pages write these lines. They travel with the plan like everything else.
+
+```plan
+person maya   "Maya Rossi"  title "Engineering lead"  role "Lead"  photo "photos/maya.jpg"
+person chris  "Chris Bell"  title "VP Operations"     role "Sponsor"  update
+role "Sponsor"
+role "Lead"
+role "Compliance reviewer"
+
+# Every slot on time
+## Slot engine rebuild
+lead "maya"
+build  Oct 5 .. Jan 22  slot-build
+
+// Work log. Delete a line to take it out.
+note delivered  on Dec 2 2026  by maya   about slot-engine-rebuild as "Slot engine rebuild"  "Capacity model live in the pilot stores"
+note problem    on Dec 2 2026  by chris  about electric-vans as "Electric vans"  "Vans arrive late Feb"  need "Approval to lease two vans"
+note happened   on Dec 1 2026  topic "Operations"  "Release freeze confirmed"
+note problem    on Nov 30 2026  topic "Incidents"  "Booking page down 40 minutes"  resolved
+sent  on Dec 4 2026  "Slot engine slips two weeks"  status slot-engine-rebuild watch  status electric-vans at-risk
+```
+
+| Line | Meaning |
+|---|---|
+| `person <id> "Name"` | Someone on the project. `title "…"` is their job title (free text), `role "…"` their role on the project, `photo "…"` an image next to the plan or a URL, and `update` means they get the weekly update. The id is what `by` and `lead` refer to. |
+| `role "Name"` | The plan's own list of roles. Without any, the roles are Sponsor, Owner, Lead, Contributor and Stakeholder. |
+| `lead "<person id>"` | Under an initiative's heading: who leads it. |
+| `note <kind> on <date> …` | The work log. Kinds: `delivered`, `problem`, `happened`, `decided`. `by` is who logged it; `about <initiative id> as "Title"` ties it to an initiative (the title as it was, so a rename still reads), or `topic "…"` for something not on the roadmap. Then the text in quotes. A problem can say `need "…"` (what would help, and from whom) and `resolved` once it's sorted. |
+| `sent on <date> "Headline" status <initiative id> <on-track\|watch\|at-risk\|done> …` | A weekly update that was sent: its headline and each initiative's status, so the next update can say what changed. |
+
+`note` and `sent` lines live at the end of the file with the log of date changes. The weekly update is built from a week's notes, the date changes logged that week and the milestones marked done that fell in it; its draft stays on the computer it's written on until it's marked as sent. A plan can still have phases called `note`, `person` or `role`: those lines have dates after the word, so they're read as phases.
+
 ## What the app checks
 
 - **Late:** an item past its end that isn't `done`. It's a warning when an external wait is late, or when something that hasn't started yet depends on it.

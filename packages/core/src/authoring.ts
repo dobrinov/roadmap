@@ -9,6 +9,7 @@ import { earliestAfter, itemTitle } from './checks';
 import { formatRangeFor, formatWhen, keepDates, replaceLines, rewriteHeading, shiftItem, upsertDirective } from './edit';
 import { audienceLine, headingFlags, parse, slugify, tokenize } from './parse';
 import { phaseLine } from './templates';
+import { worklogLine } from './worklog';
 import type { Doc, Freeze, Initiative, Item, Phase, PhaseStyle } from './types';
 
 const HEADER_WORDS = ['plan', 'gantt', 'range', 'today', 'year', 'lanes', 'brand', 'rule'];
@@ -308,7 +309,8 @@ export function deleteItem(doc: Doc, id: string): string {
   return it.explicitId ? dropRefs(text, new Set([id])) : text;
 }
 
-const isLogLine = (l: string) => /^\s*\/\/\s*Log of date changes/.test(l) || (tokenize(l)[0]?.text === 'moved' && !tokenize(l)[0]!.quoted);
+const isLogLine = (l: string) => /^\s*\/\/\s*(Log of date changes|Work log)/.test(l) || (tokenize(l)[0]?.text === 'moved' && !tokenize(l)[0]!.quoted)
+  || worklogLine(l) === 'note' || worklogLine(l) === 'sent';
 
 /**
  * Where the log of date changes starts (its `// Log of date changes` line or its first `moved` line), or the

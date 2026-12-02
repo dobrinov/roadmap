@@ -37,6 +37,12 @@ const PATHS: Record<string, string> = {
   star: 'M8 2l1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3 4.3 13.3l.8-4.1L2 6.3l4.2-.5z',
   play: 'M5 3v10l8-5z',
   copy: 'M5.5 5.5h8v8h-8zM10.5 5.5v-3h-8v8h3',
+  log: 'M3.5 2.5h9v11h-9zM6 5.5h4M6 8h4M6 10.5h2.5',
+  users: 'M6 7.5a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6zM1.8 13.5c.4-2.4 2.1-3.8 4.2-3.8s3.8 1.4 4.2 3.8M10.5 3.2a2.2 2.2 0 0 1 0 4.2M11.8 9.9c1.3.5 2.2 1.7 2.4 3.6',
+  calendar: 'M2.5 3.5h11v10h-11zM2.5 6.5h11M5.5 2v3M10.5 2v3',
+  arrowUp: 'M8 13V3M4 7l4-4 4 4',
+  arrowDown: 'M8 3v10M4 9l4 4 4-4',
+  pencil: 'M10.5 2.5l3 3L6 13H3v-3z',
 };
 
 export function Icon({ name, size = 16, style, strokeWidth = 1.5 }: { name: string; size?: number; style?: CSSProperties; strokeWidth?: number }) {

@@ -102,6 +102,8 @@ export interface Initiative {
   lanes?: LaneMode;
   /** Required phases this initiative doesn't need (`## Title  no ga`), so it gets no "has no GA" note. */
   skips?: string[];
+  /** Who leads it: a person's id from the plan's team (`lead "maya"` under its heading). */
+  lead?: string;
 }
 
 /**

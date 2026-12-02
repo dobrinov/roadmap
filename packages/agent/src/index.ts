@@ -17,6 +17,8 @@ export interface AgentInput {
   instruction: string;
   focus?: { itemId?: string; initiativeId?: string; issueId?: string };
   mode: 'edit' | 'options';
+  /** Who is asking: their person id in the plan's team, if they set it (for `by` on log notes). */
+  me?: string;
   /** Let Claude read the person's connected apps (Jira, Confluence, Slack, meetings) through their Claude Code. Off unless they turn it on. */
   readApps?: boolean;
   onProgress?: (message: string) => void;
@@ -42,6 +44,8 @@ The .plan format, one line per piece of work:
 - Item lines: \`<phase> <dates> [id] ["label"] [by <who>] [after <id> <id>…] [done] [fixed] [accepted "reason"]\`. \`accepted "reason"\` greys out that item's buffer, dependency or freeze warning; add it only when the person says they accept the warning. \`## Title  no ga\` says an initiative never has that required phase. A \`> …\` line right under a \`#\` or \`##\` heading is that goal's or initiative's short description. Under an initiative's heading, \`public "…"\` is what it means for customers, in their words (shown in the External view and customer presentations instead of the description; without it customers don't see the initiative), and a line with just \`internal\` keeps it from customers altogether. Write customer words without code names, team names or exact dates.
 - \`question <id> "…"\` notes something not yet clear about an item (written indented, just under the item's line); \`question <id> "…"  answer "…"\` is one that has been answered, which resolves it. When the person asks to note a question, add a question line (give the item an id first if it has none). When they give an answer to an open question, add \`answer "…"\` to that line rather than deleting it, and change the plan too if the answer calls for it. No double quotes inside the quotes.
 - \`moved <id> <from> to <to> on <day>\` lines are the log of date changes. Don't write or edit them: when you change dates, the app asks the person whether to log them.
+- The team: \`person <id> "Full name"  title "Job title"  role "Role"  [photo "…"]  [update]\` header lines (\`update\`: gets the weekly update), \`role "Name"\` lines for the plan's own roles, and \`lead "<person id>"\` on its own line right under an initiative's heading for who leads it.
+- The work log, at the end of the file under \`// Work log. Delete a line to take it out.\`: \`note <delivered|problem|happened|decided>  on Dec 2 2026  [by <person id>]  [about <initiative id> as "Initiative title" | topic "Something not on the roadmap"]  "What happened"  [need "What would help, from whom"]  [resolved]\`. When the person tells you something that was delivered, a problem, an event or a decision (rather than asking to change dates), add one note line for it with today's date in that full form; use \`about\` with the initiative's id (the slug of its title, as in the context below) when it concerns one, else a short \`topic\`. \`need\` is only for problems. Mark a problem \`resolved\` when they say it's sorted. Never change \`sent\` lines.
   Dates: \`Nov 9\` (single day / milestone), \`Nov 9 .. Dec 7\` (inclusive range), \`Nov 9 +4w\` (duration in d/w/m), \`~\` before the end date = soft end, \`?\` after a date = tentative. Years are inferred from the range; write \`Jan 12 2028\` only when needed.
   \`after\` lists the ids this item waits on. \`by\` names who an external wait depends on. \`done\` = finished. \`fixed\` = a date agreed by all stakeholders.
 - \`//\` starts a comment.
@@ -72,11 +76,13 @@ const NO_APPS_ADDENDUM = `
 
 You can't read other apps (Jira, Slack and so on) right now. If the request needs facts from one, say they can turn on "Read your connected apps" in Customise › Claude, or paste the details into the comment. Don't change the plan based on guesses.`;
 
-function context(text: string, focus: AgentInput['focus']): string {
+function context(text: string, focus: AgentInput['focus'], me?: string): string {
   const doc = parse(text);
   const issues = countable(computeIssues(doc));
   const parts = [
     `Today is ${formatLong(docToday(doc))} (${formatIso(docToday(doc))}).`,
+    me ? `The person asking has the id ${me} in the team.` : '',
+    doc.initiatives.length ? `Initiative ids: ${doc.initiatives.filter((i) => i.line >= 0).map((i) => `${i.id} = "${i.title}"`).join('; ')}.` : '',
     `The plan file, with line numbers:\n${numbered(text)}`,
     issues.length ? `Current problems the app detected:\n${issues.map((i) => `- ${i.title}. ${i.detail}`).join('\n')}` : 'The app detected no problems.',
   ];
@@ -86,7 +92,7 @@ function context(text: string, focus: AgentInput['focus']): string {
   }
   const ini = focus?.initiativeId ? doc.initiatives.find((i) => i.id === focus.initiativeId) : undefined;
   if (ini) parts.push(`The comment was left on the initiative "${ini.title}" (line ${ini.line + 1}).`);
-  return parts.join('\n\n');
+  return parts.filter(Boolean).join('\n\n');
 }
 
 function describeIssues(text: string): string {
@@ -206,7 +212,7 @@ export function toolGate(readApps: boolean, onRead: (app: string) => void): Hook
 }
 
 /** The real runner: Claude Code on this machine, with the plan tools and, if the person turned it on, read access to their connected apps. */
-const claudeCode: Runner = ({ prompt, system, tools, claudePath, abort, readApps, onRead }) => {
+export const claudeCode: Runner = ({ prompt, system, tools, claudePath, abort, readApps, onRead }) => {
   const options: Options = {
     pathToClaudeCodeExecutable: claudePath,
     systemPrompt: system,
@@ -248,7 +254,7 @@ export async function runAgent(input: AgentInput): Promise<AgentOutput> {
   let reply = '';
   try {
     const run = (input.run ?? claudeCode)({
-      prompt: `${context(original, input.focus)}\n\nRequest: ${input.instruction}`,
+      prompt: `${context(original, input.focus, input.me)}\n\nRequest: ${input.instruction}`,
       system: SYSTEM + (input.mode === 'options' ? OPTIONS_ADDENDUM : '') + (readApps ? READ_APPS_ADDENDUM : NO_APPS_ADDENDUM),
       tools, claudePath: input.claudePath, abort, readApps, onRead,
     });
@@ -292,3 +298,6 @@ function describeError(err: unknown): string {
   if (/ENOTFOUND|ECONNREFUSED|network|fetch failed/i.test(msg)) return 'Could not reach Claude. Check your internet connection.';
   return msg || 'Something went wrong.';
 }
+
+export { runUpdateAgent, type UpdateAgentInput, type UpdateAgentOutput } from './update';
+export { describeError };

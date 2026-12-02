@@ -7,6 +7,7 @@ import {
   type Brand, type DateChange, type Diagnostic, type Doc, type Freeze, type Initiative, type Item, type LaneMode, type MaybeWindow, type Phase,
   type PhaseStyle, type Question, type Rule, type Vision, type WhenForm, LANE_MODES,
 } from './types';
+import { leadLine, worklogLine } from './worklog';
 
 export interface Token {
   text: string;
@@ -382,7 +383,8 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     }
     // Who may see it is written with the description, so `> …` lines may come before or after it.
     const audience = audienceLine(raw);
-    if (!audience) describing = undefined;
+    const lead = leadLine(raw);
+    if (!audience && lead === null) describing = undefined;
     const heading = /^(#{1,2})\s+(.*)$/.exec(trimmed);
     if (heading) {
       const level = heading[1]!.length;
@@ -438,6 +440,13 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     }
     const toks = tokenized[ln]!;
     const head = toks[0]!;
+    // The team and the work log (see worklog.ts) are read on their own.
+    if (worklogLine(raw)) return;
+    if (lead !== null) {
+      if (!initiative || initiative.line < 0) diag(ln, 'lead "…" goes under an initiative (##): the id of the person who leads it, e.g. lead "maya"', 'warning');
+      else if (lead) initiative.lead = lead;
+      return;
+    }
     if (audience) {
       if (!initiative || initiative.line < 0) {
         diag(ln, audience === 'public'

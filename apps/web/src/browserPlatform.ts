@@ -274,6 +274,11 @@ export function createBrowserPlatform(): Platform {
         r.readAsDataURL(f);
       });
     },
+    async pickPhoto() {
+      // Kept in the plan itself (there's no folder beside it here), so it's made small first.
+      const f = await pickFile('image/*');
+      return f ? await smallPhoto(f) : null;
+    },
     async askClaude(): Promise<AgentResult> {
       return { ok: false, summary: '', error: 'Claude runs in the desktop app for now. The hosted version will add it here.' };
     },
@@ -317,3 +322,23 @@ export function createBrowserPlatform(): Platform {
 }
 
 export type { PlanFile };
+
+/** A photo as a small square JPEG data URL (a few kB), so it can live in the plan file. */
+async function smallPhoto(f: File, size = 160): Promise<string> {
+  const url = URL.createObjectURL(f);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = url;
+    });
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    c.getContext('2d')!.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+    return c.toDataURL('image/jpeg', 0.82);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

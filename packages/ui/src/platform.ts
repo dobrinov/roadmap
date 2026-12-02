@@ -1,4 +1,4 @@
-import type { Brand } from '@gantt/core';
+import type { Brand, UpdateDraft, WeekEntry } from '@gantt/core';
 
 /**
  * Everything the UI needs from its host. The desktop app implements this
@@ -43,6 +43,23 @@ export interface AgentRequest {
   focus?: AgentFocus;
   /** "edit": change the plan. "options": propose up to three alternative plans. */
   mode: 'edit' | 'options';
+  /** Who is asking: their person id in the plan's team (for `by` on what Claude logs). */
+  me?: string;
+}
+
+/** Asks Claude to rework the weekly update: the plan, the week's log, the draft, and what to do. */
+export interface UpdateAgentRequest {
+  text: string;
+  draft: UpdateDraft;
+  entries: WeekEntry[];
+  instruction: string;
+}
+
+export interface UpdateAgentResult {
+  ok: boolean;
+  summary: string;
+  draft?: UpdateDraft;
+  error?: string;
 }
 
 export interface AgentOption {
@@ -81,6 +98,8 @@ export interface Settings {
   claudeApply?: 'preview' | 'auto';
   /** Let Claude read your connected apps (Jira, Confluence, Slack, meetings) to update the plan. Read only; off by default. */
   claudeReadApps?: boolean;
+  /** Your name, as on the plans' Team pages: what you log is logged as you. */
+  yourName?: string;
 }
 
 export interface AppInfo {
@@ -146,6 +165,10 @@ export interface Platform {
   pickLogo(path: string): Promise<string | null>;
 
   askClaude(req: AgentRequest, onProgress: (message: string) => void): Promise<AgentResult>;
+  /** Claude reworking the weekly update. Hosts where Claude can't run leave it out. */
+  askClaudeUpdate?(req: UpdateAgentRequest, onProgress: (message: string) => void): Promise<UpdateAgentResult>;
+  /** Lets the user pick a person's photo; returns the reference to write into the plan. */
+  pickPhoto?(path: string, personId: string): Promise<string | null>;
   cancelClaude(): void;
 
   saveExport(defaultName: string, kind: ExportKind, data: string | Uint8Array): Promise<boolean>;

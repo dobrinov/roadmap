@@ -1,4 +1,4 @@
-import type { AgentResult, AppInfo, PlanFile, Platform, Revision, Settings, UpdateState } from '@gantt/ui';
+import type { AgentResult, AppInfo, UpdateAgentResult, PlanFile, Platform, Revision, Settings, UpdateState } from '@gantt/ui';
 import changelog from '../../../../CHANGELOG.md?raw';
 
 declare global {
@@ -42,6 +42,15 @@ export function createDesktopPlatform(): Platform {
         off();
       }
     },
+    askClaudeUpdate: async (req, onProgress) => {
+      const off = d().on('agent:progress', (m) => onProgress(String(m)));
+      try {
+        return await d().invoke<UpdateAgentResult>('agent:update', req);
+      } finally {
+        off();
+      }
+    },
+    pickPhoto: (path, personId) => d().invoke<string | null>('asset:pickPhoto', path, personId),
     cancelClaude: () => d().send('agent:cancel'),
     saveExport: (name, kind, data) => d().invoke<boolean>('export:save', name, kind, data),
     viewerScript: () => d().invoke<string>('export:viewer'),

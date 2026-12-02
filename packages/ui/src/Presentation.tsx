@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   type Day, type Doc, type Issue, addMonths, docRange, docToday, formatIso, formatLong, formatShort,
-  itemTitle, parse, parseIso, statusOf,
+  itemTitle, parse, parseIso, readTeam, statusOf,
 } from '@gantt/core';
+import { Avatar, usePhotos } from './pages/people';
 import { Chart } from './Chart';
 import { computeLayout, isUndecidedVision, setZoom, toggleGroup, type ViewState, type Zoom } from './layout';
 import type { Platform, Revision } from './platform';
@@ -316,10 +317,13 @@ function SlideChart({ doc, issues, theme, start, fitHeight }: { doc: Doc; issues
   );
 }
 
-function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, options, baseline, view, last }: {
-  doc: Doc; issues: Issue[]; theme: Theme; logo: string | null; platform: Platform; onExit: () => void; company?: boolean;
+function Deck({ doc: fullDoc, issues, theme, logo, platform, path, onExit, company, options, baseline, view, last }: {
+  doc: Doc; issues: Issue[]; theme: Theme; logo: string | null; platform: Platform; path: string; onExit: () => void; company?: boolean;
   options: PresentOptions; baseline: Revision | null; view?: Pick<ViewState, 'hiddenPhases' | 'showDone'>; last: Day | null;
 }) {
+  // The team slide: the plan's people, with their photos.
+  const team = useMemo(() => readTeam(fullDoc), [fullDoc]);
+  const photos = usePhotos(platform, path, team.people);
   // Slides show what the roadmap shows: phases hidden there are left out everywhere,
   // and finished initiatives only appear when the roadmap shows them too.
   const hidden = view?.hiddenPhases ?? {};
@@ -460,6 +464,60 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
         </div>
       ),
     });
+    if (team.people.length) {
+      const leadOf = (id: string) => fullDoc.initiatives.filter((i) => i.lead === id);
+      const top = team.people.filter((p) => /^(sponsor|owner)$/i.test(p.role ?? ''));
+      const leads = team.people.filter((p) => !top.includes(p) && leadOf(p.id).length);
+      const rest = team.people.filter((p) => !top.includes(p) && !leads.includes(p));
+      s.push({
+        key: 'team',
+        label: 'Team',
+        render: () => (
+          <div className="slide team-slide">
+            <header className="team-slide-head">
+              <h2>The team</h2>
+              <div className="team-top">
+                {top.map((p) => (
+                  <div key={p.id} className="team-person">
+                    <Avatar person={p} photo={photos[p.id]} size={52} />
+                    <span><b>{p.name}</b><small><em>{p.role}</em>{p.title ? ` · ${p.title}` : ''}</small></span>
+                  </div>
+                ))}
+              </div>
+            </header>
+            {leads.length > 0 && (
+              <div className="team-leads">
+                {leads.map((p) => (
+                  <div key={p.id} className="team-card">
+                    <Avatar person={p} photo={photos[p.id]} size={84} />
+                    <b>{p.name}</b>
+                    {p.title && <span className="muted">{p.title}</span>}
+                    <div className="team-card-leads">
+                      <small>Leads</small>
+                      {leadOf(p.id).map((i) => {
+                        const st = statusOf(fullDoc, i.items, issues, today);
+                        return <span key={i.id}><b>{i.title}</b><span className={`tone ${st.tone}`}>{st.text}</span></span>;
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {rest.length > 0 && (
+              <div className="team-rest">
+                <small>{leads.length || top.length ? 'Also on the team' : 'On the team'}</small>
+                {rest.map((p) => (
+                  <div key={p.id} className="team-person">
+                    <Avatar person={p} photo={photos[p.id]} size={40} />
+                    <span><b>{p.name}</b><small>{[p.role, p.title].filter(Boolean).join(' · ')}</small></span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ),
+      });
+    }
     // The board has its own Shipped slide.
     if (!board) listSlides(s, 'shipped', 'Shipped', shipped, PAGE_ROWS, (page, title) => (
       <div className="slide">
@@ -575,7 +633,7 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
       });
     }
     return s;
-  }, [doc, issues, theme, logo, baseline, options, shipped, zoom, board]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [doc, issues, theme, logo, baseline, options, shipped, zoom, board, team, photos]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

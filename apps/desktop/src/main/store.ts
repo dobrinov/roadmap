@@ -22,6 +22,8 @@ export interface StoredSettings {
   claudeApply?: 'preview' | 'auto';
   /** Let Claude read connected apps (Jira, Slack…) through Claude Code. Off by default. */
   claudeReadApps?: boolean;
+  /** Your name, as on the plans' Team pages: what you log is logged as you. */
+  yourName?: string;
   recent: string[];
   lastOpen?: string;
   /** The app version whose "What's new" the person has seen. */

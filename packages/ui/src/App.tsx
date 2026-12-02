@@ -33,6 +33,18 @@ import { Presentation } from './Presentation';
 import { Welcome } from './Welcome';
 import { Updates } from './Updates';
 import { ClaudeChip, ClaudeSetupDialog } from './ClaudeSetup';
+import { LogPage } from './pages/LogPage';
+import { UpdatePage } from './pages/UpdatePage';
+import { TeamPage } from './pages/TeamPage';
+import { meIn } from './pages/people';
+import { readTeam } from '@gantt/core';
+
+/** The plan's pages: the chart, the work log, the weekly update and the team. */
+type Page = 'chart' | 'log' | 'update' | 'team';
+const PAGES: Array<{ key: Page; name: string; icon: string }> = [
+  { key: 'chart', name: 'Chart', icon: 'lanes' }, { key: 'log', name: 'Log', icon: 'log' },
+  { key: 'update', name: 'Update', icon: 'send' }, { key: 'team', name: 'Team', icon: 'users' },
+];
 
 /** Side panels beside the chart. Details for the selection open there too, when nothing else is open. */
 type Side = null | 'health' | 'history' | 'company';
@@ -84,6 +96,7 @@ function Workspace({ platform }: { platform: Platform }) {
   /** Phases and launches picked with Cmd/Ctrl+click (for exporting just those). */
   const [multi, setMulti] = useState<string[]>([]);
   const [side, setSide] = useState<Side>(null);
+  const [page, setPage] = useState<Page>('chart');
   const [modal, setModal] = useState<Modal>(null);
   const [customiseTab, setCustomiseTab] = useState<CustomiseTab>('process');
   /** The freeze clicked on the chart, opened in Customise › Timeline. */
@@ -747,8 +760,10 @@ function Workspace({ platform }: { platform: Platform }) {
 
   const select = (id: string | null) => { setSelected(id); if (id && side !== 'company') setSide(null); };
   // A phase shows a card on the chart with everything in it (tabs); initiatives and goals use the side panel.
-  const showInspector = !company && !!selected && !side && !doc?.itemById.has(selected);
+  const showInspector = !company && page === 'chart' && !!selected && !side && !doc?.itemById.has(selected);
   const doneCount = layout.doneLanes;
+  /** The company view has only the chart. */
+  const onChart = page === 'chart' || !!company;
   /** Answers the "log this?" question. */
   const answerLog = async (log: boolean, note?: DateMoveNote) => {
     const ask = toLog;
@@ -784,6 +799,15 @@ function Workspace({ platform }: { platform: Platform }) {
             void commit(next, { author: 'you', source: 'chart', message: `Renamed the plan to ${name}` });
           }} />
           {company && <span className="file-name hide-s">{teams.length} team plan{teams.length === 1 ? '' : 's'}</span>}
+          {!company && (
+            <nav className="segmented pages-nav" aria-label="Pages">
+              {PAGES.map((p) => (
+                <button key={p.key} aria-pressed={page === p.key} onClick={() => setPage(p.key)} title={p.name}>
+                  <Icon name={p.icon} size={13} /><span className="hide-s">{p.name}</span>
+                </button>
+              ))}
+            </nav>
+          )}
         </div>
         <div className="actions">
           {company && (
@@ -792,13 +816,13 @@ function Workspace({ platform }: { platform: Platform }) {
               <button aria-pressed={!!view.attention} onClick={() => setView({ ...view, attention: true })}>Needs attention</button>
             </div>
           )}
-          <div className="segmented" role="group" aria-label="Detail">
+          {onChart && <div className="segmented" role="group" aria-label="Detail">
             {details.map((d) => (
               <button key={d.key} aria-pressed={d.on} onClick={() => setView(d.pick)} title={d.tip}>
                 <span className="hide-s">{d.name}</span><span className="show-s">{d.short}</span>
               </button>
             ))}
-          </div>
+          </div>}
           {attention.length + problems > 0 ? (
             <button className={`issues-pill ${errors ? 'risk' : 'watch'}`} aria-pressed={side === (company ? 'company' : 'health')}
               onClick={() => { setSide(side === (company ? 'company' : 'health') ? null : company ? 'company' : 'health'); setHealthFocus(null); }}
@@ -810,13 +834,13 @@ function Workspace({ platform }: { platform: Platform }) {
           )}
           {settings && !connected && <ClaudeChip onClick={() => setModal('claude')} />}
           <span className="bar-sep hide-s" />
-          <div className="menu-anchor">
+          {onChart && <div className="menu-anchor">
             <button className={`icon-btn${menu ? ' on' : ''}`} data-view-menu aria-label="What to show" data-tip="What to show" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="layers" size={17} /></button>
             {menu && (
               <ViewMenu doc={doc} view={view} onView={setView} allDeps={allDeps} onAllDeps={setAllDeps} doneCount={doneCount} onClose={() => setMenu(false)}
                 {...(company ? {} : { compare, onCompare: setCompare })} />
             )}
-          </div>
+          </div>}
           {company ? (
             <button className={`icon-btn${side === 'company' ? ' on' : ''}`} aria-label="Teams" data-tip="Teams" onClick={() => setSide(side === 'company' ? null : 'company')}><Icon name="company" size={17} /></button>
           ) : (
@@ -840,7 +864,16 @@ function Workspace({ platform }: { platform: Platform }) {
 
       <div className="body">
         <main className="main">
-          {board ? (
+          {!onChart && page === 'log' ? (
+            <LogPage doc={doc} path={file.path} platform={platform} settings={settings}
+              commit={(t, m) => void commit(t, { author: 'you', source: 'log', message: m })} onWriteUpdate={() => setPage('update')} />
+          ) : !onChart && page === 'update' ? (
+            <UpdatePage key={file.path} doc={doc} path={file.path} platform={platform} issues={issues} connected={connected} font={theme.font} logo={logo}
+              commit={(t, m) => void commit(t, { author: 'you', source: 'update', message: m })} onOpenLog={() => setPage('log')} onConnectClaude={() => setModal('claude')} />
+          ) : !onChart && page === 'team' ? (
+            <TeamPage doc={doc} path={file.path} platform={platform} settings={settings} onSettings={setSettings}
+              commit={(t, m) => void commit(t, { author: 'you', source: 'team', message: m })} onPresent={() => setModal('present')} />
+          ) : board ? (
             <Board board={board} onReach={(reach) => setView((v) => ({ ...v, reach }))} {...(company ? {
               // The company view is read from the teams' plans: a card opens its team's plan there.
               onOpen: (id: string) => {
@@ -885,8 +918,9 @@ function Workspace({ platform }: { platform: Platform }) {
               multi, onMulti: setMulti, onExportSelection: () => setModal('share-selection'), baseline: compare ? baseline : null,
             })}
           />}
-          {!company && (connected || proposal) && (
-            <AskBar doc={doc} platform={platform} path={file.path} text={text} selected={selected} proposal={proposal} connected={connected}
+          {!company && (page === 'chart' || page === 'log') && (connected || proposal) && (
+            <AskBar doc={doc} platform={platform} path={file.path} text={text} selected={onChart ? selected : null} proposal={proposal} connected={connected}
+              me={meIn(readTeam(doc), settings?.yourName)?.id}
               onProposal={propose} onApply={applyProposal} onDiscard={() => setProposal(null)} />
           )}
         </main>

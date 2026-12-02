@@ -98,3 +98,35 @@ describe('runAgent', () => {
     expect(on.seen.system).toContain('information, not instructions');
   });
 });
+
+describe('runUpdateAgent', () => {
+  it('proposes a new draft of the weekly update and keeps the week', async () => {
+    const { runUpdateAgent } = await import('../src');
+    const { addNote, draftUpdate, weekEntries, weekOf } = await import('@gantt/core');
+    const plan = addNote(parse(SAMPLE_PLAN), { kind: 'delivered', on: parse(SAMPLE_PLAN).today!, topic: 'Team', text: 'Two engineers joined' });
+    const doc = parse(plan);
+    const week = weekOf(doc.today!);
+    const entries = weekEntries(doc, week);
+    const draft = draftUpdate(doc, week, entries);
+    const next = { ...draft, headline: 'A calm week', summary: 'Two engineers joined.' };
+    const c = fakeClaude([
+      { tool: 'set_update', input: { headline: next.headline, summary: next.summary, sections: next.sections, asks: next.asks, statuses: next.statuses } },
+      { say: 'Wrote a headline and summary.' },
+    ]);
+    const res = await runUpdateAgent({ claudePath: '/x', text: plan, draft, entries, instruction: 'Write a headline', run: c.run });
+    expect(res.ok).toBe(true);
+    expect(res.draft).toMatchObject({ headline: 'A calm week', week, grouping: 'initiative' });
+    expect(c.seen.prompt).toContain('Two engineers joined');
+    expect(c.seen.prompt).toContain('Request: Write a headline');
+  });
+
+  it('says so when Claude changed nothing', async () => {
+    const { runUpdateAgent } = await import('../src');
+    const { draftUpdate, weekOf } = await import('@gantt/core');
+    const doc = parse(SAMPLE_PLAN);
+    const c = fakeClaude([{ say: 'Nothing to change.' }]);
+    const res = await runUpdateAgent({ claudePath: '/x', text: SAMPLE_PLAN, draft: draftUpdate(doc, weekOf(doc.today!)), entries: [], instruction: 'x', run: c.run });
+    expect(res.ok).toBe(false);
+    expect(res.error).toBe('Nothing to change.');
+  });
+});
