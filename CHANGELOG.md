@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.29 — 2026-12-02
+
+- **The log comes first.** The Log tab is now on the left and opens first. Weekly updates live next to it under **Reports**, at the same width as the log.
+
 ## 0.2.28 — 2026-12-02
 
 - **A simpler log.** Weeks now sit one after another, each in its own block with what was logged and whether its update is written. The initiatives list on the side is gone; to see one initiative, search for it above the log.
