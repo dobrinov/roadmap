@@ -6,6 +6,13 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.19 — 2026-12-02
+
+- **The right detail for whoever's looking.** The switch at the top is now Weeks, Months, High level and External. Weeks and Months are the charts for the team and R&D. High level shows what shipped, what's coming soon and what's later, one card per initiative with its description, date and anything at risk, plus the launches and release freezes ahead. External is the same for customers: only what's ready for them, by month, with nothing internal.
+- **Write what it means for customers.** In an initiative's details, "For customers" holds the words customers see, and "Internal only" keeps it from them altogether. In the External view, anything still missing a description shows as a card only you see, with a button to add one.
+- **Present to the right room.** Present asks who you're presenting to: the team, R&D, leadership or customers, and picks the slides to match. Leadership and customer decks get Shipped, Coming soon and Later slides.
+- **A customer page to send.** In the High level or External view, Share › Export saves one HTML page. The customer version carries nothing else from the plan, so it's safe to post.
+
 ## 0.2.18 — 2026-12-02
 
 - **Short links between goals are drawn in full.** A dependency from one goal to another now shows as a line unless its ends are about a dozen rows apart or more. Before, links only a few rows apart showed as two name chips, which could look like a release freeze was hiding the line.
