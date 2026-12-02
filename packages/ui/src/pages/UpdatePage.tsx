@@ -38,11 +38,11 @@ interface Message { who: 'you' | 'claude'; text: string; proposal?: UpdateDraft;
  * Builds the weekly update from the work log: pick what goes in, edit every line, group and order it, set each
  * initiative's status, and ask Claude for help. Then copy it as text, save it as a picture, and mark it sent.
  */
-export function UpdatePage({ doc, path, platform, issues, connected, font, logo, startWeek, commit, onOpenLog, onBack, onConnectClaude }: {
+export function UpdatePage({ doc, path, platform, issues, connected, font, logo, startWeek, commit, onOpenLog, onClose, onConnectClaude }: {
   doc: Doc; path: string; platform: Platform; issues: Issue[]; connected: boolean; font: string; logo: string | null;
   /** The week to open (this week when left out). */
   startWeek?: number;
-  onBack: () => void;
+  onClose: () => void;
   commit: (text: string, message: string) => void;
   onOpenLog: () => void;
   onConnectClaude: () => void;
@@ -210,7 +210,6 @@ export function UpdatePage({ doc, path, platform, issues, connected, font, logo,
   return (
     <div className="page update-page">
       <div className="update-bar">
-        <button className="link small update-back" onClick={onBack}><Icon name="left" size={12} /> Weekly updates</button>
         <div className="week-nav">
           <button className="icon-btn" aria-label="Previous week" onClick={() => setWeek(week - 7)}><Icon name="left" size={14} /></button>
           <div>
@@ -227,6 +226,7 @@ export function UpdatePage({ doc, path, platform, issues, connected, font, logo,
         <button onClick={() => void copyPicture()}><Icon name="image" size={14} /> Copy picture</button>
         <button onClick={() => void savePicture()}><Icon name="export" size={14} /> Save picture…</button>
         <button className="primary" onClick={markSent}><Icon name="check" size={14} /> Mark as sent</button>
+        <button className="icon-btn update-close" aria-label="Close" data-tip="Close (Esc)" onClick={onClose} autoFocus><Icon name="close" size={16} /></button>
       </div>
 
       <div className="update-cols">

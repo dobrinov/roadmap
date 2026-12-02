@@ -40,9 +40,8 @@ import { TeamPage } from './pages/TeamPage';
 import { meIn } from './pages/people';
 import { readTeam } from '@gantt/core';
 
-/** The plan's pages: the chart, the work log (with the weekly updates), one week's update, and the team. */
-type Page = 'chart' | 'log' | 'update' | 'team';
-/** The header's pages. A week's update opens from the log, and its page counts as the log's. */
+/** The plan's pages: the chart, the work log (with the weekly updates, each opening over it), and the team. */
+type Page = 'chart' | 'log' | 'team';
 const PAGES: Array<{ key: Page; name: string }> = [
   { key: 'chart', name: 'Chart' }, { key: 'log', name: 'Log' }, { key: 'team', name: 'Team' },
 ];
@@ -104,8 +103,12 @@ function Workspace({ platform }: { platform: Platform }) {
   const [side, setSide] = useState<Side>(null);
   const [page, setPage] = useState<Page>('chart');
   const [logTab, setLogTab] = useState<LogTab>('updates');
-  const [updateWeek, setUpdateWeek] = useState<number | undefined>(undefined);
-  const openUpdate = (week?: number) => { setUpdateWeek(week); setLogTab('updates'); setPage('update'); };
+  // A week's update opens over the weekly updates, like a card brought forward: `false` when closed.
+  const [updateWeek, setUpdateWeek] = useState<number | undefined | false>(false);
+  const openUpdate = (week?: number) => { setUpdateWeek(week); setLogTab('updates'); setPage('log'); };
+  // Drafts live on this computer, not in the plan: closing one tells the weeks to look again.
+  const [updatesSeen, setUpdatesSeen] = useState(0);
+  const closeUpdate = () => { setUpdateWeek(false); setUpdatesSeen((n) => n + 1); };
   const [modal, setModal] = useState<Modal>(null);
   const [customiseTab, setCustomiseTab] = useState<CustomiseTab>('process');
   /** The freeze clicked on the chart, opened in Customise › Timeline. */
@@ -224,7 +227,7 @@ function Workspace({ platform }: { platform: Platform }) {
     setAllDeps(!!saved.allDeps);
     setCompare(!spaceFile && !!saved.compare);
     // Back on the page it was left on (chart, log, update or team); the company view only has the chart.
-    setPage(!spaceFile && !opts.focusInitiative && (PAGES.some((p) => p.key === saved.page) || saved.page === 'update') ? (saved.page as Page) : 'chart');
+    setPage(!spaceFile && !opts.focusInitiative && PAGES.some((p) => p.key === saved.page) ? (saved.page as Page) : saved.page === 'update' ? 'log' : 'chart');
     if (spaceFile) setView(withSaved({ zoom: 'month', collapsed: {}, collapseByDefault: true, hiddenPhases: {}, company: true }, saved));
     else {
       const d = parse(f.text);
@@ -822,7 +825,7 @@ function Workspace({ platform }: { platform: Platform }) {
           {!company && (
             <nav className="segmented pages-nav" aria-label="Pages">
               {PAGES.map((p) => (
-                <button key={p.key} aria-pressed={page === p.key || (p.key === 'log' && page === 'update')} onClick={() => setPage(p.key)} title={p.name}>
+                <button key={p.key} aria-pressed={page === p.key} onClick={() => { setPage(p.key); closeUpdate(); }} title={p.name}>
                   {p.name}
                 </button>
               ))}
@@ -886,11 +889,8 @@ function Workspace({ platform }: { platform: Platform }) {
         <main className="main">
           {!onChart && page === 'log' ? (
             <LogPage doc={doc} path={file.path} platform={platform} settings={settings} issues={issues} font={theme.font} logo={logo}
-              tab={logTab} onTab={setLogTab} onOpenUpdate={openUpdate}
+              tab={logTab} onTab={setLogTab} onOpenUpdate={openUpdate} draftsSeen={updatesSeen}
               commit={(t, m) => void commit(t, { author: 'you', source: 'log', message: m })} />
-          ) : !onChart && page === 'update' ? (
-            <UpdatePage key={`${file.path}:${updateWeek ?? ''}`} startWeek={updateWeek} onBack={() => { setLogTab('updates'); setPage('log'); }} doc={doc} path={file.path} platform={platform} issues={issues} connected={connected} font={theme.font} logo={logo}
-              commit={(t, m) => void commit(t, { author: 'you', source: 'update', message: m })} onOpenLog={() => { setLogTab('log'); setPage('log'); }} onConnectClaude={() => setModal('claude')} />
           ) : !onChart && page === 'team' ? (
             <TeamPage doc={doc} path={file.path} platform={platform}
               commit={(t, m) => void commit(t, { author: 'you', source: 'team', message: m })} onPresent={() => setModal('present')} />
@@ -955,6 +955,16 @@ function Workspace({ platform }: { platform: Platform }) {
               </>
             );
           })()}
+          {!onChart && page === 'log' && updateWeek !== false && (
+            // A week's update, brought forward over the weekly updates: Esc, the close button or a click outside puts it back.
+            <div className="focus-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) closeUpdate(); }}>
+              <div className="focus-modal update-modal" role="dialog" aria-modal="true" aria-label="Weekly update"
+                onKeyDown={(e) => { if (e.key === 'Escape' && !modal) { e.stopPropagation(); closeUpdate(); } }}>
+                <UpdatePage key={`${file.path}:${updateWeek ?? ''}`} startWeek={updateWeek} onClose={closeUpdate} doc={doc} path={file.path} platform={platform} issues={issues} connected={connected} font={theme.font} logo={logo}
+                  commit={(t, m) => void commit(t, { author: 'you', source: 'update', message: m })} onOpenLog={() => { closeUpdate(); setLogTab('log'); }} onConnectClaude={() => setModal('claude')} />
+              </div>
+            </div>
+          )}
           {!company && (page === 'chart' || page === 'log') && (connected || proposal) && (
             <AskBar doc={doc} platform={platform} path={file.path} text={text} selected={onChart ? selected : null} proposal={proposal} connected={connected}
               me={meIn(readTeam(doc), settings?.yourName)?.id}

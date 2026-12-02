@@ -35,13 +35,15 @@ const STARTER_TOPICS = ['Incidents', 'Team', 'Operations', 'Other work'];
  * The work log: what people delivered, what's in their way, what happened and what was decided, about the
  * roadmap's initiatives or about things that aren't on it. Date moves and milestones from the chart show here too.
  */
-export function LogPage({ doc, path, platform, settings, issues, font, logo, tab, onTab, commit, onOpenUpdate }: {
+export function LogPage({ doc, path, platform, settings, issues, font, logo, tab, onTab, commit, onOpenUpdate, draftsSeen = 0 }: {
   doc: Doc; path: string; platform: Platform; settings: Settings | null;
   issues: Issue[]; font: string; logo: string | null;
   tab: LogTab; onTab: (tab: LogTab) => void;
   commit: (text: string, message: string) => void;
   /** Opens a week's update (this week's when left out). */
   onOpenUpdate: (week?: number) => void;
+  /** Changes when an update closes: its draft may be new or changed. */
+  draftsSeen?: number;
 }) {
   const team = useMemo(() => readTeam(doc), [doc]);
   const photos = usePhotos(platform, path, team.people);
@@ -105,7 +107,8 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
   };
   const openProblems = notes.filter((n) => n.kind === 'problem' && !n.resolved).length;
   const isThisWeek = week === weekOf(today);
-  const weeks = useMemo(() => updateWeeks(doc, path), [doc, path]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const weeks = useMemo(() => updateWeeks(doc, path), [doc, path, draftsSeen]);
   const loggedNow = useMemo(() => weekEntries(doc, weekOf(today)).length, [doc, today]);
   const withUpdate = weeks.filter((w) => w.state !== 'none').length;
 

@@ -72,7 +72,8 @@ export function WeeklyUpdates({ doc, path, issues, font, logo, weeks, onOpen }: 
       out.set(w.week, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
     }
     return out;
-  }, [doc, path, issues, font, logo, shown]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, path, issues, font, logo, weeks, all]);
 
   const meta = (w: UpdateWeek) => w.state === 'sent' ? `Sent ${dayLabel(w.sentOn!)}`
     : w.logged ? `${w.logged} thing${w.logged === 1 ? '' : 's'} logged` : 'Nothing logged';

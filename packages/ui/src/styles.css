@@ -1080,4 +1080,8 @@ button.wu-card:hover:not(:disabled) { background: var(--surface); border-color: 
 .wu-chip { flex: none; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 99px; }
 .wu-chip.sent { background: var(--ok-soft); color: var(--ok); }
 .wu-chip.draft { background: var(--hover); color: var(--muted); }
-.update-back { margin-right: 8px; display: inline-flex; align-items: center; gap: 4px; }
+/* A week's update opens over the weekly updates, the way a phase opens over the chart. */
+.update-modal > .page { flex: 1; overflow: auto; }
+.update-modal .update-bar { border-radius: 14px 14px 0 0; }
+.update-modal .update-log, .update-modal .update-claude { top: 76px; max-height: calc(100vh - 220px); }
+.update-close { margin-left: 4px; }
