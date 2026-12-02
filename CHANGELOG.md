@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.30 — 2026-12-02
+
+- **Tidier Reports.** The Reports tab no longer shows a count, and the button at the top is gone: open or write this week's update from its card.
+
 ## 0.2.29 — 2026-12-02
 
 - **The log comes first.** The Log tab is now on the left and opens first. Weekly updates live next to it under **Reports**, at the same width as the log.
