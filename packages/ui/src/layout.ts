@@ -926,7 +926,9 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         const blocked = held.has(s.id) && held.has(t.id);
         const slack = summarised ? undefined : t.start - earliestAfter(doc, s, t);
         const goalOf = (x: Item) => doc.initiatives.find((i) => i.id === x.initiativeId)?.visionId;
-        const far = !summarised && goalOf(s) !== goalOf(t) && Math.abs(y1 - y2) > 150 * k;
+        // Only links that would run a long way (about half a screen, a dozen rows or more) become chips: a short one is
+        // easier to follow as a line, even across goals.
+        const far = !summarised && goalOf(s) !== goalOf(t) && Math.abs(y1 - y2) > 400 * k;
         const done = summarised ? undefined : s.done;
         const ss = shapes.get(s.id) ?? (isMs(s) ? msShape(X(s.start), y1, 9) : { ms: false, l: X(s.start), r: X(s.end + 1), cy: y1, top: y1 - 9, bottom: y1 + 9 });
         const ts = shapes.get(t.id) ?? (isMs(t) ? msShape(X(t.start), y2, 9) : { ms: false, l: X(t.start), r: X(t.end + 1), cy: y2, top: y2 - 9, bottom: y2 + 9 });

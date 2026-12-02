@@ -780,3 +780,13 @@ describe('what a freeze stops, on the chart', () => {
     expect(layout.freezes[0]!.line).toBe(5);
   });
 });
+
+describe('links between goals', () => {
+  const plan = (rows: number) => `plan "F"\nrange Nov 2026 .. Apr 2027\ntoday 2026-12-01\nphase build "Build" blue solid required\nfreeze "Holiday" Dec 18 .. Jan 4\n# One\n## A\nbuild Dec 6 .. Dec 15 a1\n${Array.from({ length: rows }, (_, i) => `## F${i}\nbuild Dec 1 .. Dec 20\n`).join('')}# Two\n## B\nbuild Jan 25 .. Feb 20 after a1\n`;
+  const farOf = (rows: number) => {
+    const d = parse(plan(rows));
+    return computeLayout(d, { ...setAllGroups(defaultView(d), false), zoom: 'month' }, computeIssues(d)).deps[0]!.far;
+  };
+  it('draws a short link across goals (and a freeze) as a line', () => expect(farOf(2)).toBeUndefined());
+  it('turns a long one into chips', () => expect(farOf(16)).toBeDefined());
+});
