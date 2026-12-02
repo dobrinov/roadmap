@@ -3,34 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="google-site-verification" content="Wi8eqaMj7oIe7E9DZC1GjgWrRWVigPhDVsJ2K_J0gfE" />
-<title>Roadmap: Gantt chart software for planning your team's work</title>
-<meta name="description" content="Lay out goals, projects and their phases on a timeline, link what depends on what, move dates by dragging or telling Claude what changed, then present or export it. For Mac and Windows.">
-<meta property="og:type" content="website">
-<meta property="og:url" content="https://dobrinov.github.io/roadmap/">
-<meta property="og:site_name" content="Roadmap">
-<meta property="og:title" content="Roadmap: Gantt chart software for planning your team's work">
-<meta property="og:description" content="Lay out goals, projects and their phases on a timeline, link what depends on what, and move dates by dragging or telling Claude what changed. For Mac and Windows.">
+<title>Roadmap has moved to dobrinov.github.io/tools/roadmap/</title>
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://dobrinov.github.io/tools/roadmap/">
+<meta property="og:url" content="https://dobrinov.github.io/tools/roadmap/">
+<meta property="og:title" content="Roadmap">
 <meta property="og:image" content="https://dobrinov.github.io/roadmap/og.png">
-<meta property="og:image:width" content="1024">
-<meta property="og:image:height" content="1024">
-<meta property="og:image:alt" content="The Roadmap logo">
-<meta name="twitter:card" content="summary">
-<link rel="icon" href="./icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="./og.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<!-- Privacy-friendly analytics by Plausible -->
-<script async src="https://stats.aparatnata.com/js/pa-iwlcqkKIszLO0vO_v8wkG.js"></script>
 <script>
-  window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};
-  plausible.init()
+  // Roadmap's landing page moved to https://dobrinov.github.io/tools/roadmap/ (a Landing tour in the dobrinov.github.io repo).
+  // Old links keep working: a slide's own name goes to that slide, install and download links to the last one.
+  (function () {
+    var ids = ["intro", "one-line", "dependencies", "agreed-dates", "freezes", "drag", "ask-claude", "plan-health", "detail", "history", "present", "plain-text", "company", "install"], h = location.hash.slice(1).toLowerCase(), to = '';
+    
+    if (ids.indexOf(h) >= 0) to = '#' + h;
+    else if (/^(install|download|get|get-started|setup|try)$/.test(h)) to = '#install';
+    location.replace('/tools/roadmap/' + to);
+  })();
 </script>
+<meta http-equiv="refresh" content="1; url=/tools/roadmap/">
 </head>
 <body>
-<div id="app"></div>
-<noscript>Roadmap is Gantt chart software for planning your team's work. <a href="https://github.com/dobrinov/roadmap/releases/latest">Download it for Mac or Windows</a>.</noscript>
-<script type="module" src="./src/main.js"></script>
+<p style="font: 16px/1.5 system-ui, sans-serif; margin: 15vh auto; max-width: 520px; padding: 0 24px">Roadmap has a new page: <a href="/tools/roadmap/">dobrinov.github.io/tools/roadmap/</a>.</p>
 </body>
 </html>

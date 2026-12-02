@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 
-// Relative base so the site works at https://dobrinov.github.io/roadmap/ and on a custom domain.
+// The site is only a redirect to /tools/roadmap/, plus the icon and preview image at their old addresses.
 export default defineConfig({
   base: './',
   server: { port: 5180 },
