@@ -6,6 +6,14 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.23 — 2026-12-02
+
+- **Milestones that happen when they're ready.** Switch a launch to "When ready" in its popover and it lands as soon as the work it waits on is done, keeping your buffer rules and skipping release freezes. When that work moves, it moves too. These milestones are teal, so they stand out from fixed dates.
+- **Blocked chains in red.** Everything that waits on a blocked initiative is now red, all the way down, so it's clear how far a blocker reaches.
+- **Dates on the High level strip.** The strip of launches ahead has date markers, and launch names never sit across another launch's line.
+- **Whole goals in the log and the team.** "It moves forward" can be a whole goal, not just one initiative, and on the Team page someone can lead a whole goal.
+- **Back where you were.** Refreshing keeps you on the tab you had open: Chart, Log, Update or Team. The tabs are plain text now, without icons.
+
 ## 0.2.22 — 2026-12-02
 
 - **No more flash when opening a link.** Opening a plan from a link, or starting the app, shows a small spinner while the plan loads, instead of the start page flickering past first.
