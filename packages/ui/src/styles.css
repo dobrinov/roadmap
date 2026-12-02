@@ -1033,7 +1033,6 @@ body.panning, body.panning * { cursor: grabbing !important; user-select: none; }
 .log-tabs [role="tab"] { border: 0; border-radius: 0; background: transparent; padding: 10px 0; margin-bottom: -1px; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; }
 .log-tabs [role="tab"]:hover:not(:disabled) { background: transparent; color: var(--text); }
 .log-tabs [role="tab"][aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
-.tab-n { font-weight: 500; color: var(--muted); }
 .wu-wrap { padding: 24px 24px 120px; max-width: 760px; margin: 0 auto; box-sizing: border-box; }
 .wu { display: flex; flex-direction: column; gap: 16px; }
 .wu-head { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 16px; }

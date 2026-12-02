@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { type Doc, type Issue, dayLabel, docToday, draftUpdate, readNotes, readSent, weekEntries, weekLabel, weekOf } from '@gantt/core';
 import { updateSvg } from '../updateImage';
-import { Icon } from '../icons';
 import { loadDraft } from './UpdatePage';
 
 /** How many weeks show before "Show all". */
@@ -57,7 +56,6 @@ export function WeeklyUpdates({ doc, path, issues, font, logo, weeks, onOpen }: 
   const recent = weeks.slice(0, FIRST);
   const had = recent.filter((w) => w.state !== 'none').length;
   const now = weekOf(docToday(doc));
-  const thisWeek = weeks.find((w) => w.week === now);
 
   // The pictures: the update as it would be sent, cut to its top.
   const pictures = useMemo(() => {
@@ -88,10 +86,6 @@ export function WeeklyUpdates({ doc, path, issues, font, logo, weeks, onOpen }: 
             {!had ? 'None written yet.' : recent.length === 1 ? 'This week has one.' : `${had} of the last ${recent.length} weeks ${had === 1 ? 'has' : 'have'} one.`}
           </p>
         </div>
-        <button className="primary" onClick={() => onOpen(now)}>
-          <Icon name={thisWeek && thisWeek.state !== 'none' ? 'pencil' : 'plus'} size={14} />
-          {thisWeek?.state === 'sent' ? 'Open this week’s update' : thisWeek?.state === 'draft' ? 'Finish this week’s update' : 'Write this week’s update'}
-        </button>
       </div>
 
       <div className="wu-grid">

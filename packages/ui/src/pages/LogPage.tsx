@@ -68,7 +68,6 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
   }, [notes]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const weeks = useMemo(() => updateWeeks(doc, path), [doc, path, draftsSeen]);
-  const withUpdate = weeks.filter((w) => w.state !== 'none').length;
   const sentWeeks = useMemo(() => new Set(weeks.filter((w) => w.state === 'sent').map((w) => w.week)), [weeks]);
   const thisWeek = weekOf(today);
 
@@ -167,7 +166,7 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
           </button>
           <button role="tab" id="tab-updates" aria-selected={tab === 'updates'} aria-controls="panel-updates" tabIndex={tab === 'updates' ? 0 : -1}
             onClick={() => onTab('updates')} onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { onTab('log'); document.getElementById('tab-log')?.focus(); } }}>
-            Reports <span className="tab-n">· {withUpdate}</span>
+            Reports
           </button>
         </div>
         {tab === 'log' && <button className="primary log-open" onClick={() => setLogging(true)}>Log</button>}
