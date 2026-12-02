@@ -6,6 +6,12 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.21 — 2026-12-02
+
+- **Log what happened.** The new Log page is for what people delivered, what's in their way, what happened and what was decided, about an initiative on the roadmap or something that isn't on it. A problem can say what would help, and stays open until it's marked resolved. Date moves and milestones you mark done on the chart show up there on their own. You can also just tell Claude in the Ask bar.
+- **Write the weekly update from it.** The Update page starts a draft from the week's log: what moved, what was delivered, problems, and the decisions you need. Choose what goes in, rewrite any line, group it by initiative or by kind, put the date moves together, and set each initiative's status. Claude can write the headline and summary or tighten the wording; you apply its version or not. Copy it as text for Slack, Teams or email, or as a picture. Mark it sent, and next week's update shows what changed.
+- **Your team, in the plan.** The Team page lists who's on the project, their job titles, their roles (add your own) and what they lead, with photos. Press "This is me" so what you log is logged as you. Presentations get a Team slide.
+
 ## 0.2.20 — 2026-12-02
 
 - **Choose how far High level looks.** A slider at the top of the High level view sets how far back Shipped and how far ahead Coming soon look, from 2 weeks to a year. It starts at a month and is remembered for each plan.
