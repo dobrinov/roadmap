@@ -6,6 +6,11 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.28 — 2026-12-02
+
+- **A simpler log.** Weeks now sit one after another, each in its own block with what was logged and whether its update is written. The initiatives list on the side is gone; to see one initiative, search for it above the log.
+- **Log in a window, for any day.** The Log button opens a short form: what kind of thing it is, what happened, which initiative (or "Not on the roadmap"), when and who. Pick Earlier… to log something from a past week. Every field is needed, and the form reminds you that people outside the team will read it.
+
 ## 0.2.27 — 2026-12-02
 
 - **Write an update without leaving the grid.** Clicking a week, or "Write this week's update", opens the update in a window over your weekly updates. Close it with ✕, Esc or a click outside, and you're back where you were, with the week's card up to date.
