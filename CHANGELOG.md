@@ -6,6 +6,11 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.26 — 2026-12-02
+
+- **Tooltips you can read in full.** Hover hints are no longer cut off at the edge of the chart or the close-up view. They stay inside the window and open above a button when there's no room below.
+- **"When ready" launches meet their work.** A launch set to "When ready" now sits right at the end of the bar it waits on, not a day inside it.
+
 ## 0.2.25 — 2026-12-02
 
 - **Weekly updates live under Log.** The Log page has two tabs: Weekly updates and the log itself. Update is no longer a separate tab at the top.
