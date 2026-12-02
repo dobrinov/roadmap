@@ -6,6 +6,12 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.20 — 2026-12-02
+
+- **Choose how far High level looks.** A slider at the top of the High level view sets how far back Shipped and how far ahead Coming soon look, from 2 weeks to a year. It starts at a month and is remembered for each plan.
+- **"Coming soon" for customers is a promise.** The External view and customer decks only list something as coming soon when its launch has an agreed date in the next three months and nothing is blocking it. Anything else shows under Later, without a date. High level still shows it as coming soon, marked at risk.
+- **Launch names no longer overlap.** On the strip of launches and freezes ahead, launches close together stack in rows, with a thin line down to each one.
+
 ## 0.2.19 — 2026-12-02
 
 - **The right detail for whoever's looking.** The switch at the top is now Weeks, Months, High level and External. Weeks and Months are the charts for the team and R&D. High level shows what shipped, what's coming soon and what's later, one card per initiative with its description, date and anything at risk, plus the launches and release freezes ahead. External is the same for customers: only what's ready for them, by month, with nothing internal.
