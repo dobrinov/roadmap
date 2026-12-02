@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.31 — 2026-12-02
+
+- **Everything lines up.** The bar at the top now stretches across the window on every screen, including the home screen, and Log, Reports, Team and High level all use the same width, so nothing jumps when you switch between them.
+
 ## 0.2.30 — 2026-12-02
 
 - **Tidier Reports.** The Reports tab no longer shows a count, and the button at the top is gone: open or write this week's update from its card.
