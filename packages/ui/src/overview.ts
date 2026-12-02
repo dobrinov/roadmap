@@ -2,21 +2,50 @@
  * The high-level views: what shipped, what's coming soon and what's later, one card per initiative.
  *
  * "High level" is for leadership and stakeholders inside the company: each card has its description, team, exact
- * date and anything at risk, with freezes and launches on a strip of the next three months.
+ * date and anything at risk, with freezes and launches on a strip of what's ahead. How far back and ahead it
+ * looks is set with a slider (a month by default).
  * "External" is for customers: only initiatives that are not internal or undecided, in the words written for
  * customers (`public "…"`), with months instead of days and nothing about risks, teams or freezes.
  *
  * Worked out without React so the app, exports and presentations agree, and so it can be tested.
  */
-import { type Day, type Doc, type Initiative, type Issue, MONTHS_LONG, formatShort, initiativeStatus, isEvent, ymd } from '@gantt/core';
+import { type Day, type Doc, type Initiative, type Issue, MONTHS_LONG, blockedItems, formatShort, initiativeStatus, isEvent, ymd } from '@gantt/core';
 import { healthIssues } from './health';
 
 export type BoardMode = 'high' | 'external';
 export type Column = 'shipped' | 'soon' | 'later';
 
-/** Shipped means finished in the last this many days; coming soon means due in the next this many. */
-export const SHIPPED_DAYS = 90;
+/** External (and customer decks): shipped means the last this many days, coming soon the next this many. */
 export const SOON_DAYS = 90;
+
+/**
+ * How far back and ahead the High level view looks: the stops on its slider. Shipped is the last reach of days,
+ * coming soon the next. External and customer decks keep three months (SOON_DAYS).
+ */
+export const REACHES: Array<{ days: number; label: string }> = [
+  { days: 14, label: '2 weeks' }, { days: 30, label: 'month' }, { days: 61, label: '2 months' },
+  { days: 91, label: '3 months' }, { days: 182, label: '6 months' }, { days: 365, label: 'year' },
+];
+/** High level looks a month back and a month ahead unless someone moves the slider. */
+export const DEFAULT_REACH = 30;
+/** The slider stop nearest to a number of days. */
+export function reachStop(days: number): number {
+  let best = 0;
+  REACHES.forEach((r, k) => { if (Math.abs(r.days - days) < Math.abs(REACHES[best]!.days - days)) best = k; });
+  return best;
+}
+/** "month", "2 weeks"…: for "Last month", "Next 2 weeks". */
+export const reachLabel = (days: number) => REACHES[reachStop(days)]!.label;
+/** "1 month", "2 weeks", "1 year": the slider's reading. */
+export const reachText = (days: number) => { const l = reachLabel(days); return /^\d/.test(l) ? l : `1 ${l}`; };
+
+/** The small text beside a column's title. */
+export function columnHint(board: Board, col: Column): string {
+  const c = COLUMNS.find((x) => x.key === col)!;
+  if (board.mode === 'external') return c.externalHint;
+  if (col === 'later') return c.hint;
+  return `${col === 'shipped' ? 'Last' : 'Next'} ${reachLabel(board.reach)}`;
+}
 
 export const COLUMNS: Array<{ key: Column; title: string; external: string; hint: string; externalHint: string }> = [
   { key: 'shipped', title: 'Shipped', external: 'Just shipped', hint: 'Last three months', externalHint: 'Available now' },
@@ -53,6 +82,8 @@ export interface Board {
   today: Day;
   /** The end of "coming soon". */
   horizon: Day;
+  /** How many days back "shipped" and ahead "coming soon" reach. */
+  reach: number;
   shipped: BoardCard[];
   soon: BoardCard[];
   later: BoardCard[];
@@ -63,8 +94,8 @@ export interface Board {
 }
 
 /** Where an initiative goes, and the day that puts it there. Null: finished too long ago to mention. */
-export function placeOf(doc: Doc, ini: Initiative, today: Day): { column: Column; when?: Day } | null {
-  const horizon = today + SOON_DAYS;
+export function placeOf(doc: Doc, ini: Initiative, today: Day, reach = SOON_DAYS): { column: Column; when?: Day } | null {
+  const horizon = today + reach;
   if (ini.maybe) return { column: 'later', when: ini.maybe.start };
   if (!ini.items.length) {
     if (!ini.window) return { column: 'later' };
@@ -75,12 +106,26 @@ export function placeOf(doc: Doc, ini: Initiative, today: Day): { column: Column
   if (!open.length) {
     // Shipped on its last launch, or when its last piece of work ended.
     const when = Math.max(...(events.length ? events.map((e) => e.start) : ini.items.map((it) => it.end)));
-    return when >= today - SHIPPED_DAYS ? { column: 'shipped', when } : null;
+    return when >= today - reach ? { column: 'shipped', when } : null;
   }
   // Its next launch decides; without one, the end of the work still open (a late one counts as soon).
   const next = events.filter((e) => !e.done).sort((a, b) => a.start - b.start)[0];
   const when = next ? next.start : Math.max(...open.map((it) => it.end));
   return { column: when <= horizon ? 'soon' : 'later', when };
+}
+
+/**
+ * External only: is it safe to tell customers it's coming soon? Only with an agreed (`fixed`) date for its general
+ * availability (its last launch) in the next three months, and nothing blocking it or the work it waits on.
+ * Returns that launch day, or null: customers then see it under Later, with no date.
+ */
+export function promisedLaunch(doc: Doc, ini: Initiative, today: Day): Day | null {
+  const launches = ini.items.filter((it) => isEvent(doc, it)).sort((a, b) => a.start - b.start);
+  const ga = launches[launches.length - 1];
+  if (!ga || ga.done || !ga.fixed || ga.start > today + SOON_DAYS) return null;
+  if (ini.blocked) return null;
+  const held = blockedItems(doc);
+  return ini.items.some((it) => held.has(it.id)) ? null : ga.start;
 }
 
 /** "December", or "January 2027" when it isn't this year. */
@@ -89,16 +134,23 @@ export function monthText(day: Day, today: Day): string {
   return year === ymd(today).year ? MONTHS_LONG[month0]! : `${MONTHS_LONG[month0]} ${year}`;
 }
 
-export function buildBoard(doc: Doc, issues: Issue[], mode: BoardMode, today: Day): Board {
-  const horizon = today + SOON_DAYS;
+/** `reach`: High level only, how many days back and ahead it looks (default a month). External always keeps three months. */
+export function buildBoard(doc: Doc, issues: Issue[], mode: BoardMode, today: Day, reach = DEFAULT_REACH): Board {
+  if (mode === 'external') reach = SOON_DAYS;
+  const horizon = today + reach;
   const external = mode === 'external';
   const problems = healthIssues(issues).filter((x) => !x.causeOf);
   const cards: BoardCard[] = [];
   let heldBack = 0;
   for (const ini of doc.initiatives) {
-    const place = placeOf(doc, ini, today);
+    let place = placeOf(doc, ini, today, reach);
     if (!place) continue;
     if (external && (ini.internal || ini.maybe)) { heldBack++; continue; }
+    // Customers hear "coming soon" only for an agreed general availability with nothing blocking it.
+    if (external && place.column === 'soon') {
+      const day = promisedLaunch(doc, ini, today);
+      place = day === null ? { column: 'later', when: place.when } : { column: 'soon', when: day };
+    }
     const vision = doc.visions.find((v) => v.id === ini.visionId);
     const card: BoardCard = {
       id: ini.id, title: ini.title, column: place.column, goal: vision?.title ?? '', when: place.when, whenText: '',
@@ -129,7 +181,7 @@ export function buildBoard(doc: Doc, issues: Issue[], mode: BoardMode, today: Da
   const by = (c: Column, order: (a: BoardCard, b: BoardCard) => number) => cards.filter((x) => x.column === c).sort(order);
   const undated = Number.MAX_SAFE_INTEGER;
   return {
-    mode, today, horizon,
+    mode, today, horizon, reach,
     shipped: by('shipped', (a, b) => (b.when ?? 0) - (a.when ?? 0)),
     soon: by('soon', (a, b) => (a.when ?? undated) - (b.when ?? undated)),
     // Committed work first, then what's still undecided; each by date, undated last.
@@ -167,7 +219,7 @@ ${c.text ? `<p>${esc(c.text)}</p>` : ''}${external ? '' : `<div class="meta">${[
   const cols = COLUMNS.map((col) => {
     const cards = external ? shareable(board[col.key]) : board[col.key];
     if (external && !cards.length) return '';
-    return `<section><h2>${external ? col.external : col.title}</h2><p class="sub">${external ? col.externalHint : col.hint}</p>
+    return `<section><h2>${external ? col.external : col.title}</h2><p class="sub">${columnHint(board, col.key)}</p>
 ${cards.map(card).join('\n') || '<p class="empty">Nothing here yet.</p>'}</section>`;
   }).join('\n');
   const freezes = board.freezes.map((f) => `<li>${esc(f.name)}: ${formatShort(f.start)} – ${formatShort(f.end)}</li>`).join('');
@@ -203,4 +255,31 @@ ${freezes ? `<div class="freezes"><b>Release freezes ahead</b><ul>${freezes}</ul
 ${external ? '<footer>Plans can change. Dates are our current best estimate.</footer>' : ''}
 </main></body></html>
 `;
+}
+
+/** A launch on the strip of what's ahead: where its diamond sits, and the row and side its name goes on. */
+export interface StripLabel { id: string; title: string; tone: 'ok' | 'watch' | 'risk'; whenText: string; x: number; row: number; side: 'right' | 'left'; w: number }
+
+/** Roughly how wide a name is at 11px, so names can be kept apart without measuring the page. */
+const labelWidth = (s: string) => Math.ceil(s.length * 6.1) + 10;
+
+/**
+ * Lays out the strip's names so none overlap: each goes on the first row (counted up from the line) where it fits,
+ * starting at its diamond, or ending at it when there is no room to the right. Launches close together stack up.
+ */
+export function stripLabels(board: Board, width: number): { labels: StripLabel[]; rows: number } {
+  const span = board.horizon - board.today;
+  const ends: number[] = [];
+  const labels = board.soon
+    .filter((c) => c.when !== undefined && c.when >= board.today && c.when <= board.horizon)
+    .map((c) => {
+      const x = Math.round(((c.when! - board.today) / span) * width);
+      const w = labelWidth(c.title);
+      const side: StripLabel['side'] = x + w <= width ? 'right' : 'left';
+      const [from, to] = side === 'right' ? [x - 4, x + w] : [x - w, x + 4];
+      let row = ends.findIndex((end) => end < from);
+      if (row < 0) { row = ends.length; ends.push(to); } else ends[row] = to;
+      return { id: c.id, title: c.title, tone: c.status?.tone ?? 'ok', whenText: c.whenText, x, row, side, w };
+    });
+  return { labels, rows: ends.length };
 }

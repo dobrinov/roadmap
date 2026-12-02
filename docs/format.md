@@ -103,8 +103,8 @@ The switch at the top of the plan sets how much detail it shows:
 
 - **Weeks**: every phase on its own row, by week. For the team building it.
 - **Months**: one line per initiative, by month. For the wider R&D department.
-- **High level**: Shipped (last three months), Coming soon (next three months) and Later, one card per initiative with its description, team, date and anything at risk, plus the launches and release freezes ahead. For leadership.
-- **External**: the same three columns for customers: only initiatives with a `public` description, by month, with nothing internal, undecided, at risk or frozen. Share › Export saves it as one HTML page that carries nothing else from the plan.
+- **High level**: Shipped, Coming soon and Later, one card per initiative with its description, team, date and anything at risk, plus the launches and release freezes ahead. For leadership. A slider sets how far back Shipped and how far ahead Coming soon look, from 2 weeks to a year; it starts at a month and is remembered per plan.
+- **External**: the same three columns for customers: only initiatives with a `public` description, by month, with nothing internal, undecided, at risk or frozen. Coming soon is a promise, so it needs an agreed (`fixed`) date for the initiative's last launch, its general availability, in the next three months, with nothing blocking it or the work it waits on. Everything else shows under Later, without a date. Share › Export saves it as one HTML page that carries nothing else from the plan.
 
 Share › Present asks who's in the room (the team, R&D, leadership or customers) and picks the slides to match.
 

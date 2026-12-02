@@ -54,12 +54,12 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
   // The high-level and external views export as a page of their own: for customers, nothing but what they may see.
   const page = useMemo(() => {
     if (!view.board || selection) return null;
-    const board = buildBoard(doc, computeIssues(doc), view.board, docToday(doc));
+    const board = buildBoard(doc, computeIssues(doc), view.board, docToday(doc), view.reach);
     return {
       board, missing: missingWords(board).length,
       html: boardHtml(board, { title: doc.title ?? base, brand: doc.brand.name, logo, font: doc.brand.font }),
     };
-  }, [doc, view.board, selection, base, logo]);
+  }, [doc, view.board, view.reach, selection, base, logo]);
   const savePage = async () => {
     if (!page) return;
     try {

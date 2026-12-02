@@ -16,7 +16,7 @@ freeze "Holiday freeze" Dec 18 .. Jan 4
 public "Get paid out in minutes, any day of the week."
 build Nov 1 .. Dec 6 done
 beta Dec 7 .. Dec 16
-ga Dec 17 ip-ga
+ga Dec 17 ip-ga fixed
 
 ## Payout reports
 build Dec 1 .. Jan 10
@@ -48,6 +48,11 @@ beta Jan 5 .. Feb 28
 ga Mar 3 2027
 
 ## Dispute automation  maybe Apr .. Jun 2027
+
+# Cards
+## Virtual cards  blocked "Waiting on the card issuer"
+public "Create a card for every supplier."
+ga Jan 20 fixed
 `;
 const doc = parse(PLAN);
 const today = doc.today!;
@@ -56,15 +61,30 @@ const titles = (cs: Array<{ title: string }>) => cs.map((c) => c.title);
 
 describe('the high-level board', () => {
   it('sorts initiatives into shipped, coming soon and later', () => {
-    const b = buildBoard(doc, issues, 'high', today);
+    const b = buildBoard(doc, issues, 'high', today, 90);
     expect(doc.diagnostics).toEqual([]);
     // Newest first; work that finished long ago isn't mentioned.
     expect(titles(b.shipped)).toEqual(['Fraud rules v2', 'Bulk refunds']);
     // By their next launch.
-    expect(titles(b.soon)).toEqual(['Instant payouts', 'Apple Pay on checkout', 'Payout reports']);
+    expect(titles(b.soon)).toEqual(['Instant payouts', 'Apple Pay on checkout', 'Payout reports', 'Virtual cards']);
     // Committed first, undecided last.
     expect(titles(b.later)).toEqual(['Partner API v3', 'Dispute automation']);
     expect(b.freezes.map((f) => f.name)).toEqual(['Holiday freeze']);
+  });
+
+  it('looks a month back and ahead by default, and as far as the slider says', async () => {
+    const { columnHint, reachText } = await import('../src/overview');
+    const b = buildBoard(doc, issues, 'high', today);
+    expect(b.reach).toBe(30);
+    expect([columnHint(b, 'shipped'), columnHint(b, 'soon'), reachText(b.reach)]).toEqual(['Last month', 'Next month', '1 month']);
+    // Only what lands in the next month is coming soon; the rest waits under Later.
+    expect(b.soon.every((c) => c.when! <= today + 30)).toBe(true);
+    expect(b.later.length).toBeGreaterThan(buildBoard(doc, issues, 'high', today, 90).later.length);
+    const year = buildBoard(doc, issues, 'high', today, 365);
+    expect(columnHint(year, 'soon')).toBe('Next year');
+    expect(year.shipped.length).toBeGreaterThanOrEqual(2);
+    // Customers always get three months, whatever the slider says.
+    expect(buildBoard(doc, issues, 'external', today, 14).reach).toBe(90);
   });
 
   it('gives the internal details: description, exact date, goal and what is at risk', () => {
@@ -82,7 +102,9 @@ describe('the high-level board', () => {
     expect(titles(b.shipped)).toEqual(['Bulk refunds']);
     expect(b.soon.find((c) => c.id === 'instant-payouts')).toMatchObject({ text: 'Get paid out in minutes, any day of the week.', whenText: 'December', notes: [] });
     expect(b.soon.every((c) => !c.status && !c.team)).toBe(true);
-    expect(b.later.map((c) => [c.title, c.whenText])).toEqual([['Partner API v3', '']]);
+    // Coming soon needs an agreed launch with nothing blocking it: a goal date or a blocked initiative waits under Later, undated.
+    expect(titles(b.soon)).toEqual(['Instant payouts']);
+    expect(b.later.map((c) => [c.title, c.whenText])).toEqual([['Apple Pay on checkout', ''], ['Payout reports', ''], ['Virtual cards', ''], ['Partner API v3', '']]);
     expect(b.heldBack).toBe(2);
     expect(b.freezes).toEqual([]);
     expect(titles(missingWords(b))).toEqual(['Payout reports']);
@@ -115,5 +137,23 @@ describe('the board on screen', () => {
     const high = renderToStaticMarkup(createElement(Board, { board: buildBoard(doc, issues, 'high', today), onOpen: () => {} }));
     expect(high).toContain('Holiday freeze');
     expect(high).toContain('In a freeze');
+  });
+});
+
+describe('the next three months strip', () => {
+  it('keeps names apart: launches close together go on rows of their own', async () => {
+    const { stripLabels } = await import('../src/overview');
+    const crowded = parse(`plan "x"\ntoday 2026-12-02\nphase ga "GA" green milestone required\n# G\n${['A first launch', 'B second launch', 'C third launch'].map((t) => `## ${t}\nga Dec 10\n`).join('')}## D launch far away in February\nga Feb 20\n`);
+    const { labels, rows } = stripLabels(buildBoard(crowded, computeIssues(crowded), 'high', crowded.today!, 90), 900);
+    expect(labels.map((l) => l.row)).toEqual([0, 1, 2, 0]);
+    expect(rows).toBe(3);
+    // Near the right edge a name ends at its diamond instead of running off the strip.
+    expect(labels[3]!.side).toBe('left');
+    for (const a of labels) for (const b of labels) {
+      if (a === b || a.row !== b.row) continue;
+      const span = (l: typeof a) => (l.side === 'right' ? [l.x, l.x + l.w] : [l.x - l.w, l.x]);
+      const [a0, a1] = span(a); const [b0, b1] = span(b);
+      expect(a1 <= b0 || b1 <= a0).toBe(true);
+    }
   });
 });

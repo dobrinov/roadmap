@@ -8,7 +8,7 @@ import { computeLayout, isUndecidedVision, setZoom, toggleGroup, type ViewState,
 import type { Platform, Revision } from './platform';
 import type { Theme } from './theme';
 import { Icon } from './icons';
-import { type BoardCard, COLUMNS, buildBoard, missingWords, shareable } from './overview';
+import { type BoardCard, COLUMNS, SOON_DAYS, buildBoard, missingWords, shareable } from './overview';
 import { PAGE_ROWS, RISK_ROWS, baselineRows, delivered, goalCount, keyDates, netMoves, paginate, pageTitle, rankRisks, spanText, teamOf } from './slides';
 
 interface Slide {
@@ -32,7 +32,7 @@ export const AUDIENCES: Array<{ key: Audience; label: string; hint: string }> = 
   { key: 'team', label: 'The team', hint: 'Every phase by week, risks, date changes and ideas not decided yet.' },
   { key: 'rnd', label: 'R&D', hint: 'One line per initiative by month, key dates ahead and risks.' },
   { key: 'leadership', label: 'Leadership', hint: 'Shipped, coming soon and later, with risks and release freezes.' },
-  { key: 'customers', label: 'Customers', hint: 'Only what’s ready for them, in the words written for them, by month. Nothing internal.' },
+  { key: 'customers', label: 'Customers', hint: 'Only what’s ready for them, in the words written for them. Coming soon only with an agreed launch date. Nothing internal.' },
 ];
 
 /** The slides that suit an audience. Each can still be switched on or off, except for customers. */
@@ -240,7 +240,7 @@ function PresentSetup({ doc, hasBaseline, last, onStart, onCancel }: {
         </fieldset>}
 
         {customers ? (
-          <p className="faint small">A title slide, then what shipped, what’s coming soon and what’s later: only initiatives with a description for customers, by month. Teams, risks, freezes and internal work stay out.</p>
+          <p className="faint small">A title slide, then what shipped, what’s coming soon and what’s later: only initiatives with a description for customers. Coming soon needs an agreed launch date with nothing blocking it; the rest goes under Later, without a date. Teams, risks, freezes and internal work stay out.</p>
         ) : <fieldset>
           <legend>Slides</legend>
           <div className="present-checks">
@@ -376,7 +376,7 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
   const teams = company && doc.sections?.length ? doc.sections.map((x, k) => ({ id: `team-${k + 1}`, title: x.title, visionIds: x.visionIds })) : undefined;
   // Customers see only what's ready for them; leadership sees the same board with risks, teams and freezes.
   const external = options.audience === 'customers';
-  const board = useMemo(() => (options.board || external ? buildBoard(fullDoc, issues, external ? 'external' : 'high', today) : null), [fullDoc, issues, options.board, external, today]);
+  const board = useMemo(() => (options.board || external ? buildBoard(fullDoc, issues, external ? 'external' : 'high', today, SOON_DAYS) : null), [fullDoc, issues, options.board, external, today]);
   /** The team gets every phase, week by week; everyone else one line per initiative. */
   const goalZoom: Zoom = options.audience === 'team' ? 'week' : 'month';
 

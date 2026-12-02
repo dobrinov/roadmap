@@ -25,6 +25,8 @@ export interface ViewState {
    * risks and freezes), `external` for customers (only their words). Unset: the chart, at `zoom`.
    */
   board?: 'high' | 'external';
+  /** High level: how many days back and ahead it looks. Unset: a month. */
+  reach?: number;
   /** Vision ids that are expanded (default: everything except undecided). */
   collapsed: Record<string, boolean>;
   /** Groups not listed in `collapsed` start collapsed (the default in the app). */

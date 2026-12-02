@@ -141,7 +141,7 @@ function Workspace({ platform }: { platform: Platform }) {
   /** Company view: each plan's goals together, under the plan's name. */
   const sections = useMemo(() => company?.plans.map((p) => ({ id: p.team, title: p.name, visionIds: p.visionIds })), [company]);
   const layout = useMemo(() => (doc ? computeLayout(doc, { ...view, scale, sections }, issues) : null), [doc, view, issues, scale, sections]);
-  const board = useMemo(() => (doc && view.board ? buildBoard(doc, issues, view.board, docToday(doc)) : null), [doc, view.board, issues]);
+  const board = useMemo(() => (doc && view.board ? buildBoard(doc, issues, view.board, docToday(doc), view.reach) : null), [doc, view.board, view.reach, issues]);
   const ghost = useMemo(() => (proposal ? parse(proposal.text) : null), [proposal]);
   const connected = settings?.claude.state === 'ready';
   // The browser tab shows the plan's name, and follows a rename.
@@ -841,7 +841,7 @@ function Workspace({ platform }: { platform: Platform }) {
       <div className="body">
         <main className="main">
           {board ? (
-            <Board board={board} {...(company ? {
+            <Board board={board} onReach={(reach) => setView((v) => ({ ...v, reach }))} {...(company ? {
               // The company view is read from the teams' plans: a card opens its team's plan there.
               onOpen: (id: string) => {
                 const ini = doc.initiatives.find((i) => i.id === id);

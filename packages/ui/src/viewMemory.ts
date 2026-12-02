@@ -5,6 +5,8 @@ export interface SavedView {
   zoom?: Zoom;
   /** The high-level or external board, when that's what was showing. */
   board?: 'high' | 'external';
+  /** How far back and ahead the High level view looks, in days. */
+  reach?: number;
   collapsed?: Record<string, boolean>;
   collapseByDefault?: boolean;
   hiddenPhases?: Record<string, boolean>;
@@ -28,7 +30,7 @@ export function loadView(path: string): SavedView {
 
 export function saveView(path: string, view: ViewState, extra: { allDeps: boolean; compare: boolean }): void {
   const v: SavedView = {
-    zoom: view.zoom, board: view.board, collapsed: view.collapsed, collapseByDefault: view.collapseByDefault, hiddenPhases: view.hiddenPhases,
+    zoom: view.zoom, board: view.board, reach: view.reach, collapsed: view.collapsed, collapseByDefault: view.collapseByDefault, hiddenPhases: view.hiddenPhases,
     showDone: view.showDone, attention: view.attention, ...extra,
   };
   try { localStorage.setItem(KEY + path, JSON.stringify(v)); } catch { /* storage full or blocked: views just aren't remembered */ }
@@ -39,6 +41,7 @@ export function withSaved(view: ViewState, saved: SavedView): ViewState {
   const out = { ...view };
   if (saved.zoom) out.zoom = saved.zoom;
   if (saved.board) out.board = saved.board;
+  if (typeof saved.reach === 'number' && saved.reach > 0) out.reach = saved.reach;
   if (saved.collapsed) out.collapsed = { ...saved.collapsed, ...view.collapsed };
   if (saved.collapseByDefault !== undefined) out.collapseByDefault = saved.collapseByDefault;
   if (saved.hiddenPhases) out.hiddenPhases = saved.hiddenPhases;

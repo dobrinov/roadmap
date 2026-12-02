@@ -223,7 +223,8 @@ button{font-family:inherit;cursor:pointer}
           <div style="{{ zoomBoxStyle }}">
             <button class="{{ zW }}" onClick="{{ setW }}">Weeks</button>
             <button class="{{ zM }}" onClick="{{ setM }}">Months</button>
-            <button class="{{ zQ }}" onClick="{{ setQ }}">Quarters</button>
+            <button class="{{ zH }}" onClick="{{ setH }}">High level</button>
+            <button class="{{ zE }}" onClick="{{ setE }}">External</button>
           </div>
           <button class="tb" onClick="{{ goHealth }}" style="{{ healthPillStyle }}">
             <span style="width: 7px; height: 7px; border-radius: 50%; background: #DC2626"></span>{{ healthLabel }}
@@ -307,6 +308,44 @@ button{font-family:inherit;cursor:pointer}
 
           <!-- spotlight ring -->
           <div class="ring" aria-hidden="true" style="{{ ringStyle }}"></div>
+
+          <!-- High level and External: Shipped, Coming soon, Later, as in the app -->
+          <sc-if value="{{ boardOn }}" hint-placeholder-val="{{ false }}">
+            <div class="panel" onWheel="{{ stop }}" style="position: absolute; inset: 0; z-index: 5; background: #fff; overflow: auto; padding: 14px 16px 140px; box-sizing: border-box">
+              <div style="font-size: 12.5px; color: #52525B; line-height: 1.5; margin-bottom: 14px"><b style="color: #18181B">{{ boardTitle }}</b> {{ boardAbout }}</div>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; align-items: start">
+                <sc-for list="{{ boardCols }}" as="bc" hint-placeholder-count="3">
+                  <div style="display: flex; flex-direction: column; gap: 8px; min-width: 0">
+                    <div style="font-size: 11.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #52525B; display: flex; align-items: center; gap: 7px"><span style="{{ bc.dot }}"></span>{{ bc.title }}<span style="font-weight: 400; letter-spacing: 0; text-transform: none; color: #71717A">{{ bc.hint }}</span></div>
+                    <sc-if value="{{ bc.hasEmpty }}" hint-placeholder-val="{{ false }}">
+                      <div style="font-size: 12.5px; line-height: 1.5; color: #71717A; border: 1px dashed #E4E4E7; border-radius: 12px; padding: 12px 13px">{{ bc.empty }}</div>
+                    </sc-if>
+                    <sc-for list="{{ bc.cards }}" as="cd">
+                      <div style="{{ cd.style }}">
+                        <sc-if value="{{ cd.nag }}" hint-placeholder-val="{{ false }}">
+                          <span style="font-size: 11.5px; font-weight: 600; color: #B45309">Only you see this</span>
+                        </sc-if>
+                        <sc-if value="{{ cd.hasWhen }}" hint-placeholder-val="{{ true }}">
+                          <span style="font-size: 11.5px; font-weight: 500; color: #71717A">{{ cd.when }}</span>
+                        </sc-if>
+                        <div style="font-size: 13.5px; font-weight: 600; color: #18181B">{{ cd.title }}</div>
+                        <div style="font-size: 12.5px; line-height: 1.45; color: #52525B">{{ cd.text }}</div>
+                        <sc-if value="{{ cd.hasChip }}" hint-placeholder-val="{{ false }}">
+                          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11.5px; color: #71717A"><span>{{ cd.goal }}</span><span style="{{ cd.chipStyle }}">{{ cd.chip }}</span></div>
+                        </sc-if>
+                        <sc-for list="{{ cd.notes }}" as="nt">
+                          <div style="{{ nt.style }}">{{ nt.t }}</div>
+                        </sc-for>
+                        <sc-if value="{{ cd.nag }}" hint-placeholder-val="{{ false }}">
+                          <span class="btn pri sm" style="align-self: flex-start; pointer-events: none">Add a description</span>
+                        </sc-if>
+                      </div>
+                    </sc-for>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+          </sc-if>
 
           <!-- File panel -->
           <sc-if value="{{ on.file }}" hint-placeholder-val="{{ false }}">
@@ -525,10 +564,11 @@ button{font-family:inherit;cursor:pointer}
         </sc-if>
 
         <sc-if value="{{ on.zoom }}" hint-placeholder-val="{{ false }}">
-          <div style="display: flex; gap: 6px">
+          <div style="display: flex; gap: 6px; flex-wrap: wrap">
             <button class="{{ zWb }}" onClick="{{ setW }}">Weeks</button>
             <button class="{{ zMb }}" onClick="{{ setM }}">Months</button>
-            <button class="{{ zQb }}" onClick="{{ setQ }}">Quarters</button>
+            <button class="{{ zHb }}" onClick="{{ setH }}">High level</button>
+            <button class="{{ zEb }}" onClick="{{ setE }}">External</button>
           </div>
         </sc-if>
 
@@ -633,9 +673,9 @@ var STEPS = [
   { key: 'drag', nav: 'Drag', title: 'Drag a bar to change its dates', body: 'Try it: drag the Substitutions Beta bar sideways. Only that bar moves. Anything that now clashes is flagged, and you’re asked whether to log the change.' },
   { key: 'claude', nav: 'Ask Claude', title: 'Or just say what changed', body: 'Type it the way you’d say it in Slack. Claude shows what would move on the chart. Nothing changes until you apply it.' },
   { key: 'health', nav: 'Plan health', title: 'Problems find you', body: 'Late blockers, clashing dependencies and broken rules are flagged. Claude suggests ways out, and each one is previewed on the chart before you apply it.' },
-  { key: 'zoom', nav: 'Zoom', title: 'The right level of detail', body: 'Weeks puts every phase on its own row. Months shows one line per initiative. Quarters shows only goals and launches, for the leadership view.' },
+  { key: 'zoom', nav: 'Detail', title: 'The right detail for whoever’s looking', body: 'Weeks puts every phase on its own row, for the team. Months shows one line per initiative, for R&D. High level shows what shipped, what’s coming soon and what’s later, with risks, for leadership. External is the same for customers, in words written for them, with nothing internal.' },
   { key: 'history', nav: 'History', title: 'Every change, with who and why', body: 'Each change is a revision you can revert to. The date log groups the moves you chose to log, ready to copy for stakeholders as text or a picture.' },
-  { key: "present", nav: "Present", title: "Presentation mode", body: "Present the plan as slides with your logo and colours: what shipped, the plan at a glance, key dates and what moved. Choose exactly which stretch of time to show." },
+  { key: "present", nav: "Present", title: "Presentation mode", body: "Present the plan as slides with your logo and colours. Say who’s in the room, the team, R&D, leadership or customers, and the slides show the right detail: what shipped, the plan at a glance, key dates, what moved, or just what’s coming next." },
   { key: 'file', nav: 'Plain text', title: 'Your plan is a text file', body: 'Every bar on the chart is one line in shop.roadmap. Click a line to find its bar. Lines you change are highlighted.' },
   { key: "company", nav: "Company", title: "Roll every team into one roadmap", body: "A company view combines several team plans into one high-level chart. Links between teams are drawn and checked, so a slip in Platform shows up in Shopping straight away. Any initiative opens its team’s plan." },
   { key: 'install', nav: 'Install' }
@@ -938,6 +978,60 @@ function companyLayout(st, g, sel) {
   return { rows: rows, pos: pos, cross: cross, problems: problems };
 }
 
+var MONTH = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+// What each initiative is (High level) and what it means for customers (External). Family accounts has no
+// customer words yet, so External shows the card only the person editing sees. Loyalty points is internal.
+var ABOUT = {
+  wallets: { about: 'Apple Pay and Google Pay at checkout, once both merchant reviews are through.', words: 'Pay with one tap on your phone.' },
+  subs: { about: 'Shoppers approve or refuse each substitution before the order is packed.', words: 'Approve any swap before your order is packed.' },
+  family: { about: 'One basket and one delivery for a whole household, on Platform’s shared identity.' },
+  loyalty: { about: 'Points on every shop, spent at checkout.', internal: true },
+  tracking: { about: 'Live driver location, from Delivery’s GPS app.', words: 'See exactly where your delivery is.' },
+  slots: { about: 'Choose a one-hour delivery slot at checkout.', words: 'Pick a delivery slot that suits you.' }
+};
+// Shipped, coming soon (the next three months) and later, from the plan as it is now.
+function boardOf(g, iss, mode) {
+  var ext = mode === 'E', soonEnd = TODAY + 90;
+  var cols = { shipped: [], soon: [], later: [] };
+  cols.shipped.push({ title: 'One-tap reorder', at: d(10, 13), about: 'Reorder last week’s basket from the home screen.', words: 'Reorder your usual shop in one tap.', goal: 'Grow the weekly shop', notes: [], chip: '' });
+  g.forEach(function (gr) { gr.items.forEach(function (it) {
+    var a = ABOUT[it.id] || {};
+    if (ext && a.internal) return;
+    var ids = [it.id].concat(it.phases.map(function (p) { return p.id; }));
+    var mine = iss.filter(function (x) { return ids.indexOf(x.id) >= 0; });
+    var risk = mine.some(function (x) { return x.sev === 'bad'; }) || !!it.blocked;
+    // Customers hear "coming soon" only for an agreed launch date with nothing blocking it.
+    var soon = it.launch.at <= soonEnd && (!ext || (it.launch.fixed && !it.blocked));
+    cols[soon ? 'soon' : 'later'].push({
+      title: it.name, at: it.launch.at, q: it.launch.q, about: a.about, words: a.words, goal: gr.name,
+      notes: mine.slice(0, 2).map(function (x) { return x.text; }),
+      chip: risk ? 'At risk' : mine.length ? 'Needs a look' : 'On track', tone: risk ? 'risk' : mine.length ? 'watch' : 'ok'
+    });
+  }); });
+  var TONE = { ok: 'background:#F0FDF4;color:#15803D', watch: 'background:#FFFBEB;color:#B45309', risk: 'background:#FEF2F2;color:#B91C1C' };
+  var DEF = [['shipped', 'Shipped', 'Just shipped', '#16A34A'], ['soon', 'Coming soon', 'Coming soon', '#3B82F6'], ['later', 'Later', 'Later', '#A1A1AA']];
+  return DEF.map(function (c) {
+    var list = cols[c[0]].slice().sort(function (x, y) { return c[0] === 'shipped' ? y.at - x.at : x.at - y.at; });
+    return {
+      title: ext ? c[2] : c[1], hint: c[0] === 'shipped' ? (ext ? 'Available now' : 'Last three months') : c[0] === 'soon' ? 'Next three months' : '',
+      dot: 'width:8px;height:8px;border-radius:50%;flex-shrink:0;background:' + c[3],
+      hasEmpty: list.length === 0,
+      empty: c[0] === 'soon' && ext ? 'Nothing here until a launch in the next three months has an agreed date and nothing blocking it. Mark the Apple Pay launch as agreed and it moves here.' : 'Nothing here yet.',
+      cards: list.map(function (x) {
+        var nag = ext && !x.words, dt = new Date(T0 + x.at * DAY);
+        var when = ext ? (c[0] === 'later' ? '' : MONTH[dt.getUTCMonth()]) : fmt(x.at) + (x.q ? '?' : '');
+        var border = nag ? '1.5px dashed #F59E0B' : !ext && x.tone === 'risk' ? '1px solid #FECACA' : !ext && x.tone === 'watch' ? '1px solid #FDE68A' : '1px solid ' + (ext ? '#F5F5F4' : '#ECECEC');
+        return {
+          title: x.title, when: when, hasWhen: !!when && !nag, nag: nag,
+          text: nag ? 'No description for customers yet, so they won’t see it.' : ext ? x.words : x.about,
+          hasChip: !ext && c[0] !== 'shipped', chip: x.chip, goal: x.goal, chipStyle: 'border-radius:999px;padding:1px 7px;font-weight:600;' + (TONE[x.tone] || ''),
+          notes: ext ? [] : x.notes.map(function (t) { return { t: t, style: 'font-size:11.5px;line-height:1.4;color:#18181B;border-radius:7px;padding:5px 8px;background:' + (x.tone === 'risk' ? '#FEF2F2' : '#FFFBEB') }; }),
+          style: 'border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:5px;border:' + border + ';background:' + (nag ? '#FFFBEB' : ext ? '#FAFAF9' : '#fff')
+        };
+      })
+    };
+  });
+}
 
 class Component extends DCLogic {
   constructor(props) {
@@ -997,9 +1091,12 @@ class Component extends DCLogic {
     var self = this, st = this.state, key = STEPS[st.step].key;
     var on = {}; on[key] = true;
     var view = key === 'zoom' ? st.view : 'M';
+    var boardView = view === 'H' || view === 'E';
     var dl = this.deltas();
     var eff = dl ? this.withDeltas(st, dl) : st;
     var g = model(eff), iss = issues(g);
+    // The boards cover the chart; under them it stays in Months.
+    if (boardView) view = 'M';
     var L = layout(g, view, { dragOn: key === "drag", dragging: !!st.drag, onDown: this.onBarDown, depsFocus: DEPS_STEPS.indexOf(key) >= 0, open: OPEN[key] });
     if (dl) {
       var gc = model(st); issues(gc);
@@ -1249,7 +1346,11 @@ class Component extends DCLogic {
     var featIdx = st.step;
     return {
       on: on, chapters: chapters, months: months, rows: rows, ringStyle: ringStyle, lines: lines,
-      viewLabel: key === "company" ? "Teams" : view === "Q" ? "Goals" : "Initiatives",
+      viewLabel: key === "company" ? "Teams" : "Initiatives",
+      boardOn: boardView,
+      boardTitle: st.view === 'E' ? 'External.' : 'High level.',
+      boardAbout: st.view === 'E' ? 'What customers see: only work described for them. Coming soon needs an agreed launch date; the rest waits under Later, without a date. No teams, risks or freezes.' : 'What shipped, what’s coming and what’s later, with what’s at risk. For inside the company.',
+      boardCols: boardView ? boardOf(g, iss, st.view) : [],
       freezeLabel: 'Holiday\nfreeze',
       freezeLabelStyle: 'position:absolute;top:5px;text-align:center;font-size:11px;line-height:1.25;color:#94A3B8;white-space:pre-line;left:' + pct(FREEZE.s) + '%;width:' + (pct(FREEZE.e + 1) - pct(FREEZE.s)) + '%',
       freezeStyle: 'position:absolute;top:34px;bottom:6px;box-sizing:border-box;border:1px dashed #CBD5E1;border-radius:8px;background-color:rgba(148,163,184,0.04);background-image:repeating-linear-gradient(135deg,rgba(100,116,139,0.08) 0px,rgba(100,116,139,0.08) 1.5px,transparent 1.5px,transparent 8px);left:' + pct(FREEZE.s) + '%;width:' + (pct(FREEZE.e + 1) - pct(FREEZE.s)) + '%',
@@ -1259,13 +1360,15 @@ class Component extends DCLogic {
       heroStyle: 'position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;text-align:center;padding:24px;box-sizing:border-box;z-index:10;' + (intro ? 'opacity:1;transform:none;' : 'opacity:0;transform:translateY(-90px);pointer-events:none;'),
       installStyle: 'position:absolute;inset:14px 16px 16px;border-radius:16px;background:#18181B;color:#fff;z-index:20;overflow:auto;padding:clamp(28px,5vw,64px) clamp(20px,5vw,64px);box-sizing:border-box;display:flex;align-items:center;' + (inst ? 'opacity:1;transform:none;' : 'opacity:0;transform:translateY(60px);pointer-events:none;'),
       coachStyle: 'position:absolute;left:18px;bottom:18px;width:380px;max-height:calc(100% - 90px);overflow:auto;box-sizing:border-box;background:#fff;border:1px solid #E4E4E7;border-radius:16px;box-shadow:0 24px 60px -20px rgba(0,0,0,.3);padding:18px;display:flex;flex-direction:column;gap:12px;z-index:8;' + (intro || inst || (key === "present" && st.presMode === "deck") ? 'opacity:0;transform:translateY(40px);pointer-events:none;' : 'opacity:1;transform:none;'),
-      askbarStyle: 'position:absolute;right:16px;bottom:16px;width:min(470px, calc(100% - 430px));min-width:280px;box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:7px 7px 7px 14px;background:#fff;border:1px solid #E4E4E7;border-radius:14px;box-shadow:0 8px 24px -10px rgba(0,0,0,.2);z-index:5;' + (key === 'claude' ? hl : '') + (on.file || on.history || on.present ? 'opacity:0;pointer-events:none;' : 'opacity:1;'),
+      askbarStyle: 'position:absolute;right:16px;bottom:16px;width:min(470px, calc(100% - 430px));min-width:280px;box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:7px 7px 7px 14px;background:#fff;border:1px solid #E4E4E7;border-radius:14px;box-shadow:0 8px 24px -10px rgba(0,0,0,.2);z-index:5;' + (key === 'claude' ? hl : '') + (on.file || on.history || on.present || boardView ? 'opacity:0;pointer-events:none;' : 'opacity:1;'),
       zoomBoxStyle: 'display:flex;gap:2px;background:#F4F4F5;border-radius:10px;padding:3px;transition:box-shadow .3s;' + (key === 'zoom' ? hl : ''),
       healthPillStyle: 'color:#B91C1C;background:#FEF2F2;font-weight:600;transition:box-shadow .3s;' + (key === 'health' ? hl : ''),
       historyBtnStyle: key === 'history' ? hl : '',
       shareBtnStyle: key === 'present' ? hl : '',
-      zW: 'tb' + (view === 'W' ? ' on' : ''), zM: 'tb' + (view === 'M' ? ' on' : ''), zQ: 'tb' + (view === 'Q' ? ' on' : ''),
-      zWb: 'btn sm' + (view === 'W' ? ' pri' : ''), zMb: 'btn sm' + (view === 'M' ? ' pri' : ''), zQb: 'btn sm' + (view === 'Q' ? ' pri' : ''),
+      zW: 'tb' + (view === 'W' && !boardView ? ' on' : ''), zM: 'tb' + (view === 'M' && !boardView ? ' on' : ''),
+      zH: 'tb' + (boardView && st.view === 'H' ? ' on' : ''), zE: 'tb' + (boardView && st.view === 'E' ? ' on' : ''),
+      zWb: 'btn sm' + (view === 'W' && !boardView ? ' pri' : ''), zMb: 'btn sm' + (view === 'M' && !boardView ? ' pri' : ''),
+      zHb: 'btn sm' + (boardView && st.view === 'H' ? ' pri' : ''), zEb: 'btn sm' + (boardView && st.view === 'E' ? ' pri' : ''),
       healthLabel: iss.length + ' to look at',
       stepNo: featIdx >= 1 && featIdx <= FEATURES ? featIdx + ' of ' + FEATURES : '',
       stepNav: STEPS[st.step].nav, stepTitle: STEPS[st.step].title || '', stepBody: STEPS[st.step].body || '',
@@ -1315,7 +1418,8 @@ class Component extends DCLogic {
       goPresent: function () { if (STEPS[self.state.step].key === "present") self.setState({ presMode: "setup" }); else self.go(idx("present")); },
       setW: function () { self.setState({ view: 'W' }); if (STEPS[self.state.step].key !== 'zoom') self.go(idx("zoom")); },
       setM: function () { self.setState({ view: 'M' }); if (STEPS[self.state.step].key !== 'zoom') self.go(idx("zoom")); },
-      setQ: function () { self.setState({ view: 'Q' }); if (STEPS[self.state.step].key !== 'zoom') self.go(idx("zoom")); },
+      setH: function () { self.setState({ view: 'H' }); if (STEPS[self.state.step].key !== 'zoom') self.go(idx("zoom")); },
+      setE: function () { self.setState({ view: 'E' }); if (STEPS[self.state.step].key !== 'zoom') self.go(idx("zoom")); },
       toggleFixed: function () { self.setState({ fixed: !self.state.fixed, revs: [{ what: 'Marked Apple Pay launch ' + (self.state.fixed ? 'as a goal' : 'as agreed'), meta: 'You · just now' }].concat(self.state.revs) }); },
       nudgeLater: function () { self.commit({ subsBeta: 7 }, 'You'); },
       nudgeEarlier: function () { self.commit({ subsBeta: -7 }, 'You'); },

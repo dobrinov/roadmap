@@ -37,7 +37,7 @@ export function Viewer({ text, logo, mode = 'light', company = false, view: init
   const root = useRef<HTMLDivElement>(null);
   const theme = useMemo(() => themeFor(doc.brand, mode), [doc.brand, mode]);
   const layout = useMemo(() => computeLayout(doc, view, issues), [doc, view, issues]);
-  const board = useMemo(() => (view.board ? buildBoard(doc, issues, view.board, docToday(doc)) : null), [doc, view.board, issues]);
+  const board = useMemo(() => (view.board ? buildBoard(doc, issues, view.board, docToday(doc), view.reach) : null), [doc, view.board, view.reach, issues]);
   useEffect(() => { if (root.current) applyTheme(theme, root.current); }, [theme]);
   const counted = healthIssues(issues);
   const health = healthOf(counted);
@@ -66,7 +66,7 @@ export function Viewer({ text, logo, mode = 'light', company = false, view: init
       {showKey && <KeyBar doc={doc} view={view} onView={setView} allDeps={allDeps} onAllDeps={setAllDeps} />}
       <div className="body">
         <main className="main">
-          {board ? <Board board={board} /> : (
+          {board ? <Board board={board} onReach={(reach) => setView((v) => ({ ...v, reach }))} /> : (
             <Chart doc={doc} layout={layout} theme={theme} issues={issues} allDeps={allDeps} selected={selected} onSelect={setSelected} readOnly
               onToggle={(id) => setView((v) => toggleGroup(v, id))} onToggleAll={(collapse) => setView((v) => setAllGroups(v, collapse))} />
           )}
