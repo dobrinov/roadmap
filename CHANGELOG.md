@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.27 — 2026-12-02
+
+- **Write an update without leaving the grid.** Clicking a week, or "Write this week's update", opens the update in a window over your weekly updates. Close it with ✕, Esc or a click outside, and you're back where you were, with the week's card up to date.
+
 ## 0.2.26 — 2026-12-02
 
 - **Tooltips you can read in full.** Hover hints are no longer cut off at the edge of the chart or the close-up view. They stay inside the window and open above a button when there's no room below.
