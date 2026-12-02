@@ -6,6 +6,15 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.25 — 2026-12-02
+
+- **Weekly updates live under Log.** The Log page has two tabs: Weekly updates and the log itself. Update is no longer a separate tab at the top.
+- **See which weeks have an update.** Every week gets a card with a picture of its update, marked Sent or Draft. Weeks without one show "Write it now".
+- **Start this week's update in one click.** Use "Write this week's update" at the top of Weekly updates, or click any week's card to open it.
+- **Older weeks stay in their place.** Marking an earlier week's update as sent now files it under that week, not under today.
+- **Cleaner links.** Finished links no longer carry a "done" label that covered the next bar's name.
+- **More room in the close-up.** The zoomed-in view of a phase hides the column of names, so the chart gets the full width.
+
 ## 0.2.24 — 2026-12-02
 
 - **A closer look at any phase.** Click a phase or launch and the chart zooms in on it, with its details in a roomy panel beside it. Drag the chart to move around, and press Esc to go back.
