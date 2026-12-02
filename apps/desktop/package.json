@@ -1,7 +1,7 @@
 {
   "name": "@gantt/desktop",
   "productName": "Roadmap",
-  "version": "0.2.23",
+  "version": "0.2.24",
   "private": true,
   "description": "Roadmap: timelines in plain-text files, edited by commenting.",
   "main": "out/main/index.js",

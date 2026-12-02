@@ -6,6 +6,13 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.24 — 2026-12-02
+
+- **A closer look at any phase.** Click a phase or launch and the chart zooms in on it, with its details in a roomy panel beside it. Drag the chart to move around, and press Esc to go back.
+- **Link what you can see.** In "Depends on" or "Required for", choose "Pick on chart", find the other phase and click it. Keep clicking to add more.
+- **Add several links in a row.** The search for a dependency stays open after you pick one, ready for the next.
+- **A simpler team.** People have a job title, with no separate roles. Drag them into the order you want, or move them with the arrow keys; the team slide shows them in that order as a grid of cards.
+
 ## 0.2.23 — 2026-12-02
 
 - **Milestones that happen when they're ready.** Switch a launch to "When ready" in its popover and it lands as soon as the work it waits on is done, keeping your buffer rules and skipping release freezes. When that work moves, it moves too. These milestones are teal, so they stand out from fixed dates.
