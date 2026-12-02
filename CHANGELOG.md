@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.22 — 2026-12-02
+
+- **No more flash when opening a link.** Opening a plan from a link, or starting the app, shows a small spinner while the plan loads, instead of the start page flickering past first.
+
 ## 0.2.21 — 2026-12-02
 
 - **Log what happened.** The new Log page is for what people delivered, what's in their way, what happened and what was decided, about an initiative on the roadmap or something that isn't on it. A problem can say what would help, and stays open until it's marked resolved. Date moves and milestones you mark done on the chart show up there on their own. You can also just tell Claude in the Ask bar.
