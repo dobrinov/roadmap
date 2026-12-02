@@ -126,19 +126,15 @@ p { margin: 0; }
 .chart-svg .mark { transition: opacity 0.15s; }
 .blocked-tag { flex: none; padding: 1px 6px; border-radius: 4px; background: var(--risk-soft); color: var(--risk); font-size: 10px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
 .block-form { display: flex; gap: 6px; flex-basis: 100%; } .block-form input { flex: 1; min-width: 0; }
-/* Quick tooltips: any element with data-tip shows it on hover or keyboard focus. */
-[data-tip] { position: relative; }
-[data-tip]:hover::after, [data-tip]:focus-visible::after {
-  content: attr(data-tip); position: absolute; z-index: 40; top: calc(100% + 8px); left: 50%; transform: translateX(-50%);
-  padding: 5px 9px; border-radius: 6px; background: var(--text); color: var(--bg); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+/* Quick tooltips (tips.ts): one element on the page, placed by the window, so nothing cuts it off. */
+.tip {
+  position: fixed; z-index: 1000; padding: 5px 9px; border-radius: 6px; background: var(--text); color: var(--bg); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
   font: 500 12px/1.4 var(--font); letter-spacing: 0; text-transform: none; white-space: pre-line; width: max-content; max-width: 280px; text-align: left; pointer-events: none;
 }
-/* Status dots sit at the sidebar's right edge: a bigger hover target, and the tip lines up to the right. */
-.status-dot { cursor: help; outline-offset: 3px; }
+.tip[hidden] { display: none; }
+/* Status dots sit at the sidebar's right edge: a bigger hover target. */
+.status-dot { position: relative; cursor: help; outline-offset: 3px; }
 .status-dot::before { content: ''; position: absolute; inset: -6px; }
-.status-dot[data-tip]:hover::after, .status-dot[data-tip]:focus-visible::after { left: auto; right: -6px; transform: none; top: calc(100% + 6px); }
-/* Near the right edge (top bar), tooltips line up with the button's right side. */
-.actions [data-tip]:hover::after, .actions [data-tip]:focus-visible::after { left: auto; right: 0; transform: none; }
 .phase-card { width: 288px; padding: 12px 12px 8px 14px; gap: 10px; }
 .pc-head { display: flex; align-items: flex-start; gap: 8px; }
 .pc-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -681,7 +677,6 @@ input.invalid { border-color: var(--risk); }
 .chart.busy .label.on .label-btn { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .chart.busy .label:hover .grip, .chart.busy .label:hover .label-open { opacity: 0; }
 .chart.busy .label.dragging .grip { opacity: 1; }
-.chart.busy [data-tip]::after, .chart.busy [data-tip]::before { display: none; }
 .chart.busy-reorder .chart-scroll, .chart.busy-reorder .label * { pointer-events: none; }
 
 /* Hovering a name shades its swimlane, in the left column and across the chart. */

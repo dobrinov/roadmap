@@ -405,6 +405,15 @@ export function placeLabels(segs: Seg[], k = 1): Seg[] {
   return fixedOnTop(out);
 }
 
+/**
+ * The day a launch is drawn at. A launch sits at the start of its day, where a bar that ends the day before stops; a
+ * "when ready" one that lands on the day its work ends is drawn at the end of that day instead, so it meets the bar.
+ */
+export function drawnDay(doc: Doc, it: Item): Day {
+  const meets = it.ready && it.after.some((id) => { const s = doc.itemById.get(id); return !!s && !isEvent(doc, s) && s.end === it.start; });
+  return meets ? it.start + 1 : it.start;
+}
+
 export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], comments: Record<string, number> = {}): Layout {
   const hideDone = !view.showDone;
   /** An initiative whose every item is done: its whole swimlane is hidden unless done work is shown. */
@@ -511,7 +520,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     const date = `${formatShort(it.start)}${it.tentative ? '?' : ''}`;
     return {
       // At the start of its day, where a bar that ends the day before stops: launches on the same date line up.
-      kind: 'ms', cx: X(it.start), cy: Math.round(rowH / 2), size, itemId: it.id,
+      kind: 'ms', cx: X(drawnDay(doc, it)), cy: Math.round(rowH / 2), size, itemId: it.id,
       label: date, labels: named === 'none' ? undefined : [`${name} · ${date}`, date],
       tip: `${itemTitle(doc, it)} · ${whenText(it)}${flagText(it) ? ` · ${flagText(it)}` : ''}`,
       colors: colorsOf(it), tentative: it.tentative, fixed: it.fixed, done: it.done, showLabel: !compact, questions: openQuestions(it),
@@ -594,7 +603,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
 
   const spotsFor = (items: Item[]): Spot[] => items.filter(visible).map((it) => ({
     id: it.id,
-    x: X(it.start),
+    x: X(isMs(it) ? drawnDay(doc, it) : it.start),
     // A late phase is still open, so it covers the days up to today.
     w: isMs(it) ? 0 : X((overdue.has(it.id) ? Math.max(it.end, today) : it.end) + 1) - X(it.start),
     title: itemTitle(doc, it), when: whenText(it), flags: flagText(it), color: colorsOf(it).border,
@@ -947,8 +956,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         // easier to follow as a line, even across goals.
         const far = !summarised && goalOf(s) !== goalOf(t) && Math.abs(y1 - y2) > 400 * k;
         const done = summarised ? undefined : s.done;
-        const ss = shapes.get(s.id) ?? (isMs(s) ? msShape(X(s.start), y1, 9) : { ms: false, l: X(s.start), r: X(s.end + 1), cy: y1, top: y1 - 9, bottom: y1 + 9 });
-        const ts = shapes.get(t.id) ?? (isMs(t) ? msShape(X(t.start), y2, 9) : { ms: false, l: X(t.start), r: X(t.end + 1), cy: y2, top: y2 - 9, bottom: y2 + 9 });
+        const ss = shapes.get(s.id) ?? (isMs(s) ? msShape(X(drawnDay(doc, s)), y1, 9) : { ms: false, l: X(s.start), r: X(s.end + 1), cy: y1, top: y1 - 9, bottom: y1 + 9 });
+        const ts = shapes.get(t.id) ?? (isMs(t) ? msShape(X(drawnDay(doc, t)), y2, 9) : { ms: false, l: X(t.start), r: X(t.end + 1), cy: y2, top: y2 - 9, bottom: y2 + 9 });
         // Neighbours on the same line that touch already read as one after the other; a line would only cross the bar.
         // The link is kept (undrawn) so selecting one still highlights the other.
         if (!summarised && y1 === y2 && ts.l - ss.r < 4 && ts.l >= ss.l) { deps.push({ from, to, blocked, d: '', touching: true, slack, done }); continue; }

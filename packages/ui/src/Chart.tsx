@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Day, Doc, Issue, Item } from '@gantt/core';
 import { type LaneMode, blockedItems, earliestAfter, isEvent, dependentsOf, formatShort, initiativeStatus, itemTitle, phaseColors, ymd } from '@gantt/core';
-import { type Box, fillLayout, msRight, pathPoints, placeCard, relatedTo, segBoxes, todayLabelLeft, upstreamOf, type Layout, type Row, type Spot } from './layout';
+import { type Box, drawnDay, fillLayout, msRight, pathPoints, placeCard, relatedTo, segBoxes, todayLabelLeft, upstreamOf, type Layout, type Row, type Spot } from './layout';
 import { type DragState, DepLines, Grid, MarkDefs, RowMarks, depTone, slackText } from './Marks';
 import { type Theme, themedColors, toneColor } from './theme';
 import { Icon } from './icons';
@@ -204,7 +204,7 @@ export function Chart(props: ChartProps) {
     if (!it || y === undefined) return;
     const X = (d: Day) => Math.round((d - layout.start) * layout.ppd);
     const ms = isEvent(doc, it);
-    const x = ms ? X(it.start) + 10 : X(it.start);
+    const x = ms ? X(drawnDay(doc, it)) + 10 : X(it.start);
     const w = ms ? 220 : Math.max(180, X(it.end + 1) - X(it.start));
     const ph = doc.phaseById.get(it.phase);
     setRenaming({ id, x, y, w, value: it.label ?? '', placeholder: ph?.name ?? '' });
@@ -653,7 +653,7 @@ export function Chart(props: ChartProps) {
     // A launch: just below its diamond (its date label is to its right), where its lines leave from. The handle is
     // drawn 16px to the right of this point.
     const ms = layout.rows.flatMap((r) => r.segs).find((g): g is Extract<typeof g, { kind: 'ms' }> => g.kind === 'ms' && g.itemId === id);
-    const cx = ms ? ms.cx : X(it.start);
+    const cx = ms ? ms.cx : X(drawnDay(doc, it));
     const half = ms ? ms.size * 0.72 : 9;
     // With room before its label (it feeds other work), the handle sits in that gap, by its right corner.
     if (ms?.lead) return { x: ms.cx + ms.size / 2 + (7 * layout.scale + ms.lead) / 2 - 16, y };
@@ -665,7 +665,7 @@ export function Chart(props: ChartProps) {
     const y = layout.itemY.get(id);
     if (!it || y === undefined) return null;
     const X = (d: Day) => (d - layout.start) * layout.ppd;
-    return { x: isEvent(doc, it) ? X(it.start) - 8 : X(it.start), y };
+    return { x: isEvent(doc, it) ? X(drawnDay(doc, it)) - 8 : X(it.start), y };
   };
   /**
    * Where a phase's link handle sits. On a bar: a port just outside each end, level with its middle (start: "Depends

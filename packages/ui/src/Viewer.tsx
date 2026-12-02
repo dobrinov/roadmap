@@ -9,6 +9,7 @@ import { Presentation } from './Presentation';
 import type { Platform } from './platform';
 import { applyTheme, themeFor } from './theme';
 import { Icon } from './icons';
+import { installTips } from './tips';
 import { healthIssues, healthLabel, healthOf } from './health';
 
 const noopPlatform = {
@@ -39,6 +40,7 @@ export function Viewer({ text, logo, mode = 'light', company = false, view: init
   const layout = useMemo(() => computeLayout(doc, view, issues), [doc, view, issues]);
   const board = useMemo(() => (view.board ? buildBoard(doc, issues, view.board, docToday(doc), view.reach) : null), [doc, view.board, view.reach, issues]);
   useEffect(() => { if (root.current) applyTheme(theme, root.current); }, [theme]);
+  useEffect(() => { if (root.current) installTips(root.current.getRootNode() as Document | ShadowRoot, root.current); }, []);
   const counted = healthIssues(issues);
   const health = healthOf(counted);
 

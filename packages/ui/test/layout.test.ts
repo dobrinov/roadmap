@@ -801,3 +801,29 @@ describe('links between goals', () => {
   it('draws a short link across goals (and a freeze) as a line', () => expect(farOf(2)).toBeUndefined());
   it('turns a long one into chips', () => expect(farOf(16)).toBeDefined());
 });
+
+describe('launches that happen when ready', () => {
+  const HEAD = `plan "P"\ntoday 2026-12-02\nphase build "Build" blue solid required\nphase ga "GA" green milestone required\n`;
+  const segsOf = (src: string) => {
+    const d = parse(src);
+    const l = computeLayout(d, { ...expandedView(d), zoom: 'month' }, computeIssues(d));
+    return l.rows.flatMap((r) => r.segs);
+  };
+
+  it('meets the end of the bar it waits on', () => {
+    const segs = segsOf(`${HEAD}# G\n## A\nbuild Dec 7 .. Dec 18 a-build\nga when ready a-ga after a-build\n`);
+    const bar = segs.find((g) => g.kind === 'bar' && g.itemIds.includes('a-build'));
+    const ms = segs.find((g) => g.kind === 'ms' && g.itemId === 'a-ga');
+    expect(bar && ms && bar.kind === 'bar' && ms.kind === 'ms').toBe(true);
+    if (bar?.kind !== 'bar' || ms?.kind !== 'ms') return;
+    expect(ms.cx).toBe(bar.x + bar.w);
+  });
+
+  it('a dated launch on the same day stays at the start of its day', () => {
+    const segs = segsOf(`${HEAD}# G\n## A\nbuild Dec 7 .. Dec 18 a-build\nga Dec 18 a-ga after a-build\n`);
+    const bar = segs.find((g) => g.kind === 'bar' && g.itemIds.includes('a-build'));
+    const ms = segs.find((g) => g.kind === 'ms' && g.itemId === 'a-ga');
+    if (bar?.kind !== 'bar' || ms?.kind !== 'ms') throw new Error('missing marks');
+    expect(ms.cx).toBeLessThan(bar.x + bar.w);
+  });
+});

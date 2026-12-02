@@ -34,6 +34,7 @@ import { Welcome } from './Welcome';
 import { Updates } from './Updates';
 import { ClaudeChip, ClaudeSetupDialog } from './ClaudeSetup';
 import { type LogTab, LogPage } from './pages/LogPage';
+import { installTips } from './tips';
 import { UpdatePage } from './pages/UpdatePage';
 import { TeamPage } from './pages/TeamPage';
 import { meIn } from './pages/people';
@@ -172,6 +173,7 @@ function Workspace({ platform }: { platform: Platform }) {
   const connected = settings?.claude.state === 'ready';
   // The browser tab shows the plan's name, and follows a rename.
   useEffect(() => { if (doc?.title) document.title = doc.title; }, [doc?.title]);
+  useEffect(() => installTips(), []);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
   useEffect(() => {
