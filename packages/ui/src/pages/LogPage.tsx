@@ -35,7 +35,7 @@ function tally(entries: WeekEntry[]): string {
 }
 
 /**
- * The log page: the weekly updates (a card for each week) and the work log, as two tabs.
+ * The log page: the work log and the reports (a weekly update card for each week), as two tabs.
  *
  * The work log: what people delivered, what's in their way, what happened and what was decided, about the
  * roadmap's initiatives or about things that aren't on it, week by week. Date moves and milestones from the chart
@@ -159,15 +159,15 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
 
   return (
     <div className="page log-page">
-      <div className={`log-tabs-row${tab === 'log' ? ' narrow' : ''}`}>
-        <div className="log-tabs" role="tablist" aria-label="Weekly updates and log">
-          <button role="tab" id="tab-updates" aria-selected={tab === 'updates'} aria-controls="panel-updates" tabIndex={tab === 'updates' ? 0 : -1}
-            onClick={() => onTab('updates')} onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { onTab('log'); document.getElementById('tab-log')?.focus(); } }}>
-            Weekly updates <span className="tab-n">· {withUpdate}</span>
-          </button>
+      <div className="log-tabs-row">
+        <div className="log-tabs" role="tablist" aria-label="Log and reports">
           <button role="tab" id="tab-log" aria-selected={tab === 'log'} aria-controls="panel-log" tabIndex={tab === 'log' ? 0 : -1}
             onClick={() => onTab('log')} onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { onTab('updates'); document.getElementById('tab-updates')?.focus(); } }}>
             Log
+          </button>
+          <button role="tab" id="tab-updates" aria-selected={tab === 'updates'} aria-controls="panel-updates" tabIndex={tab === 'updates' ? 0 : -1}
+            onClick={() => onTab('updates')} onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { onTab('log'); document.getElementById('tab-log')?.focus(); } }}>
+            Reports <span className="tab-n">· {withUpdate}</span>
           </button>
         </div>
         {tab === 'log' && <button className="primary log-open" onClick={() => setLogging(true)}>Log</button>}

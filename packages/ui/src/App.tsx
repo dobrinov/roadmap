@@ -102,7 +102,7 @@ function Workspace({ platform }: { platform: Platform }) {
   const [multi, setMulti] = useState<string[]>([]);
   const [side, setSide] = useState<Side>(null);
   const [page, setPage] = useState<Page>('chart');
-  const [logTab, setLogTab] = useState<LogTab>('updates');
+  const [logTab, setLogTab] = useState<LogTab>('log');
   // A week's update opens over the weekly updates, like a card brought forward: `false` when closed.
   const [updateWeek, setUpdateWeek] = useState<number | undefined | false>(false);
   const openUpdate = (week?: number) => { setUpdateWeek(week); setLogTab('updates'); setPage('log'); };
