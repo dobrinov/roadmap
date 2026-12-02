@@ -20,6 +20,11 @@ function cut(text: string, n = 34): string {
 
 export interface ViewState {
   zoom: Zoom;
+  /**
+   * Instead of the chart, a board of what shipped, what's coming soon and what's later: `high` for leadership (with
+   * risks and freezes), `external` for customers (only their words). Unset: the chart, at `zoom`.
+   */
+  board?: 'high' | 'external';
   /** Vision ids that are expanded (default: everything except undecided). */
   collapsed: Record<string, boolean>;
   /** Groups not listed in `collapsed` start collapsed (the default in the app). */
@@ -217,7 +222,12 @@ export function toggleGroup(view: ViewState, visionId: string): ViewState {
 
 /** Switching zoom keeps which goals are open and which are folded. */
 export function setZoom(view: ViewState, zoom: Zoom): ViewState {
-  return zoom === view.zoom ? view : { ...view, zoom };
+  return zoom === view.zoom && !view.board ? view : { ...view, zoom, board: undefined };
+}
+
+/** Shows the high-level or external board instead of the chart; the chart keeps its zoom for when you come back. */
+export function setBoard(view: ViewState, board: 'high' | 'external'): ViewState {
+  return view.board === board ? view : { ...view, board };
 }
 
 /**

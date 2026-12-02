@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import type { Doc } from '@gantt/core';
+import { type Doc, computeIssues, docToday } from '@gantt/core';
+import { boardHtml, buildBoard, missingWords } from '../overview';
 import { type ExportPrefs, embedSnippet, exportHtml, exportSvg, loadExportPrefs, saveExportPrefs, sharedView, svgToPng } from '../export';
 import type { ViewState } from '../layout';
 import type { ExportKind, PlanFile, Platform } from '../platform';
@@ -50,6 +51,22 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
   const base = file.name.replace(/\.(roadmap|(plan|gantt)(space)?)$/i, '') + (selection ? '-selection' : '');
   const formats = selection ? FORMATS.filter((f) => f.kind === 'svg' || f.kind === 'png') : view.company ? FORMATS.filter((f) => f.kind !== 'js') : FORMATS;
   const current = FORMATS.find((f) => f.kind === kind)!;
+  // The high-level and external views export as a page of their own: for customers, nothing but what they may see.
+  const page = useMemo(() => {
+    if (!view.board || selection) return null;
+    const board = buildBoard(doc, computeIssues(doc), view.board, docToday(doc));
+    return {
+      board, missing: missingWords(board).length,
+      html: boardHtml(board, { title: doc.title ?? base, brand: doc.brand.name, logo, font: doc.brand.font }),
+    };
+  }, [doc, view.board, selection, base, logo]);
+  const savePage = async () => {
+    if (!page) return;
+    try {
+      const ok = await platform.saveExport(`${base}-${view.board === 'external' ? 'update' : 'overview'}.html`, 'html', page.html);
+      setStatus(ok ? 'Saved.' : '');
+    } catch (e) { setStatus(`Export failed: ${(e as Error).message}`); }
+  };
 
   const run = async () => {
     setStatus('Exporting…');
@@ -110,7 +127,16 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
             <div className="modal-foot"><button className="primary" onClick={onPresent}><Icon name="play" size={12} /> Present <kbd className="kbd on-dark">P</kbd></button></div>
           </>
         )}
-        {tab === 'export' && (<>
+        {tab === 'export' && page && (<>
+          <p className="muted small">{view.board === 'external'
+            ? 'One page for customers: what shipped, what’s coming soon and what’s later, in the words written for them. It carries nothing else from the plan, so it’s safe to send or post.'
+            : 'One page for leadership: what shipped, what’s coming soon and what’s later, with teams, dates, risks and freezes. For inside the company.'}</p>
+          {page.missing > 0 && <p className="small callout note">{page.missing} initiative{page.missing === 1 ? ' has' : 's have'} no description for customers, so {page.missing === 1 ? 'it is' : 'they are'} left out. Add one in its details, or mark it internal.</p>}
+          <iframe className="export-page" title="Preview" sandbox="" srcDoc={page.html} />
+          {status && <p className="small">{status}</p>}
+          <div className="modal-foot"><button className="primary" onClick={savePage}>Export page</button></div>
+        </>)}
+        {tab === 'export' && !page && (<>
         <div className="segmented wide" role="radiogroup" aria-label="Format">
           {formats.map((f) => <button key={f.kind} role="radio" aria-checked={kind === f.kind} aria-pressed={kind === f.kind} onClick={() => { set({ kind: f.kind }); setStatus(''); }}>{f.name}</button>)}
         </div>

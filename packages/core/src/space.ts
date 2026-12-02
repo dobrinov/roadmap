@@ -290,6 +290,10 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
       if (ini.blocked) head += ` blocked "${q(ini.blocked.reason)}"`;
       iniAt.set(out.length, { team: t.ref.id, id: ini.id });
       out.push(head);
+      // What it is and who may see it, so the high-level and external views of the company read the same as the team's.
+      if (ini.description) out.push(`> ${ini.description}`);
+      if (ini.public) out.push(`public "${q(ini.public)}"`);
+      if (ini.internal) out.push('internal');
       for (const it of ini.items) {
         const phase = phaseIdOf.get(`${t.ref.id}|${it.phase}`) ?? it.phase;
         const milestone = tdoc.phaseById.get(it.phase)?.style === 'milestone';

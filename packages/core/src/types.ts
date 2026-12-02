@@ -83,6 +83,13 @@ export interface Initiative {
   title: string;
   /** A short description: `> …` lines right under its heading. */
   description?: string;
+  /**
+   * What it means for customers, in their words (`public "…"` under its heading). The External view and customer
+   * presentations show this instead of the description; without it the item is held back from customers.
+   */
+  public?: string;
+  /** Never shown to customers (`internal` under its heading): the External view and customer decks leave it out. */
+  internal?: boolean;
   line: number;
   visionId: string;
   items: Item[];

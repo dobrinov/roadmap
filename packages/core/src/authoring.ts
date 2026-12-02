@@ -7,7 +7,7 @@ import { MONTHS, ymd } from './dates';
 import { alignItemLine, alignPhaseLine } from './align';
 import { earliestAfter, itemTitle } from './checks';
 import { formatRangeFor, formatWhen, keepDates, replaceLines, rewriteHeading, shiftItem, upsertDirective } from './edit';
-import { headingFlags, parse, slugify, tokenize } from './parse';
+import { audienceLine, headingFlags, parse, slugify, tokenize } from './parse';
 import { phaseLine } from './templates';
 import type { Doc, Freeze, Initiative, Item, Phase, PhaseStyle } from './types';
 
@@ -295,7 +295,7 @@ export function insertItem(doc: Doc, initiativeId: string, spec: NewItem): { tex
   const line = alignItemLine(d, -1, parts.join('  '), [whenAt, whenAt + when.length], ini.id);
   const later = ini.items.filter((i) => i.start > spec.start).sort((a, b) => a.line - b.line)[0];
   const last = ini.items.reduce<Item | undefined>((a, x) => (!a || x.line > a.line ? x : a), undefined);
-  const at = later ? later.line : last ? last.line + 1 + questionsUnder(d, last) : ini.line + 1 + descriptionLines(d, ini.line);
+  const at = later ? later.line : last ? last.line + 1 + questionsUnder(d, last) : ini.line + 1 + headerLines(d, ini.line);
   const lines = text.split(/\r?\n/);
   lines.splice(at, 0, line);
   return { text: lines.join('\n'), id };
@@ -360,6 +360,13 @@ function descriptionLines(doc: Doc, ln: number): number {
   return n;
 }
 
+/** How many lines straight after the heading on line `ln` describe it: `> …` lines and who may see it (`public`, `internal`). */
+function headerLines(doc: Doc, ln: number): number {
+  let n = 0;
+  for (let l = doc.lines[ln + 1]; l !== undefined && (l.trim().startsWith('>') || audienceLine(l)); l = doc.lines[ln + 1 + ++n]);
+  return n;
+}
+
 /**
  * Gives a goal (`@<id>`) or an initiative (`#<id>`) a short description, written as a `> …` line under its heading.
  * Empty or null removes it.
@@ -369,7 +376,28 @@ export function setDescription(doc: Doc, ref: string, description: string | null
   if (!target || target.line < 0 || !/^\s*#{1,2}\s/.test(doc.lines[target.line] ?? '')) throw new Error('That has no heading to describe');
   const text = (description ?? '').replace(/\s+/g, ' ').trim();
   const lines = doc.lines.slice();
-  lines.splice(target.line + 1, descriptionLines(doc, target.line), ...(text ? [`> ${text}`] : []));
+  // Who may see it (public, internal) stays where it is, after the new description.
+  const block = lines.slice(target.line + 1, target.line + 1 + headerLines(doc, target.line));
+  lines.splice(target.line + 1, block.length, ...(text ? [`> ${text}`] : []), ...block.filter((l) => audienceLine(l)));
+  return lines.join('\n');
+}
+
+/**
+ * Sets who outside the team sees an initiative: `public` is what it means for customers, in their words (empty or null
+ * removes it), `internal` keeps it from customers altogether. Both are written under its heading, after its description.
+ */
+export function setAudience(doc: Doc, initiativeId: string, patch: { public?: string | null; internal?: boolean }): string {
+  const ini = doc.initiatives.find((i) => i.id === initiativeId);
+  if (!ini || ini.line < 0 || !/^\s*##\s/.test(doc.lines[ini.line] ?? '')) throw new Error('That initiative has no heading');
+  const pub = patch.public === undefined ? ini.public : (patch.public ?? '').replace(/\s+/g, ' ').trim();
+  const internal = patch.internal ?? !!ini.internal;
+  const [, end] = blockOf(doc, ini.line, 2);
+  const lines = doc.lines.slice();
+  // Any public or internal lines in the initiative go; the new ones are written after its description.
+  for (let i = end; i > ini.line; i--) if (audienceLine(lines[i]!)) lines.splice(i, 1);
+  let at = ini.line + 1;
+  while (lines[at]?.trim().startsWith('>')) at++;
+  lines.splice(at, 0, ...(pub ? [`public "${pub.replace(/"/g, "'")}"`] : []), ...(internal ? ['internal'] : []));
   return lines.join('\n');
 }
 

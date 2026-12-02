@@ -73,11 +73,11 @@ const escapeScript = (s: string) => s.replace(/</g, '\\u003c').replace(/\u2028/g
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 /** The parts of the app's view an HTML export opens with: zoom, open rows, filters and plan headings. */
-export type SharedView = Pick<ViewState, 'zoom' | 'collapsed' | 'collapseByDefault' | 'hiddenPhases' | 'showDone' | 'attention' | 'sections' | 'company'>;
+export type SharedView = Pick<ViewState, 'zoom' | 'board' | 'collapsed' | 'collapseByDefault' | 'hiddenPhases' | 'showDone' | 'attention' | 'sections' | 'company'>;
 
 export function sharedView(view: ViewState): SharedView {
-  const { zoom, collapsed, collapseByDefault, hiddenPhases, showDone, attention, sections, company } = view;
-  return { zoom, collapsed, collapseByDefault, hiddenPhases, showDone, attention, sections, company };
+  const { zoom, board, collapsed, collapseByDefault, hiddenPhases, showDone, attention, sections, company } = view;
+  return { zoom, ...(board ? { board } : {}), collapsed, collapseByDefault, hiddenPhases, showDone, attention, sections, company };
 }
 
 /** What to keep out of the plan text an HTML file carries (anyone who opens it can read the text). */

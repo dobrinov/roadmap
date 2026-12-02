@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type Company, type Day, type Doc, type TeamRef, addInitiative, addVision, buildCompany, deleteInitiative, deleteItem, deleteVision, setItemLabel, renameVision, renameInitiative, moveVision, moveVisionBy, moveInitiative, moveInitiativeBy, moveItem, moveItemBy, setItemLane, setItemDates, addDependency, removeDependency, waitsOn, companyIssues, computeIssues, formatShort, insertItem,
   isSpacePath, itemTitle, parse, parseSpace, openBefore, replaceLines, setBlocked, setDone, setDoneWithBefore, setFixed, shiftItem,
-  splitCompanyId, teamIdFor, type DateMove, type DateMoveNote, describeDateChange, findDateMoves, findNewItems, logDateChanges, mergeDateMoves, whatWaitsOn,
+  setAudience, splitCompanyId, teamIdFor, docToday, type DateMove, type DateMoveNote, describeDateChange, findDateMoves, findNewItems, logDateChanges, mergeDateMoves, whatWaitsOn,
 } from '@gantt/core';
 import { LogAsk } from './LogAsk';
 import { Chart } from './Chart';
-import { computeLayout, defaultView, screenScale, setAllGroups, setZoom, toggleGroup, type ViewState, type Zoom } from './layout';
+import { computeLayout, defaultView, screenScale, setAllGroups, setBoard, setZoom, toggleGroup, type ViewState, type Zoom } from './layout';
+import { Board } from './Board';
+import { buildBoard } from './overview';
 import type { PlanFile, Platform, SaveMeta, Settings } from './platform';
 import { applyTheme, themeFor } from './theme';
 import { Icon } from './icons';
@@ -139,6 +141,7 @@ function Workspace({ platform }: { platform: Platform }) {
   /** Company view: each plan's goals together, under the plan's name. */
   const sections = useMemo(() => company?.plans.map((p) => ({ id: p.team, title: p.name, visionIds: p.visionIds })), [company]);
   const layout = useMemo(() => (doc ? computeLayout(doc, { ...view, scale, sections }, issues) : null), [doc, view, issues, scale, sections]);
+  const board = useMemo(() => (doc && view.board ? buildBoard(doc, issues, view.board, docToday(doc)) : null), [doc, view.board, issues]);
   const ghost = useMemo(() => (proposal ? parse(proposal.text) : null), [proposal]);
   const connected = settings?.claude.state === 'ready';
   // The browser tab shows the plan's name, and follows a rename.
@@ -463,6 +466,8 @@ function Workspace({ platform }: { platform: Platform }) {
       }
       const z: Record<string, Zoom> = { w: 'week', m: 'month', q: 'quarter' };
       if (z[e.key]) setView((v) => setZoom(v, z[e.key]!));
+      if (e.key === 'h') setView((v) => setBoard(v, 'high'));
+      if (e.key === 'e') setView((v) => setBoard(v, 'external'));
       if (e.key === 'd') setView((v) => ({ ...v, showDone: !v.showDone }));
       if (e.key === 'p') setModal('present');
       if (e.key === '/') { const el = document.getElementById('ask-input'); if (el) { e.preventDefault(); el.focus(); } }
@@ -504,9 +509,13 @@ function Workspace({ platform }: { platform: Platform }) {
   const problemErrors = company?.problems.filter((p) => p.severity !== 'warning').length ?? 0;
   const errors = healthOf(attention, problemErrors, problems - problemErrors).errors;
   const teamName = (id: string) => company?.teamNames.get(id) ?? id;
-  const zoomNames: Record<Zoom, [string, string]> = company
-    ? { week: ['Weeks', 'Every initiative with its phases (W)'], month: ['Months', 'One bar per initiative (M)'], quarter: ['Quarters', 'Teams and launches (Q)'] }
-    : { week: ['Weeks', 'Every phase on its own row (W)'], month: ['Months', 'Initiatives, phases on one line (M)'], quarter: ['Quarters', 'Goals and launches (Q)'] };
+  /** The detail switch: two charts for the team and R&D, two boards for leadership and customers. */
+  const details: Array<{ key: string; name: string; short: string; tip: string; on: boolean; pick: (v: ViewState) => ViewState }> = [
+    { key: 'week', name: 'Weeks', short: 'W', tip: company ? 'Every initiative with its phases (W)' : 'Every phase on its own row (W)', on: !view.board && view.zoom === 'week', pick: (v) => setZoom(v, 'week') },
+    { key: 'month', name: 'Months', short: 'M', tip: company ? 'One bar per initiative (M)' : 'Initiatives, phases on one line (M)', on: !view.board && view.zoom === 'month', pick: (v) => setZoom(v, 'month') },
+    { key: 'high', name: 'High level', short: 'H', tip: 'Shipped, coming soon and later, with risks and freezes: for leadership (H)', on: view.board === 'high', pick: (v) => setBoard(v, 'high') },
+    { key: 'external', name: 'External', short: 'E', tip: 'What customers see: only work described for them (E)', on: view.board === 'external', pick: (v) => setBoard(v, 'external') },
+  ];
 
   /** Comment box and quick actions for one item of a team's plan, in the company view's cards. */
   const itemActions = (target: { doc: Doc; path: string; text: string; localId: string; teamId?: string }) => {
@@ -783,10 +792,10 @@ function Workspace({ platform }: { platform: Platform }) {
               <button aria-pressed={!!view.attention} onClick={() => setView({ ...view, attention: true })}>Needs attention</button>
             </div>
           )}
-          <div className="segmented" role="group" aria-label="Zoom">
-            {(['week', 'month', 'quarter'] as Zoom[]).map((z) => (
-              <button key={z} aria-pressed={view.zoom === z} onClick={() => setView((v) => setZoom(v, z))} title={zoomNames[z][1]}>
-                <span className="hide-s">{zoomNames[z][0]}</span><span className="show-s">{z[0]!.toUpperCase()}</span>
+          <div className="segmented" role="group" aria-label="Detail">
+            {details.map((d) => (
+              <button key={d.key} aria-pressed={d.on} onClick={() => setView(d.pick)} title={d.tip}>
+                <span className="hide-s">{d.name}</span><span className="show-s">{d.short}</span>
               </button>
             ))}
           </div>
@@ -831,7 +840,27 @@ function Workspace({ platform }: { platform: Platform }) {
 
       <div className="body">
         <main className="main">
-          <Chart
+          {board ? (
+            <Board board={board} {...(company ? {
+              // The company view is read from the teams' plans: a card opens its team's plan there.
+              onOpen: (id: string) => {
+                const ini = doc.initiatives.find((i) => i.id === id);
+                const team = ini && company.teamOfVision.get(ini.visionId);
+                const own = team && company.teams.find((t) => t.ref.id === team)?.doc?.initiatives.find((i) => i.title === ini.title);
+                if (team) openTeam(team, own ? own.id : undefined);
+              },
+            } : {
+              onOpen: (id: string) => select(`#${id}`),
+              onAddWords: (id: string) => {
+                select(`#${id}`);
+                setTimeout(() => document.getElementById('f-ini-public')?.focus(), 60);
+              },
+              onKeepInternal: (id: string) => {
+                const ini = doc.initiatives.find((i) => i.id === id);
+                if (ini) change(setAudience(doc, id, { internal: true }), `${ini.title} is now kept from customers`);
+              },
+            })} />
+          ) : <Chart
             doc={doc} layout={layout} theme={theme} issues={issues} allDeps={allDeps}
             selected={selected} onSelect={select}
             onToggle={(id) => setView((v) => toggleGroup(v, id))}
@@ -855,7 +884,7 @@ function Workspace({ platform }: { platform: Platform }) {
               onQuestions: (t: string, m: string, id: string) => change(t, m, () => id),
               multi, onMulti: setMulti, onExportSelection: () => setModal('share-selection'), baseline: compare ? baseline : null,
             })}
-          />
+          />}
           {!company && (connected || proposal) && (
             <AskBar doc={doc} platform={platform} path={file.path} text={text} selected={selected} proposal={proposal} connected={connected}
               onProposal={propose} onApply={applyProposal} onDiscard={() => setProposal(null)} />

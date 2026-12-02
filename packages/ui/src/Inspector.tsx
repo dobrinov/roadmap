@@ -4,7 +4,7 @@ import {
   type Day, type Doc, type Initiative, type Issue, type Item, type LaneMode,
   addDependency, addInitiative, blockedItems, deleteInitiative, deleteItem, deleteVision, movableVisions, moveVisionBy, moveInitiativeBy, setItemLane, dependentsOf, docRange, docToday,
   formatShort, insertItem, isEvent, itemTitle, moveInitiative, openBefore, parse, readDate, removeDependency,
-  renameInitiative, renameVision, setBlocked, setDescription, setDone, setDoneWithBefore, setFixed, setInitiativeWindow, setItemBy, setItemDates,
+  renameInitiative, renameVision, setAudience, setBlocked, setDescription, setDone, setDoneWithBefore, setFixed, setInitiativeWindow, setItemBy, setItemDates,
   setItemLabel, setLanes, shiftItem, ymd, linkClash, waitsOn, whatWaitsOn,
 } from '@gantt/core';
 import { Icon } from './icons';
@@ -375,6 +375,21 @@ function InitiativePanel({ doc, ini, issues, commit, select, onOptions, onClose 
         <DescriptionField id="f-ini-about" value={ini.description ?? ''} placeholder="What it is and why it matters, in a sentence or two"
           onCommit={(t) => commit(setDescription(doc, `#${ini.id}`, t), t ? `Described ${ini.title}` : `Removed the description of ${ini.title}`, () => `#${ini.id}`)} />
       </div>
+      {ini.line >= 0 && (
+        <div className="field"><label htmlFor="f-ini-public">For customers</label>
+          {ini.internal ? (
+            <p className="small muted">Kept from customers: it never shows in the External view or customer presentations.</p>
+          ) : (
+            <DescriptionField id="f-ini-public" value={ini.public ?? ''} placeholder="What it means for them, in their words. No code names or dates."
+              onCommit={(t) => commit(setAudience(doc, ini.id, { public: t }), t ? `Wrote what ${ini.title} means for customers` : `Removed the customer description of ${ini.title}`, () => `#${ini.id}`)} />
+          )}
+          <label className="check small">
+            <input type="checkbox" checked={!!ini.internal}
+              onChange={(e) => commit(setAudience(doc, ini.id, { internal: e.target.checked }), e.target.checked ? `${ini.title} is now kept from customers` : `${ini.title} can be shown to customers`, () => `#${ini.id}`)} />
+            Internal only
+          </label>
+        </div>
+      )}
       {ini.maybe && (
         <div className="callout note"><b>Undecided</b>
           <span>{ini.maybe.text ? `Maybe ${ini.maybe.text}.` : 'No date yet.'} It stays out of the plan’s checks until you commit to it.</span>

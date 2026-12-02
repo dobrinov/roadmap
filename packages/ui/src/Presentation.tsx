@@ -8,6 +8,7 @@ import { computeLayout, isUndecidedVision, setZoom, toggleGroup, type ViewState,
 import type { Platform, Revision } from './platform';
 import type { Theme } from './theme';
 import { Icon } from './icons';
+import { type BoardCard, COLUMNS, buildBoard, missingWords, shareable } from './overview';
 import { PAGE_ROWS, RISK_ROWS, baselineRows, delivered, goalCount, keyDates, netMoves, paginate, pageTitle, rankRisks, spanText, teamOf } from './slides';
 
 interface Slide {
@@ -19,10 +20,38 @@ interface Slide {
   chart?: boolean;
 }
 
+/** Cards on one board slide. */
+const BOARD_CARDS = 6;
+
 const ZOOMS: Array<[Zoom, string, string]> = [['week', 'Weeks', 'W'], ['month', 'Months', 'M'], ['quarter', 'Quarters', 'Q']];
+
+/** Who the presentation is for: it decides how much detail the slides show. */
+export type Audience = 'team' | 'rnd' | 'leadership' | 'customers';
+
+export const AUDIENCES: Array<{ key: Audience; label: string; hint: string }> = [
+  { key: 'team', label: 'The team', hint: 'Every phase by week, risks, date changes and ideas not decided yet.' },
+  { key: 'rnd', label: 'R&D', hint: 'One line per initiative by month, key dates ahead and risks.' },
+  { key: 'leadership', label: 'Leadership', hint: 'Shipped, coming soon and later, with risks and release freezes.' },
+  { key: 'customers', label: 'Customers', hint: 'Only what’s ready for them, in the words written for them, by month. Nothing internal.' },
+];
+
+/** The slides that suit an audience. Each can still be switched on or off, except for customers. */
+export function forAudience(o: PresentOptions, audience: Audience): PresentOptions {
+  const none = { overview: false, visions: false, launches: false, risks: false, dateChanges: false, changes: false, undecided: false, board: false };
+  switch (audience) {
+    case 'team': return { ...o, ...none, audience, overview: true, visions: true, launches: true, risks: true, dateChanges: true, changes: true, undecided: true };
+    case 'rnd': return { ...o, ...none, audience, overview: true, visions: true, launches: true, risks: true, dateChanges: true };
+    case 'leadership': return { ...o, ...none, audience, board: true, risks: true };
+    case 'customers': return { ...o, ...none, audience, board: true };
+  }
+}
 
 /** What a presentation shows, chosen before it starts. */
 export interface PresentOptions {
+  /** Who it's for. */
+  audience: Audience;
+  /** Shipped, coming soon and later: a slide each (leadership and customers). */
+  board: boolean;
   /**
    * Where the presentation starts: today, some months back, the day this plan was last presented, or a picked date.
    * Shipped work and recorded date changes are counted from here.
@@ -51,7 +80,7 @@ export interface PresentOptions {
 }
 
 export const DEFAULT_PRESENT: PresentOptions = {
-  fromKind: 'months', shipped: 3, toKind: 'months', ahead: 6, aheadWeeks: 4,
+  audience: 'rnd', board: false, fromKind: 'months', shipped: 3, toKind: 'months', ahead: 6, aheadWeeks: 4,
   overview: true, visions: true, launches: true, risks: true, changes: true, undecided: false, dateChanges: true,
 };
 
@@ -130,6 +159,10 @@ function PresentSetup({ doc, hasBaseline, last, onStart, onCancel }: {
   const changesInWindow = doc.dateChanges.filter((c) => c.on >= win.from).length;
   const set = (patch: Partial<PresentOptions>) => setO((x) => ({ ...x, ...patch }));
   const hasUndecided = doc.initiatives.some((i) => i.maybe);
+  const customers = o.audience === 'customers';
+  // Dates only matter to the charts and lists; the boards always look three months back and ahead.
+  const dated = o.audience === 'team' || o.audience === 'rnd';
+  const missing = useMemo(() => (customers ? missingWords(buildBoard(doc, [], 'external', today)).length : 0), [customers, doc, today]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel(); };
@@ -138,6 +171,7 @@ function PresentSetup({ doc, hasBaseline, last, onStart, onCancel }: {
   }, [onCancel]);
 
   const checks: Array<{ key: keyof PresentOptions; label: string; hint: string; disabled?: boolean }> = [
+    { key: 'board', label: 'Shipped, coming soon and later', hint: 'A slide each, with descriptions, dates and risks' },
     { key: 'overview', label: 'Overview', hint: 'Every goal on one chart' },
     { key: 'visions', label: 'A slide per goal', hint: 'Its initiatives and phases' },
     { key: 'launches', label: 'Key dates ahead', hint: 'Launches, reviews and other one-day events' },
@@ -157,6 +191,19 @@ function PresentSetup({ doc, hasBaseline, last, onStart, onCancel }: {
         </div>
 
         <fieldset>
+          <legend>Who’s in the room?</legend>
+          <div className="segmented wrap" role="group" aria-label="Audience">
+            {AUDIENCES.map((a) => (
+              <button type="button" key={a.key} aria-pressed={o.audience === a.key} onClick={() => setO((x) => forAudience(x, a.key))}>{a.label}</button>
+            ))}
+          </div>
+          <p className="faint small">{AUDIENCES.find((a) => a.key === o.audience)!.hint}</p>
+          {customers && missing > 0 && (
+            <p className="small callout note">{missing} initiative{missing === 1 ? ' has' : 's have'} no description for customers, so {missing === 1 ? 'it is' : 'they are'} left out. Write one in its details, or mark it internal.</p>
+          )}
+        </fieldset>
+
+        {dated && <fieldset>
           <legend>Starting from</legend>
           <div className="segmented wrap" role="group">
             {last !== null && last < today && (
@@ -172,9 +219,9 @@ function PresentSetup({ doc, hasBaseline, last, onStart, onCancel }: {
             <input type="date" className="present-date" aria-label="Start date" value={o.fromDate ?? ''} max={formatIso(today)} onChange={(e) => set({ fromDate: e.target.value })} />
           )}
           <p className="faint small">{win.since ? `Charts start ${formatShort(win.from)}, and a slide lists what shipped ${win.since}.` : 'Charts start today. Shipped work is left out.'}</p>
-        </fieldset>
+        </fieldset>}
 
-        <fieldset>
+        {dated && <fieldset>
           <legend>Looking ahead</legend>
           <div className="segmented wrap" role="group">
             {[2, 4, 6].map((n) => (
@@ -190,9 +237,11 @@ function PresentSetup({ doc, hasBaseline, last, onStart, onCancel }: {
             <input type="date" className="present-date" aria-label="End date" value={o.toDate ?? ''} min={formatIso(today)} onChange={(e) => set({ toDate: e.target.value })} />
           )}
           <p className="faint small">{win.to < Number.MAX_SAFE_INTEGER ? `Up to ${formatLong(win.to)}. Work and key dates after that are left out.` : 'Everything that is planned.'}</p>
-        </fieldset>
+        </fieldset>}
 
-        <fieldset>
+        {customers ? (
+          <p className="faint small">A title slide, then what shipped, what’s coming soon and what’s later: only initiatives with a description for customers, by month. Teams, risks, freezes and internal work stay out.</p>
+        ) : <fieldset>
           <legend>Slides</legend>
           <div className="present-checks">
             {checks.map((c) => (
@@ -202,7 +251,7 @@ function PresentSetup({ doc, hasBaseline, last, onStart, onCancel }: {
               </label>
             ))}
           </div>
-        </fieldset>
+        </fieldset>}
 
         <div className="modal-foot">
           <button type="button" onClick={onCancel}>Cancel</button>
@@ -325,6 +374,11 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
   const span = spanText(Math.max(from, range.start), Math.min(to, range.end));
   // Company overview: one folded row per team, so every team fits on the slide.
   const teams = company && doc.sections?.length ? doc.sections.map((x, k) => ({ id: `team-${k + 1}`, title: x.title, visionIds: x.visionIds })) : undefined;
+  // Customers see only what's ready for them; leadership sees the same board with risks, teams and freezes.
+  const external = options.audience === 'customers';
+  const board = useMemo(() => (options.board || external ? buildBoard(fullDoc, issues, external ? 'external' : 'high', today) : null), [fullDoc, issues, options.board, external, today]);
+  /** The team gets every phase, week by week; everyone else one line per initiative. */
+  const goalZoom: Zoom = options.audience === 'team' ? 'week' : 'month';
 
   const chart = (onlyVision?: string, scale: Zoom = 'month') => (
     <SlideChart doc={doc} issues={issues} theme={theme} fitHeight={!onlyVision} start={{
@@ -343,8 +397,51 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
     }));
   };
 
+  /** Shipped, coming soon and later: a slide each (more when there are many), skipping empty ones. */
+  const boardSlides = (s: Slide[], mode: 'high' | 'external', cardsOf: (k: 'shipped' | 'soon' | 'later') => BoardCard[], freezes: string) => {
+    for (const col of COLUMNS) {
+      const cards = cardsOf(col.key);
+      if (!cards.length) continue;
+      const ext = mode === 'external';
+      const meta = ext ? col.externalHint : [col.hint, col.key === 'soon' && freezes ? `Release freezes: ${freezes}` : ''].filter(Boolean).join(' · ');
+      listSlides(s, `board-${col.key}`, ext ? col.external : col.title, cards, BOARD_CARDS, (page, title) => (
+        <div className="slide">
+          {head(title(ext ? col.external : col.title), meta)}
+          <div className={`slide-cards${ext ? ' external' : ''}`}>
+            {page.map((c) => (
+              <div key={c.id} className={`slide-card${c.status ? ` ${c.status.tone}` : ''}`}>
+                {c.whenText && <span className="when">{c.whenText}</span>}
+                <h3>{c.title}</h3>
+                {c.text && <p>{c.text}</p>}
+                {!ext && (c.team || c.status) && (
+                  <div className="slide-card-meta">{c.team && <span>{c.team}</span>}{c.status && <span className={`tone ${c.status.tone}`}>{c.status.text}</span>}</div>
+                )}
+                {c.notes.map((n) => <p key={n} className="note">{n}</p>)}
+              </div>
+            ))}
+          </div>
+        </div>
+      ));
+    }
+  };
+
   const slides: Slide[] = useMemo(() => {
     const s: Slide[] = [];
+    if (external) {
+      s.push({
+        key: 'title',
+        label: 'Intro',
+        render: () => (
+          <div className="slide title-slide">
+            {logo && <img src={logo} alt="" className="slide-logo" />}
+            <h1>What’s new and what’s next</h1>
+            <p className="muted">{[doc.brand.name, `Product update · ${formatLong(today)}`].filter(Boolean).join(' · ')}</p>
+          </div>
+        ),
+      });
+      if (board) boardSlides(s, board.mode, (k) => shareable(board[k]), '');
+      return s;
+    }
     s.push({
       key: 'title',
       label: 'Intro',
@@ -363,7 +460,8 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
         </div>
       ),
     });
-    listSlides(s, 'shipped', 'Shipped', shipped, PAGE_ROWS, (page, title) => (
+    // The board has its own Shipped slide.
+    if (!board) listSlides(s, 'shipped', 'Shipped', shipped, PAGE_ROWS, (page, title) => (
       <div className="slide">
         {head(title('What we delivered'), `${shipped.length} finished ${since}`)}
         <div className="slide-list">
@@ -377,6 +475,10 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
         </div>
       </div>
     ));
+    if (board) {
+      const freezes = board.freezes.map((f) => `${f.name}, ${formatShort(f.start)} – ${formatShort(f.end)}`).join(' · ');
+      boardSlides(s, board.mode, (k) => board[k], freezes);
+    }
     if (options.overview && visions.length) {
       s.push({ key: 'overview', label: 'Overview', chart: true, render: () => <div className="slide">{head('At a glance', `${span} · ${teams ? `${teams.length} team${teams.length === 1 ? '' : 's'} · ` : ''}${goalsText}`)}{chart(undefined, 'quarter')}</div> });
     }
@@ -391,7 +493,7 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
           render: () => (
             <div className="slide">
               {head(v.title, <>{planOf(v.id) && <span>{planOf(v.id)}</span>}<span className={`tone ${st.tone}`}>{st.text}</span>{dates && <span>{dates}</span>}<span>{committed} initiative{committed === 1 ? '' : 's'}</span></>)}
-              {chart(v.id, 'month')}
+              {chart(v.id, goalZoom)}
             </div>
           ),
         });
@@ -473,7 +575,7 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, onExit, company, op
       });
     }
     return s;
-  }, [doc, issues, theme, logo, baseline, options, shipped, zoom]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [doc, issues, theme, logo, baseline, options, shipped, zoom, board]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

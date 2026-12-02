@@ -38,6 +38,19 @@ export function tokenize(line: string): Token[] {
   return out;
 }
 
+/**
+ * Lines that say who may see an initiative, written under its heading: `public "what it means for customers"` and
+ * `internal`. A plan may have phases called `public` or `internal`: their lines have a date, not quoted text, after the word.
+ */
+export function audienceLine(line: string): 'public' | 'internal' | null {
+  const toks = tokenize(line);
+  const head = toks[0];
+  if (!head || head.quoted) return null;
+  if (head.text === 'public' && toks[1]?.quoted) return 'public';
+  if (head.text === 'internal' && toks.length === 1) return 'internal';
+  return null;
+}
+
 export const KEYWORDS = new Set(['after', 'by', 'done', 'maybe', 'fixed', 'lane', 'draft', 'accepted']);
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/i;
 const REF_RE = /^[a-z0-9][a-z0-9-]*(:[a-z0-9][a-z0-9-]*)?$/i;
@@ -367,7 +380,9 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
       else if (t) describing.description = describing.description ? `${describing.description} ${t}` : t;
       return;
     }
-    describing = undefined;
+    // Who may see it is written with the description, so `> …` lines may come before or after it.
+    const audience = audienceLine(raw);
+    if (!audience) describing = undefined;
     const heading = /^(#{1,2})\s+(.*)$/.exec(trimmed);
     if (heading) {
       const level = heading[1]!.length;
@@ -423,6 +438,19 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     }
     const toks = tokenized[ln]!;
     const head = toks[0]!;
+    if (audience) {
+      if (!initiative || initiative.line < 0) {
+        diag(ln, audience === 'public'
+          ? 'public "…" goes under an initiative (##): what it means for customers, e.g. public "Get paid out in minutes"'
+          : 'internal goes under an initiative (##): it keeps the initiative out of what customers see', 'warning');
+      } else if (audience === 'internal') initiative.internal = true;
+      else {
+        const t = toks[1]!.text.replace(/\s+/g, ' ').trim();
+        if (t) initiative.public = initiative.public ? `${initiative.public} ${t}` : t;
+        if (toks.length > 2) diag(ln, `public: didn't understand "${toks.slice(2).map((x) => x.text).join(' ')}". Put the whole text in one pair of quotes`, 'warning');
+      }
+      return;
+    }
     if (head.text === 'section' && !head.quoted) {
       if (toks[1]?.text) { sections.push({ title: toks[1].text, visionIds: [], line: ln }); freezeScope = { section: sections[sections.length - 1]! }; }
       else diag(ln, 'section needs a name, e.g. section "Payments"');

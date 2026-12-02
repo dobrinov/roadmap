@@ -81,6 +81,33 @@ A goal or an initiative can have a short description, on a `>` line right under 
 
 Hover a goal's or an initiative's name on the chart to read it; write or change it in the side panel (click the name).
 
+An initiative can also say what it means for customers, and whether they may see it at all, on lines under its heading:
+
+```
+## Instant payouts
+> Payouts in minutes on any day, built on the new ledger.
+public "Get paid out in minutes, any day of the week."
+## Fraud rules v2
+> Rules retrained on each merchant's chargebacks.
+internal
+```
+
+- `public "…"` is the description for customers, in their words. The **External** view and customer presentations show it instead of the `>` description. An initiative without one is left out there, and the person editing the plan is asked to write one.
+- `internal` keeps an initiative from customers altogether. Undecided (`maybe`) initiatives are never shown to customers either.
+
+In the app, write both in the side panel ("For customers" and "Internal only").
+
+### Who's looking: Weeks, Months, High level, External
+
+The switch at the top of the plan sets how much detail it shows:
+
+- **Weeks**: every phase on its own row, by week. For the team building it.
+- **Months**: one line per initiative, by month. For the wider R&D department.
+- **High level**: Shipped (last three months), Coming soon (next three months) and Later, one card per initiative with its description, team, date and anything at risk, plus the launches and release freezes ahead. For leadership.
+- **External**: the same three columns for customers: only initiatives with a `public` description, by month, with nothing internal, undecided, at risk or frozen. Share › Export saves it as one HTML page that carries nothing else from the plan.
+
+Share › Present asks who's in the room (the team, R&D, leadership or customers) and picks the slides to match.
+
 - `# Title` starts a **vision**, a long-term goal.
 - `## Title` starts an **initiative**, a way of reaching the vision. Initiatives can overlap in time.
 - `## Title maybe Jan .. Mar` is an **undecided** initiative with a rough window. Use `## Title maybe` when there's no date at all.
