@@ -33,16 +33,17 @@ import { Presentation } from './Presentation';
 import { Welcome } from './Welcome';
 import { Updates } from './Updates';
 import { ClaudeChip, ClaudeSetupDialog } from './ClaudeSetup';
-import { LogPage } from './pages/LogPage';
+import { type LogTab, LogPage } from './pages/LogPage';
 import { UpdatePage } from './pages/UpdatePage';
 import { TeamPage } from './pages/TeamPage';
 import { meIn } from './pages/people';
 import { readTeam } from '@gantt/core';
 
-/** The plan's pages: the chart, the work log, the weekly update and the team. */
+/** The plan's pages: the chart, the work log (with the weekly updates), one week's update, and the team. */
 type Page = 'chart' | 'log' | 'update' | 'team';
+/** The header's pages. A week's update opens from the log, and its page counts as the log's. */
 const PAGES: Array<{ key: Page; name: string }> = [
-  { key: 'chart', name: 'Chart' }, { key: 'log', name: 'Log' }, { key: 'update', name: 'Update' }, { key: 'team', name: 'Team' },
+  { key: 'chart', name: 'Chart' }, { key: 'log', name: 'Log' }, { key: 'team', name: 'Team' },
 ];
 
 /** Side panels beside the chart. Details for the selection open there too, when nothing else is open. */
@@ -101,6 +102,9 @@ function Workspace({ platform }: { platform: Platform }) {
   const [multi, setMulti] = useState<string[]>([]);
   const [side, setSide] = useState<Side>(null);
   const [page, setPage] = useState<Page>('chart');
+  const [logTab, setLogTab] = useState<LogTab>('updates');
+  const [updateWeek, setUpdateWeek] = useState<number | undefined>(undefined);
+  const openUpdate = (week?: number) => { setUpdateWeek(week); setLogTab('updates'); setPage('update'); };
   const [modal, setModal] = useState<Modal>(null);
   const [customiseTab, setCustomiseTab] = useState<CustomiseTab>('process');
   /** The freeze clicked on the chart, opened in Customise › Timeline. */
@@ -218,7 +222,7 @@ function Workspace({ platform }: { platform: Platform }) {
     setAllDeps(!!saved.allDeps);
     setCompare(!spaceFile && !!saved.compare);
     // Back on the page it was left on (chart, log, update or team); the company view only has the chart.
-    setPage(!spaceFile && !opts.focusInitiative && PAGES.some((p) => p.key === saved.page) ? (saved.page as Page) : 'chart');
+    setPage(!spaceFile && !opts.focusInitiative && (PAGES.some((p) => p.key === saved.page) || saved.page === 'update') ? (saved.page as Page) : 'chart');
     if (spaceFile) setView(withSaved({ zoom: 'month', collapsed: {}, collapseByDefault: true, hiddenPhases: {}, company: true }, saved));
     else {
       const d = parse(f.text);
@@ -816,7 +820,7 @@ function Workspace({ platform }: { platform: Platform }) {
           {!company && (
             <nav className="segmented pages-nav" aria-label="Pages">
               {PAGES.map((p) => (
-                <button key={p.key} aria-pressed={page === p.key} onClick={() => setPage(p.key)} title={p.name}>
+                <button key={p.key} aria-pressed={page === p.key || (p.key === 'log' && page === 'update')} onClick={() => setPage(p.key)} title={p.name}>
                   {p.name}
                 </button>
               ))}
@@ -879,11 +883,12 @@ function Workspace({ platform }: { platform: Platform }) {
       <div className="body">
         <main className="main">
           {!onChart && page === 'log' ? (
-            <LogPage doc={doc} path={file.path} platform={platform} settings={settings}
-              commit={(t, m) => void commit(t, { author: 'you', source: 'log', message: m })} onWriteUpdate={() => setPage('update')} />
+            <LogPage doc={doc} path={file.path} platform={platform} settings={settings} issues={issues} font={theme.font} logo={logo}
+              tab={logTab} onTab={setLogTab} onOpenUpdate={openUpdate}
+              commit={(t, m) => void commit(t, { author: 'you', source: 'log', message: m })} />
           ) : !onChart && page === 'update' ? (
-            <UpdatePage key={file.path} doc={doc} path={file.path} platform={platform} issues={issues} connected={connected} font={theme.font} logo={logo}
-              commit={(t, m) => void commit(t, { author: 'you', source: 'update', message: m })} onOpenLog={() => setPage('log')} onConnectClaude={() => setModal('claude')} />
+            <UpdatePage key={`${file.path}:${updateWeek ?? ''}`} startWeek={updateWeek} onBack={() => { setLogTab('updates'); setPage('log'); }} doc={doc} path={file.path} platform={platform} issues={issues} connected={connected} font={theme.font} logo={logo}
+              commit={(t, m) => void commit(t, { author: 'you', source: 'update', message: m })} onOpenLog={() => { setLogTab('log'); setPage('log'); }} onConnectClaude={() => setModal('claude')} />
           ) : !onChart && page === 'team' ? (
             <TeamPage doc={doc} path={file.path} platform={platform}
               commit={(t, m) => void commit(t, { author: 'you', source: 'team', message: m })} onPresent={() => setModal('present')} />

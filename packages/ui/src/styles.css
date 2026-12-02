@@ -1056,3 +1056,33 @@ body.panning, body.panning * { cursor: grabbing !important; user-select: none; }
 @keyframes focus-zoom { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: none; } }
 @keyframes focus-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .focus-modal, .focus-backdrop { animation: none; } }
+/* The focus view is about one phase, and its card names the initiative: no column of names, the chart gets the width. */
+.focus-chart .chart-labels { display: none; }
+
+/* ── Log page: weekly updates and the log as tabs ─────────────────────────── */
+.log-tabs { display: flex; gap: 24px; width: calc(100% - 48px); max-width: 1192px; margin: 16px auto 0; border-bottom: 1px solid var(--line); }
+.log-tabs [role="tab"] { border: 0; border-radius: 0; background: transparent; padding: 10px 0; margin-bottom: -1px; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; }
+.log-tabs [role="tab"]:hover:not(:disabled) { background: transparent; color: var(--text); }
+.log-tabs [role="tab"][aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
+.tab-n { font-weight: 500; color: var(--muted); }
+.wu-wrap { padding: 24px 24px 120px; max-width: 1240px; margin: 0 auto; }
+.wu { display: flex; flex-direction: column; gap: 16px; }
+.wu-head { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 16px; }
+.wu-head h1 { margin: 0; font-size: 20px; }
+.wu-head p { margin: 4px 0 0; }
+.wu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.wu-card { display: flex; flex-direction: column; padding: 0; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; min-height: 230px; font: inherit; color: inherit; align-items: stretch; justify-content: flex-start; gap: 0; }
+button.wu-card:hover:not(:disabled) { background: var(--surface); border-color: var(--faint); }
+.wu-card.none { border: 1.5px dashed var(--line); background: transparent; }
+.wu-pic { height: 168px; background: var(--hover); padding: 14px 16px 0; overflow: hidden; }
+.wu-sheet { height: 100%; overflow: hidden; border-radius: 6px 6px 0 0; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); background: #fff; }
+.wu-sheet img { display: block; width: 100%; height: auto; }
+.wu-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; }
+.wu-foot { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.wu-card.none .wu-foot { border-top: 1.5px dashed var(--line); }
+.wu-foot .grow { min-width: 0; display: flex; flex-direction: column; }
+.wu-foot b { font-size: 14px; font-weight: 600; }
+.wu-chip { flex: none; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 99px; }
+.wu-chip.sent { background: var(--ok-soft); color: var(--ok); }
+.wu-chip.draft { background: var(--hover); color: var(--muted); }
+.update-back { margin-right: 8px; display: inline-flex; align-items: center; gap: 4px; }

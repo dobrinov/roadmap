@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
-  type Doc, type NoteKind, type WeekEntry, addNote, dayLabel, docToday, readNotes, readTeam, removeNote, setNote, weekEntries, weekLabel, weekOf,
+  type Doc, type Issue, type NoteKind, type WeekEntry, addNote, dayLabel, docToday, readNotes, readTeam, removeNote, setNote, weekEntries, weekLabel, weekOf,
 } from '@gantt/core';
 import type { Platform, Settings } from '../platform';
 import { Icon } from '../icons';
 import { Avatar, meIn, nameOf, usePhotos } from './people';
+import { WeeklyUpdates, updateWeeks } from './WeeklyUpdates';
+
+export type LogTab = 'updates' | 'log';
 
 /** What someone logs, put the way they'd say it. */
 const KINDS: Array<{ kind: NoteKind; chip: string; verb: string; placeholder: string; connector: string }> = [
@@ -27,13 +30,18 @@ const FILTERS: Array<{ id: string; label: string; kinds: string[] | null }> = [
 const STARTER_TOPICS = ['Incidents', 'Team', 'Operations', 'Other work'];
 
 /**
+ * The log page: the weekly updates (a card for each week) and the work log, as two tabs.
+ *
  * The work log: what people delivered, what's in their way, what happened and what was decided, about the
  * roadmap's initiatives or about things that aren't on it. Date moves and milestones from the chart show here too.
  */
-export function LogPage({ doc, path, platform, settings, commit, onWriteUpdate }: {
+export function LogPage({ doc, path, platform, settings, issues, font, logo, tab, onTab, commit, onOpenUpdate }: {
   doc: Doc; path: string; platform: Platform; settings: Settings | null;
+  issues: Issue[]; font: string; logo: string | null;
+  tab: LogTab; onTab: (tab: LogTab) => void;
   commit: (text: string, message: string) => void;
-  onWriteUpdate: () => void;
+  /** Opens a week's update (this week's when left out). */
+  onOpenUpdate: (week?: number) => void;
 }) {
   const team = useMemo(() => readTeam(doc), [doc]);
   const photos = usePhotos(platform, path, team.people);
@@ -97,10 +105,28 @@ export function LogPage({ doc, path, platform, settings, commit, onWriteUpdate }
   };
   const openProblems = notes.filter((n) => n.kind === 'problem' && !n.resolved).length;
   const isThisWeek = week === weekOf(today);
+  const weeks = useMemo(() => updateWeeks(doc, path), [doc, path]);
+  const loggedNow = useMemo(() => weekEntries(doc, weekOf(today)).length, [doc, today]);
+  const withUpdate = weeks.filter((w) => w.state !== 'none').length;
 
   return (
     <div className="page log-page">
-      <div className="page-cols">
+      <div className="log-tabs" role="tablist" aria-label="Weekly updates and log">
+        <button role="tab" id="tab-updates" aria-selected={tab === 'updates'} aria-controls="panel-updates" tabIndex={tab === 'updates' ? 0 : -1}
+          onClick={() => onTab('updates')} onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { onTab('log'); document.getElementById('tab-log')?.focus(); } }}>
+          Weekly updates <span className="tab-n">· {withUpdate}</span>
+        </button>
+        <button role="tab" id="tab-log" aria-selected={tab === 'log'} aria-controls="panel-log" tabIndex={tab === 'log' ? 0 : -1}
+          onClick={() => onTab('log')} onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { onTab('updates'); document.getElementById('tab-updates')?.focus(); } }}>
+          Log <span className="tab-n">· {loggedNow} this week</span>
+        </button>
+      </div>
+      {tab === 'updates' ? (
+        <div className="wu-wrap" role="tabpanel" id="panel-updates" aria-labelledby="tab-updates">
+          <WeeklyUpdates doc={doc} path={path} issues={issues} font={font} logo={logo} weeks={weeks} onOpen={onOpenUpdate} />
+        </div>
+      ) : (
+      <div className="page-cols" role="tabpanel" id="panel-log" aria-labelledby="tab-log">
         <div className="page-main">
           <section className="log-compose" aria-label="Log something">
             <div className="log-kinds" role="group" aria-label="What are you logging?">
@@ -244,7 +270,7 @@ export function LogPage({ doc, path, platform, settings, commit, onWriteUpdate }
               {count(['delivered'])} delivered, {count(['problem'])} problem{count(['problem']) === 1 ? '' : 's'} logged
               {openProblems ? ` (${openProblems} open in all)` : ''}, {count(['moved', 'reached'])} date change{count(['moved', 'reached']) === 1 ? '' : 's'} and milestone{count(['moved', 'reached']) === 1 ? '' : 's'}.
             </p>
-            <button className="link strong" onClick={onWriteUpdate}>Write this week’s update →</button>
+            <button className="link strong" onClick={() => onOpenUpdate(isThisWeek ? undefined : week)}>{isThisWeek ? 'Write this week’s update →' : 'Open this week’s update →'}</button>
           </section>
           <section className="rail-list">
             <h3>Initiatives</h3>
@@ -276,6 +302,7 @@ export function LogPage({ doc, path, platform, settings, commit, onWriteUpdate }
           )}
         </aside>
       </div>
+      )}
     </div>
   );
 }

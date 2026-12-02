@@ -364,7 +364,8 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer, onJu
             ),
           };
         }
-        let label = hot && direct(d) && d.mid ? slackText(d) : null;
+        // Finished work needs no label: its grey bar says so, and the label would only cover the next bar's name.
+        let label = hot && direct(d) && d.mid && !d.done ? slackText(d) : null;
         const w = label ? (label.length * 5.6 + 10) * k : 0;
         // Lines that share a stretch would stack their labels: the first one placed there stays, the phase card lists them all.
         if (label && d.mid) {

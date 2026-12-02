@@ -16,7 +16,7 @@ const KIND_LABEL: Record<string, string> = {
 
 /** The draft of a week's update is kept on this computer until it's sent (the plan only records what was sent). */
 const draftKey = (path: string, week: number) => `roadmap:update:${path}:${week}`;
-function loadDraft(path: string, week: number): UpdateDraft | null {
+export function loadDraft(path: string, week: number): UpdateDraft | null {
   try {
     const d = JSON.parse(localStorage.getItem(draftKey(path, week)) ?? 'null') as UpdateDraft | null;
     return d && d.week === week && Array.isArray(d.sections) && Array.isArray(d.asks) ? d : null;
@@ -38,14 +38,17 @@ interface Message { who: 'you' | 'claude'; text: string; proposal?: UpdateDraft;
  * Builds the weekly update from the work log: pick what goes in, edit every line, group and order it, set each
  * initiative's status, and ask Claude for help. Then copy it as text, save it as a picture, and mark it sent.
  */
-export function UpdatePage({ doc, path, platform, issues, connected, font, logo, commit, onOpenLog, onConnectClaude }: {
+export function UpdatePage({ doc, path, platform, issues, connected, font, logo, startWeek, commit, onOpenLog, onBack, onConnectClaude }: {
   doc: Doc; path: string; platform: Platform; issues: Issue[]; connected: boolean; font: string; logo: string | null;
+  /** The week to open (this week when left out). */
+  startWeek?: number;
+  onBack: () => void;
   commit: (text: string, message: string) => void;
   onOpenLog: () => void;
   onConnectClaude: () => void;
 }) {
   const today = docToday(doc);
-  const [week, setWeek] = useState(() => weekOf(today));
+  const [week, setWeek] = useState(() => startWeek ?? weekOf(today));
   const entries = useMemo(() => weekEntries(doc, week), [doc, week]);
   const byKey = useMemo(() => new Map(entries.map((e) => [e.key, e] as const)), [entries]);
   const team = useMemo(() => readTeam(doc), [doc]);
@@ -199,13 +202,15 @@ export function UpdatePage({ doc, path, platform, issues, connected, font, logo,
   const markSent = () => {
     const statuses: Record<string, UpdateStatus> = {};
     for (const s of draft.sections) if (s.initiativeId && draft.statuses[s.initiativeId]) statuses[s.initiativeId] = draft.statuses[s.initiativeId]!;
-    commit(addSent(doc, { on: today, headline: draft.headline, statuses }), `Sent the weekly update for ${weekLabel(week)}`);
+    // An earlier week's update is filed under that week (its Friday), so the weeks show which have one.
+    commit(addSent(doc, { on: isThisWeek ? today : week + 4, headline: draft.headline, statuses }), `Sent the weekly update for ${weekLabel(week)}`);
     flash('Marked as sent. Next week’s update shows what changed since.');
   };
 
   return (
     <div className="page update-page">
       <div className="update-bar">
+        <button className="link small update-back" onClick={onBack}><Icon name="left" size={12} /> Weekly updates</button>
         <div className="week-nav">
           <button className="icon-btn" aria-label="Previous week" onClick={() => setWeek(week - 7)}><Icon name="left" size={14} /></button>
           <div>
