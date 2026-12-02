@@ -1,4 +1,6 @@
 :root {
+  /* One content width for every page under the toolbar; the toolbar itself always spans the window. */
+  --page-w: 1152px;
   --bg: #fff; --surface: #fff; --raised: #fafaf9; --text: #18181b; --muted: #52525b; --faint: #a1a1aa;
   --line: #ececec; --grid: #f4f4f5; --hover: #f4f4f5; --accent: #18181b; --accent-text: #fff;
   --risk: #dc2626; --risk-soft: #fef2f2; --watch: #d97706; --watch-soft: #fffbeb; --ok: #16a34a; --ok-soft: #f0fdf4;
@@ -604,10 +606,10 @@ input.invalid { border-color: var(--risk); }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fade-in { to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: fade-in 0.2s ease 0.15s forwards; } }
-.welcome { height: 100%; overflow: auto; padding: 0 20px 64px; -webkit-app-region: drag; }
-.welcome-inner { width: min(860px, 100%); margin: 0 auto; display: flex; flex-direction: column; -webkit-app-region: no-drag; }
-.welcome-top { display: flex; align-items: center; gap: 8px; height: 60px; }
-.desktop.mac .welcome-top { padding-left: 72px; }
+.welcome { height: 100%; overflow: auto; padding: 0 0 64px; display: flex; flex-direction: column; }
+.welcome-inner { width: 100%; max-width: calc(var(--page-w) + 48px); padding: 0 24px; margin: 0 auto; display: flex; flex-direction: column; -webkit-app-region: no-drag; }
+.topbar.welcome-top { justify-content: flex-start; gap: 8px; padding-left: 20px; min-height: 51px; }
+.welcome-top button { -webkit-app-region: no-drag; }
 .welcome-name { font-size: 15px; font-weight: 600; margin-left: 4px; }
 .hero { padding: 48px 0 8px; display: flex; flex-direction: column; gap: 10px; }
 .hero h1 { font-size: 34px; line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
@@ -804,13 +806,14 @@ body.dragging-card, body.dragging-card * { cursor: grabbing !important; user-sel
 
 /* High level and External: Shipped, Coming soon, Later */
 .board { flex: 1; min-width: 0; overflow: auto; padding: 20px 24px 110px; display: flex; flex-direction: column; gap: 20px; }
-.board-about { margin: 0; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.board > * { width: 100%; max-width: var(--page-w); margin-left: auto; margin-right: auto; }
+.board-about { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .board-about b { color: var(--text); font-weight: 600; }
 .board-reach { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
 .board-reach input { width: 140px; accent-color: var(--text); }
 .board-reach b { min-width: 70px; }
 .board-missing { background: var(--watch-soft); color: var(--watch); border-radius: 99px; padding: 2px 9px; font-weight: 600; }
-.board-strip { border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px 12px; max-width: 1280px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+.board-strip { border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px 12px; }
 .board-strip-head { display: flex; gap: 10px; align-items: baseline; font-size: 12px; margin-bottom: 8px; }
 .board-track { position: relative; }
 .board-axis { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
@@ -828,7 +831,7 @@ body.dragging-card, body.dragging-card * { cursor: grabbing !important; user-sel
 .board-launch.risk i { background: var(--risk); }
 .board-launch span { position: absolute; font-size: 11px; line-height: 14px; color: var(--muted); white-space: nowrap; background: var(--surface); padding: 0 2px; border-radius: 3px; }
 .board-launch.watch span { color: var(--watch); } .board-launch.risk span { color: var(--risk); }
-.board-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; align-items: start; max-width: 1280px; width: 100%; margin: 0 auto; }
+.board-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; align-items: start; }
 .board-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .board-col h2 { margin: 0 0 2px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .board-col h2 small { font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 12px; }
@@ -975,7 +978,7 @@ button.link.add-line { align-self: flex-start; gap: 4px; margin: 2px 0 0 12px; }
 .claude-ask input { min-width: 0; }
 
 /* Team */
-.team-page { padding: 24px 24px 120px; display: flex; flex-direction: column; gap: 20px; max-width: 1200px; margin: 0 auto; width: 100%; }
+.team-page { padding: 24px 24px 120px; display: flex; flex-direction: column; gap: 20px; max-width: calc(var(--page-w) + 48px); margin: 0 auto; width: 100%; }
 .team-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
 .team-head p { margin-top: 4px; max-width: 640px; line-height: 1.5; }
 .pill.dashed { border-style: dashed; color: var(--muted); }
@@ -1029,11 +1032,11 @@ body.panning, body.panning * { cursor: grabbing !important; user-select: none; }
 .focus-chart .chart-labels { display: none; }
 
 /* ── Log page: the log and the reports as tabs ─────────────────────────── */
-.log-tabs { display: flex; gap: 24px; width: calc(100% - 48px); max-width: 1192px; margin: 16px auto 0; border-bottom: 1px solid var(--line); }
+.log-tabs { display: flex; gap: 24px; width: calc(100% - 48px); max-width: var(--page-w); margin: 16px auto 0; border-bottom: 1px solid var(--line); }
 .log-tabs [role="tab"] { border: 0; border-radius: 0; background: transparent; padding: 10px 0; margin-bottom: -1px; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; }
 .log-tabs [role="tab"]:hover:not(:disabled) { background: transparent; color: var(--text); }
 .log-tabs [role="tab"][aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
-.wu-wrap { padding: 24px 24px 120px; max-width: 760px; margin: 0 auto; box-sizing: border-box; }
+.wu-wrap { width: 100%; padding: 24px 24px 120px; max-width: calc(var(--page-w) + 48px); margin: 0 auto; }
 .wu { display: flex; flex-direction: column; gap: 16px; }
 .wu-head { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 16px; }
 .wu-head h1 { margin: 0; font-size: 20px; }
@@ -1060,10 +1063,10 @@ button.wu-card:hover:not(:disabled) { background: var(--surface); border-color: 
 .update-close { margin-left: 4px; }
 
 /* The work log: one column, a block per week, logging in a dialog. */
-.log-tabs-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; width: calc(100% - 48px); max-width: 712px; margin: 16px auto 0; border-bottom: 1px solid var(--line); }
+.log-tabs-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; width: calc(100% - 48px); max-width: var(--page-w); margin: 16px auto 0; border-bottom: 1px solid var(--line); }
 .log-tabs-row .log-tabs { width: auto; max-width: none; margin: 0; border-bottom: 0; }
 .log-open { margin-bottom: 8px; min-height: 36px; padding: 0 18px; }
-.log-col { width: 100%; max-width: 760px; margin: 0 auto; padding: 24px 24px 120px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; }
+.log-col { width: 100%; max-width: calc(var(--page-w) + 48px); margin: 0 auto; padding: 24px 24px 120px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; }
 .log-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .log-about-filter { width: 260px; max-width: 100%; }
 .log-empty { padding: 48px 24px; text-align: center; border: 1px dashed var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; }

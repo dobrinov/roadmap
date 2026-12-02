@@ -66,13 +66,13 @@ export function Welcome({ platform, connected, onOpen, onNew, onNewSpace, claude
 
   return (
     <div className="welcome">
+      <header className="topbar welcome-top">
+        <AppMark size={28} /><span className="welcome-name">Roadmap</span><span className="grow" />
+        {claudeChip}
+        <button className="small ghost" aria-label="Open a file" onClick={async () => { try { const f = await platform.openFile(); if (f) onOpen(f); } catch (e) { setError((e as Error).message); } }}><Icon name="open" size={14} /><span className="hide-s"> Open a file…</span></button>
+        <button className="small ghost" aria-label="Company view" onClick={onNewSpace}><Icon name="company" size={14} /><span className="hide-s"> Company view…</span></button>
+      </header>
       <div className="welcome-inner">
-        <div className="welcome-top">
-          <AppMark size={28} /><span className="welcome-name">Roadmap</span><span className="grow" />
-          {claudeChip}
-          <button className="small ghost" onClick={async () => { try { const f = await platform.openFile(); if (f) onOpen(f); } catch (e) { setError((e as Error).message); } }}><Icon name="open" size={14} /> Open a file…</button>
-          <button className="small ghost" onClick={onNewSpace}><Icon name="company" size={14} /> Company view…</button>
-        </div>
         <div className="hero">
           <h1>What are you planning?</h1>
           {connected ? <>
