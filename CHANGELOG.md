@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.18 — 2026-12-02
+
+- **Short links between goals are drawn in full.** A dependency from one goal to another now shows as a line unless its ends are about a dozen rows apart or more. Before, links only a few rows apart showed as two name chips, which could look like a release freeze was hiding the line.
+
 ## 0.2.17 — 2026-12-01
 
 - **Add and change freezes in the app.** Customise › Timeline has a Release freezes section: name, dates, whether it covers the whole plan or one goal, and what it stops. Click a freeze's name on the chart to open it there.
