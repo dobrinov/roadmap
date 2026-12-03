@@ -5,7 +5,7 @@ import { DEFAULT_REACH, REACHES, reachStop, reachText } from './overview';
 const VIEWS = [
   {
     key: 'team', name: 'Team',
-    tip: 'Use it day to day with the people doing the work: every piece of work with its dates. Slide Detail to zoom from days to years.',
+    tip: 'Use it day to day with the people doing the work: every piece of work with its dates. Slide Detail to zoom from days to quarters.',
     on: (v: ViewState) => !v.board, pick: (v: ViewState) => setZoom(v, v.zoom),
   },
   {
@@ -21,7 +21,7 @@ const VIEWS = [
 ] as const;
 
 /**
- * Team · Management · Customers, and the view's slider: on Team the detail (days to years), on Management how far
+ * Team · Management · Customers, and the view's slider: on Team the detail (days to quarters), on Management how far
  * back and ahead it looks.
  */
 export function ViewSwitch({ view, onView, inline }: { view: ViewState; onView: (f: (v: ViewState) => ViewState) => void; /** In a toolbar: no bar of its own. */ inline?: boolean }) {

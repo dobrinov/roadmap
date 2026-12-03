@@ -11,8 +11,9 @@ export { routeDep } from './route';
 
 export type Zoom = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
-/** The detail slider's stops, finest first: the further right, the more time on screen and the less detail. */
-export const ZOOMS: Zoom[] = ['day', 'week', 'month', 'quarter', 'year'];
+/** The detail slider's stops, finest first: the further right, the more time on screen and the less detail. Quarters is
+ * the widest: Years is still drawn (old saved views and exports may ask for it) but isn't offered. */
+export const ZOOMS: Zoom[] = ['day', 'week', 'month', 'quarter'];
 export const ZOOM_NAMES: Record<Zoom, string> = { day: 'Days', week: 'Weeks', month: 'Months', quarter: 'Quarters', year: 'Years' };
 export const isZoom = (z: unknown): z is Zoom => typeof z === 'string' && (ZOOMS as string[]).includes(z);
 /** Days and weeks: every phase on its own row. */

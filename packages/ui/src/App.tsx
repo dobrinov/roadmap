@@ -508,7 +508,7 @@ function Workspace({ platform }: { platform: Platform }) {
         removeSelected(selected);
         return;
       }
-      const z: Record<string, Zoom> = { w: 'week', m: 'month', q: 'quarter', y: 'year' };
+      const z: Record<string, Zoom> = { w: 'week', m: 'month', q: 'quarter' };
       if (z[e.key]) setView((v) => setZoom(v, z[e.key]!));
       // [ and ] move the detail slider: finer, or wider.
       if (e.key === '[' || e.key === ']') setView((v) => setZoom(v, ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(v.zoom) + (e.key === '[' ? -1 : 1)))]!));
