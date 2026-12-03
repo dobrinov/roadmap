@@ -6,6 +6,11 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.33 — 2026-12-03
+
+- **Read only is just the chart.** Chart, Log and Team appear when you turn editing on, and read only takes you back to the chart.
+- **Freeze names you can read.** A release freeze's name now sits over the work, at the start of the freeze, so it's always in view. Quarters and Years leave freezes out.
+
 ## 0.2.32 — 2026-12-03
 
 - **Three views: Team, Management, Customers.** Weeks and Months are now one **Team** view with a **Detail** slider: Days, Weeks, Months, Quarters or Years (it opens on Months; `[` and `]` step through it). High level is now **Management** and External is now **Customers**. Hover a view to see when it's useful.
