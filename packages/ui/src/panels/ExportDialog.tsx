@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { type Doc, computeIssues, docToday } from '@gantt/core';
 import { boardHtml, buildBoard, missingWords } from '../overview';
 import { type ExportPrefs, embedSnippet, exportHtml, exportSvg, loadExportPrefs, saveExportPrefs, sharedView, svgToPng } from '../export';
-import { ZOOM_NAMES, ZOOMS, type ViewState } from '../layout';
+import { ZOOM_NAMES, type ViewState } from '../layout';
+import type { SavedView } from '../viewMemory';
 import type { ExportKind, PlanFile, Platform } from '../platform';
 import { type Theme, darkTheme, lightTheme } from '../theme';
 import { Icon } from '../icons';
@@ -14,17 +15,34 @@ const FORMATS: Array<{ kind: ExportKind; name: string; desc: string }> = [
   { kind: 'png', name: 'PNG', desc: 'An image at 2× for Slack, email and presentations.' },
 ];
 
-/** Share: present it, or export it as a file. */
-export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, platform, onClose, onPresent, initialTab = 'present', selection }: {
+/** What a shared link opens on, in a few words: "Chart · Months · Needs attention". */
+export function describeShared(v: SavedView, company = false): string {
+  const parts: string[] = [];
+  if (v.page === 'log') parts.push('Log');
+  else if (v.page === 'team') parts.push('Team');
+  else {
+    parts.push(v.board === 'external' ? 'Customers view' : v.board === 'high' ? 'Management view' : `${company ? 'Company chart' : 'Chart'} · ${ZOOM_NAMES[v.zoom ?? 'month']}`);
+    if (v.attention) parts.push('Needs attention only');
+    if (v.showDone) parts.push('Finished work shown');
+    const hidden = Object.values(v.hiddenPhases ?? {}).filter(Boolean).length;
+    if (hidden) parts.push(`${hidden} phase${hidden === 1 ? '' : 's'} hidden`);
+    if (v.allDeps) parts.push('All dependencies');
+    if (v.compare) parts.push('Compared with the baseline');
+  }
+  return parts.join(' · ');
+}
+
+/** Share: a link to the plan as it's being looked at now (the hosted version), or a file to send. */
+export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, platform, onClose, shared, selection }: {
   doc: Doc; file: PlanFile; view: ViewState;
   /** Whether the app shows every dependency line: the export starts the same way. */
   allDeps?: boolean;
   theme: Theme; logo: string | null; platform: Platform; onClose: () => void;
-  onPresent: () => void; initialTab?: 'present' | 'export';
-  /** Exporting only the phases and launches picked with Cmd/Ctrl+click: how many. Present and the link don't apply. */
+  /** The page and view being looked at: the shared link opens on exactly this. */
+  shared?: SavedView;
+  /** Exporting only the phases and launches picked with Cmd/Ctrl+click: how many. The link doesn't apply. */
   selection?: number;
 }) {
-  const [tab, setTab] = useState<'present' | 'export'>(initialTab);
   // The last format and options chosen come back next time.
   const [prefs, setPrefs] = useState<ExportPrefs>(loadExportPrefs);
   const set = (patch: Partial<ExportPrefs>) => setPrefs((p) => { const next = { ...p, ...patch }; saveExportPrefs(next); return next; });
@@ -35,9 +53,7 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
   const [deps, setDeps] = useState(allDeps);
   const [showOpts, setShowOpts] = useState(false);
   const [status, setStatus] = useState('');
-  /** The zoom the shared link opens in: the one you're looking at, unless you pick another. */
-  const [linkZoom, setLinkZoom] = useState(view.zoom);
-  const link = platform.planLink?.(file.path, { zoom: linkZoom }) ?? null;
+  const link = selection || !shared ? null : platform.planLink?.(file.path, shared) ?? null;
   const [copied, setCopied] = useState(false);
   const copyLink = async () => {
     if (!link) return;
@@ -96,38 +112,21 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
           <h2>{selection ? `Export ${selection} selected` : `Share ${doc.title ?? ''}`}</h2>
           <button className="icon-btn close-btn" aria-label="Close" onClick={onClose}><Icon name="close" size={16} strokeWidth={1.75} /></button>
         </div>
-        {!selection && <div className="segmented self-start" role="tablist">
-          <button role="tab" aria-selected={tab === 'present'} aria-pressed={tab === 'present'} onClick={() => setTab('present')}><Icon name="play" size={12} /> Present</button>
-          <button role="tab" aria-selected={tab === 'export'} aria-pressed={tab === 'export'} onClick={() => setTab('export')}><Icon name="export" size={12} /> Export</button>
-        </div>}
-        {tab === 'present' && (
-          <>
-            <div className="export-preview" dangerouslySetInnerHTML={{ __html: svg.replace(/^<\?xml[^>]*>/, '') }} />
-            <p className="muted small">Full screen, in your colours and with your logo: a title slide with the key dates, a slide for each goal, what changed and what needs attention. You choose the slides before it starts. Arrow keys move between them, Esc leaves.</p>
-            {link ? (
-              <div className="field">
-                <span className="lab">Link to this plan</span>
-                <div className="row gap">
-                  <input className="grow" readOnly value={link} aria-label="Link to this plan" onFocus={(e) => e.currentTarget.select()} />
-                  <button className="small" onClick={copyLink}><Icon name={copied ? 'check' : 'copy'} size={12} /> {copied ? 'Copied' : 'Copy link'}</button>
-                </div>
-                <div className="row gap link-zoom">
-                  <span className="small muted">Opens in</span>
-                  <div className="segmented" role="group" aria-label="The link opens in">
-                    {ZOOMS.map((z) => [z, ZOOM_NAMES[z]] as const).map(([z, l]) => (
-                      <button key={z} aria-pressed={linkZoom === z} onClick={() => { setLinkZoom(z); setCopied(false); }}>{l}</button>
-                    ))}
-                  </div>
-                </div>
-                <span className="faint small">Everyone who can open this site sees the plan as it is now, and every change. They can still change the zoom.</span>
-              </div>
-            ) : (
-              <p className="faint small">Everyone you share the file with sees the same plan: put it in a shared drive or a git repository.</p>
-            )}
-            <div className="modal-foot"><button className="primary" onClick={onPresent}><Icon name="play" size={12} /> Present <kbd className="kbd on-dark">P</kbd></button></div>
-          </>
-        )}
-        {tab === 'export' && page && (<>
+        {!selection && shared && (link ? (
+          <div className="field">
+            <span className="lab">Link to this view</span>
+            <div className="row gap">
+              <input className="grow" readOnly value={link} aria-label="Link to this view" onFocus={(e) => e.currentTarget.select()} />
+              <button className="small" onClick={copyLink}><Icon name={copied ? 'check' : 'copy'} size={12} /> {copied ? 'Copied' : 'Copy link'}</button>
+            </div>
+            <span className="small muted">Opens on {describeShared(shared, view.company)}</span>
+            <span className="faint small">Everyone who can open this site sees the plan as it is now, and every change. They start where you are and can look around from there.</span>
+          </div>
+        ) : (
+          <p className="faint small">Everyone you share the file with sees the same plan: put it in a shared drive or a git repository. Or export it below.</p>
+        ))}
+        {!selection && <h3 className="share-sub">Export a file{shared?.page && shared.page !== 'chart' ? <span className="faint small"> · of the chart</span> : null}</h3>}
+        {page && (<>
           <p className="muted small">{view.board === 'external'
             ? 'One page for customers: what shipped, what’s coming soon and what’s later, in the words written for them. It carries nothing else from the plan, so it’s safe to send or post.'
             : 'One page for leadership: what shipped, what’s coming soon and what’s later, with teams, dates, risks and freezes. For inside the company.'}</p>
@@ -136,7 +135,7 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
           {status && <p className="small">{status}</p>}
           <div className="modal-foot"><button className="primary" onClick={savePage}>Export page</button></div>
         </>)}
-        {tab === 'export' && !page && (<>
+        {!page && (<>
         <div className="segmented wide" role="radiogroup" aria-label="Format">
           {formats.map((f) => <button key={f.kind} role="radio" aria-checked={kind === f.kind} aria-pressed={kind === f.kind} onClick={() => { set({ kind: f.kind }); setStatus(''); }}>{f.name}</button>)}
         </div>

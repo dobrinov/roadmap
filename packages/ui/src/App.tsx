@@ -21,7 +21,7 @@ import { AskBar, type Proposal } from './AskBar';
 import { Inspector, PhaseEdit } from './Inspector';
 import { MoreMenu, ViewMenu } from './ViewMenu';
 import { PhaseActions } from './PhaseActions';
-import { loadView, saveView, withSaved } from './viewMemory';
+import { loadView, saveView, snapshotView, withSaved } from './viewMemory';
 import { IssuesPanel } from './panels/IssuesPanel';
 import { HistoryPanel } from './panels/HistoryPanel';
 import { DateLog } from './panels/DateLog';
@@ -244,9 +244,16 @@ function Workspace({ platform }: { platform: Platform }) {
       // Goals open collapsed, whatever was opened last time; drilling down opens just the one goal.
       setView({ ...withSaved(v, { ...saved, collapsed: undefined, collapseByDefault: undefined }), collapsed: v.collapsed });
     }
-    // Opened from a link that asks for a zoom (a hosted plan shared as Weeks, Months or Quarters).
-    const linked = platform.linkedView?.()?.zoom;
-    if (linked) setView((v) => ({ ...v, zoom: linked }));
+    // Opened from a shared link (the hosted version): the page and view it was shared from, over whatever was saved here.
+    const linked = platform.linkedView?.();
+    if (linked) {
+      setView((v) => ({ ...withSaved(v, linked), board: linked.board, collapsed: { ...v.collapsed, ...linked.collapsed } }));
+      if (linked.allDeps !== undefined) setAllDeps(linked.allDeps);
+      if (!spaceFile && linked.compare !== undefined) setCompare(linked.compare);
+      // Log and Team are pages for working on the plan: a link to one opens it ready to edit.
+      if (!spaceFile && (linked.page === 'log' || linked.page === 'team')) { setPage(linked.page); setEditing(true); }
+      else if (linked.page) setPage('chart');
+    }
     setSelected(null);
     setSide(null);
     setModal(null);
@@ -858,10 +865,11 @@ function Workspace({ platform }: { platform: Platform }) {
           }} />}
           <div className="menu-anchor">
             <button className={`icon-btn bordered${menu ? ' on' : ''}`} data-view-menu aria-label="More" aria-haspopup="menu" aria-expanded={!!menu}
-              data-tip={menu ? undefined : company ? 'Share, what to show and teams' : 'Share, read only, what to show, history and customise'}
+              data-tip={menu ? undefined : company ? 'Present, share, what to show and teams' : 'Present, share, read only, what to show, history and customise'}
               onClick={() => setMenu(menu ? null : 'more')}><Icon name="more" size={17} strokeWidth={2.6} /></button>
             {menu === 'more' && (
               <MoreMenu onClose={() => setMenu(null)} items={[
+                { icon: 'play', label: 'Present', run: () => setModal('present') },
                 { icon: 'share', label: 'Share', run: () => setModal('share') },
                 ...(company ? [] : [{ icon: 'lock', label: 'Read only', on: !editing, run: () => setEditing(!editing), keepOpen: true }]),
                 'sep',
@@ -1015,11 +1023,11 @@ function Workspace({ platform }: { platform: Platform }) {
       {modal === 'share-selection' && multi.length > 0 && (
         // Only what was picked with Cmd/Ctrl+click: its goals and initiatives open, on its own months.
         <ExportDialog doc={doc} file={file} view={{ ...view, sections, onlyItems: multi, collapsed: {}, collapseByDefault: false, hideUndecided: true }} allDeps={allDeps}
-          theme={theme} logo={logo} platform={platform} onClose={() => setModal(null)} onPresent={() => setModal('present')} initialTab="export"
-          selection={multi.length} />
+          theme={theme} logo={logo} platform={platform} onClose={() => setModal(null)} selection={multi.length} />
       )}
       {modal === 'share' && (
-        <ExportDialog doc={doc} file={file} view={{ ...view, sections }} allDeps={allDeps} theme={theme} logo={logo} platform={platform} onClose={() => setModal(null)} onPresent={() => setModal('present')} />
+        <ExportDialog doc={doc} file={file} view={{ ...view, sections }} allDeps={allDeps} theme={theme} logo={logo} platform={platform} onClose={() => setModal(null)}
+          shared={snapshotView(view, { allDeps, compare, page: onChart ? 'chart' : page })} />
       )}
       {modal === 'customise' && settings && (
         <CustomiseDialog platform={platform} settings={settings} onSettings={setSettings} doc={doc} text={text} path={file.path} fileName={file.name} tab={customiseTab} focusFreeze={freezeFocus}

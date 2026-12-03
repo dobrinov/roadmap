@@ -3,6 +3,7 @@ export * from './theme';
 export * from './platform';
 export * from './export';
 export { App } from './App';
+export { type SavedView, decodeLinkView, encodeLinkView } from './viewMemory';
 export { Viewer } from './Viewer';
 export { Chart } from './Chart';
 export { ChartSvg } from './ChartSvg';

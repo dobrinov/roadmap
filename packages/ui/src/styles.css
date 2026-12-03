@@ -587,6 +587,7 @@ input.invalid { border-color: var(--risk); }
 .filetext { margin: 0; font-family: var(--mono); font-size: 12px; line-height: 1.55; background: var(--raised); border-radius: 10px; padding: 12px 14px; white-space: pre; overflow: auto; flex: 1; min-height: 200px; }
 .rec-dot { color: var(--muted); font-weight: 400; }
 .modal.share { width: min(680px, 100%); }
+.share-sub { margin: 6px 0 0; padding-top: 14px; border-top: 1px solid var(--grid); font-size: 13px; font-weight: 600; }
 @media (max-width: 760px) {
   .side { position: fixed; left: 0; right: 0; bottom: 0; height: 64%; z-index: 15; border-left: 0; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; box-shadow: var(--shadow); }
   .cust { grid-template-columns: minmax(0, 1fr); }

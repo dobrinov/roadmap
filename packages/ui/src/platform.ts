@@ -1,4 +1,4 @@
-import type { Zoom } from './layout';
+import type { SavedView } from './viewMemory';
 import type { Brand, UpdateDraft, WeekEntry } from '@gantt/core';
 
 /**
@@ -139,10 +139,10 @@ export interface Platform {
   restore(): Promise<PlanFile | null>;
   /** Tells the host which plan is open (null: the start page), so a hosted version can keep it in the address bar. */
   showing?(path: string | null): void;
-  /** A link that opens this plan, where plans have links (the hosted version); with a zoom, it opens in that zoom. */
-  planLink?(path: string, opts?: { zoom?: Zoom }): string | null;
-  /** The zoom the link this page was opened from asks for, read once (then it's the person's own choice again). */
-  linkedView?(): { zoom?: Zoom } | null;
+  /** A link that opens this plan, where plans have links (the hosted version); with a view, it opens on that page, looked at that way. */
+  planLink?(path: string, view?: SavedView): string | null;
+  /** The view the link this page was opened from asks for, read once (then it's the person's own choice again). */
+  linkedView?(): SavedView | null;
   /** Called when the open file changes on disk (another editor, git pull, Claude Code…). */
   onExternalChange(cb: (file: PlanFile) => void): () => void;
   /** Called when the OS or menu asks to open a file / start a new one. */

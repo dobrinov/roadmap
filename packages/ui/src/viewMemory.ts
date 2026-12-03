@@ -20,21 +20,66 @@ export interface SavedView {
 
 const KEY = 'roadmap.view:';
 
-export function loadView(path: string): SavedView {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY + path) ?? '{}') as SavedView;
-    return v && typeof v === 'object'
-      ? { ...v, zoom: isZoom(v.zoom) ? v.zoom : undefined, board: v.board === 'high' || v.board === 'external' ? v.board : undefined }
-      : {};
-  } catch { return {}; }
+const flags = (x: unknown): Record<string, boolean> | undefined => {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return undefined;
+  const out: Record<string, boolean> = {};
+  for (const [k, b] of Object.entries(x)) if (typeof b === 'boolean') out[k] = b;
+  return out;
+};
+const bool = (x: unknown) => (typeof x === 'boolean' ? x : undefined);
+
+/** Only what a saved view may hold, of the right kinds (it may come from a link anyone could have edited). */
+function clean(x: unknown): SavedView {
+  if (!x || typeof x !== 'object') return {};
+  const v = x as Record<string, unknown>;
+  const out: SavedView = {
+    zoom: isZoom(v.zoom) ? v.zoom : undefined,
+    board: v.board === 'high' || v.board === 'external' ? v.board : undefined,
+    reach: typeof v.reach === 'number' && v.reach > 0 ? v.reach : undefined,
+    collapsed: flags(v.collapsed), collapseByDefault: bool(v.collapseByDefault), hiddenPhases: flags(v.hiddenPhases),
+    showDone: bool(v.showDone), attention: bool(v.attention), allDeps: bool(v.allDeps), compare: bool(v.compare),
+    page: typeof v.page === 'string' ? v.page : undefined,
+  };
+  for (const k of Object.keys(out) as Array<keyof SavedView>) if (out[k] === undefined) delete out[k];
+  return out;
 }
 
-export function saveView(path: string, view: ViewState, extra: { allDeps: boolean; compare: boolean; page?: string }): void {
-  const v: SavedView = {
+export function loadView(path: string): SavedView {
+  try { return clean(JSON.parse(localStorage.getItem(KEY + path) ?? '{}')); } catch { return {}; }
+}
+
+/** How the plan is being looked at right now, as a saved view (to remember, or to put in a shared link). */
+export function snapshotView(view: ViewState, extra: { allDeps: boolean; compare: boolean; page?: string }): SavedView {
+  return {
     zoom: view.zoom, board: view.board, reach: view.reach, collapsed: view.collapsed, collapseByDefault: view.collapseByDefault, hiddenPhases: view.hiddenPhases,
     showDone: view.showDone, attention: view.attention, ...extra,
   };
-  try { localStorage.setItem(KEY + path, JSON.stringify(v)); } catch { /* storage full or blocked: views just aren't remembered */ }
+}
+
+export function saveView(path: string, view: ViewState, extra: { allDeps: boolean; compare: boolean; page?: string }): void {
+  try { localStorage.setItem(KEY + path, JSON.stringify(snapshotView(view, extra))); } catch { /* storage full or blocked: views just aren't remembered */ }
+}
+
+/** Switches that are off unless a link turns them on, so it can leave them out. */
+const OFF = ['showDone', 'attention', 'allDeps', 'compare'];
+
+/** A view as one short, URL-safe piece of a link (base64url of its JSON, leaving out what's off or empty). */
+export function encodeLinkView(v: SavedView): string {
+  const slim = Object.fromEntries(Object.entries(v).filter(([k, x]) =>
+    x !== undefined && !(x === false && OFF.includes(k)) && !(x && typeof x === 'object' && !Object.keys(x).length)));
+  const bytes = new TextEncoder().encode(JSON.stringify(slim));
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** The view a link carries; nothing if it can't be read. Switches the link left out are off. */
+export function decodeLinkView(s: string): SavedView | null {
+  try {
+    const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+    const v = clean(JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)))));
+    return { ...Object.fromEntries(OFF.map((k) => [k, false])), ...v };
+  } catch { return null; }
 }
 
 /** A saved view laid over the default one. Missing fields keep the default. */

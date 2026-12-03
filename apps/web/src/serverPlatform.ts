@@ -1,5 +1,5 @@
 import { newSpaceText, parse, teamIdFor } from '@gantt/core';
-import type { PlanFile, Platform, Revision } from '@gantt/ui';
+import { type PlanFile, type Platform, type Revision, decodeLinkView, encodeLinkView, isZoom } from '@gantt/ui';
 import { createBrowserPlatform, pickPlanFiles } from './browserPlatform';
 
 /**
@@ -11,7 +11,9 @@ import { createBrowserPlatform, pickPlanFiles } from './browserPlatform';
 const LAST = 'gantt:server:last';
 /** The address names the open plan, so it can be copied and shared: https://host/?plan=payments.roadmap */
 const PARAM = 'plan';
-/** `&zoom=day|week|month|quarter|year` on a plan's link: it opens in that zoom. */
+/** `&view=…` on a plan's link: the page, zoom, board, open groups and filters it opens with (see encodeLinkView). */
+const VIEW = 'view';
+/** `&zoom=day|week|month|quarter|year`: how links were shared before they carried the whole view. Still read. */
 const ZOOM = 'zoom';
 const POLL_MS = 20_000;
 
@@ -182,20 +184,22 @@ export function createServerPlatform(options: { apiBase: string }): Platform {
       if (path) url.searchParams.set(PARAM, path); else url.searchParams.delete(PARAM);
       if (url.href !== location.href) history.replaceState(history.state, '', url);
     },
-    planLink(path, opts) {
+    planLink(path, view) {
       const url = new URL(location.origin + location.pathname);
       url.searchParams.set(PARAM, path);
-      if (opts?.zoom) url.searchParams.set(ZOOM, opts.zoom);
+      if (view) url.searchParams.set(VIEW, encodeLinkView(view));
       return url.href;
     },
     linkedView() {
-      // Read once: after that the address bar names just the plan, and the zoom is the person's to change.
+      // Read once: after that the address bar names just the plan, and the view is the person's to change.
       const url = new URL(location.href);
-      const z = url.searchParams.get(ZOOM);
-      if (z === null) return null;
+      const v = url.searchParams.get(VIEW), z = url.searchParams.get(ZOOM);
+      if (v === null && z === null) return null;
+      url.searchParams.delete(VIEW);
       url.searchParams.delete(ZOOM);
       history.replaceState(history.state, '', url);
-      return ['day', 'week', 'month', 'quarter', 'year'].includes(z) ? { zoom: z as 'day' | 'week' | 'month' | 'quarter' | 'year' } : null;
+      if (v !== null) return decodeLinkView(v);
+      return isZoom(z) ? { zoom: z } : null;
     },
 
     onExternalChange(cb) {

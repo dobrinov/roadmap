@@ -32,3 +32,20 @@ describe('remembering the page', () => {
     } finally { g.localStorage = before; }
   });
 });
+
+describe('shared links', () => {
+  it('carry the page and the whole view, and come back the same', async () => {
+    const { decodeLinkView, encodeLinkView, snapshotView } = await import('../src/viewMemory');
+    const v = snapshotView({ zoom: 'quarter', board: 'high', reach: 60, collapsed: { a: false, 'ünï': true }, collapseByDefault: false, hiddenPhases: { beta: true }, attention: true },
+      { allDeps: true, compare: false, page: 'log' });
+    const s = encodeLinkView(v);
+    expect(s).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(decodeLinkView(s)).toEqual({ zoom: 'quarter', board: 'high', reach: 60, collapsed: { a: false, 'ünï': true }, collapseByDefault: false, hiddenPhases: { beta: true }, attention: true, allDeps: true, compare: false, showDone: false, page: 'log' });
+  });
+  it('ignore what a link may not set, and links that cannot be read', async () => {
+    const { decodeLinkView } = await import('../src/viewMemory');
+    const s = btoa(JSON.stringify({ zoom: 'decade', board: 'secret', collapsed: { a: 'yes', b: true }, editable: true })).replace(/=+$/, '');
+    expect(decodeLinkView(s)).toEqual({ collapsed: { b: true }, showDone: false, attention: false, allDeps: false, compare: false });
+    expect(decodeLinkView('%%%')).toBeNull();
+  });
+});
