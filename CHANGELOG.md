@@ -6,6 +6,11 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.36 — 2026-12-03
+
+- **Present and Share are separate.** Present has its own place in the ⋯ menu. On the web version, Share gives a link that opens on the page and view you're looking at: zoom, open goals and filters.
+- **Quarters is the widest view.** The Detail slider now goes from days to quarters.
+
 ## 0.2.35 — 2026-12-03
 
 - **Every status says why.** Hover "At risk" or "Needs a look" on a card to see all the reasons, including trouble further back in the chain, like earlier work that's blocked.
