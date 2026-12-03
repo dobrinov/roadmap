@@ -49,3 +49,22 @@ describe('shared links', () => {
     expect(decodeLinkView('%%%')).toBeNull();
   });
 });
+
+describe('remembered open and closed goals', () => {
+  it('fit while every goal and plan they name is still there', async () => {
+    const { groupsConflict } = await import('../src/viewMemory');
+    expect(groupsConflict({ growth: false, 'plan:shop': true }, ['growth', 'risk', 'plan:shop'])).toBe(false);
+    expect(groupsConflict({}, [])).toBe(false);
+    expect(groupsConflict({ growth: false, renamed: true }, ['growth', 'risk'])).toBe(true);
+  });
+  it('on a conflict, start again from every goal collapsed', async () => {
+    const { freshGroups } = await import('../src/viewMemory');
+    const v = freshGroups({ zoom: 'week', collapsed: { gone: false }, collapseByDefault: false, foldSections: true, hiddenPhases: { beta: true } });
+    expect(v).toMatchObject({ zoom: 'week', collapsed: {}, collapseByDefault: true, hiddenPhases: { beta: true } });
+    expect(v.foldSections).toBeUndefined();
+  });
+  it('brings back Collapse all in the company view', () => {
+    const base = { zoom: 'month' as const, collapsed: {}, collapseByDefault: true, hiddenPhases: {} };
+    expect(withSaved(base, { foldSections: true }).foldSections).toBe(true);
+  });
+});

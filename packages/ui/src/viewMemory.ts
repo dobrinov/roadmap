@@ -9,6 +9,8 @@ export interface SavedView {
   reach?: number;
   collapsed?: Record<string, boolean>;
   collapseByDefault?: boolean;
+  /** Company view: plans' headings start folded (Collapse all). */
+  foldSections?: boolean;
   hiddenPhases?: Record<string, boolean>;
   showDone?: boolean;
   attention?: boolean;
@@ -36,7 +38,7 @@ function clean(x: unknown): SavedView {
     zoom: isZoom(v.zoom) ? v.zoom : undefined,
     board: v.board === 'high' || v.board === 'external' ? v.board : undefined,
     reach: typeof v.reach === 'number' && v.reach > 0 ? v.reach : undefined,
-    collapsed: flags(v.collapsed), collapseByDefault: bool(v.collapseByDefault), hiddenPhases: flags(v.hiddenPhases),
+    collapsed: flags(v.collapsed), collapseByDefault: bool(v.collapseByDefault), foldSections: bool(v.foldSections), hiddenPhases: flags(v.hiddenPhases),
     showDone: bool(v.showDone), attention: bool(v.attention), allDeps: bool(v.allDeps), compare: bool(v.compare),
     page: typeof v.page === 'string' ? v.page : undefined,
   };
@@ -51,7 +53,7 @@ export function loadView(path: string): SavedView {
 /** How the plan is being looked at right now, as a saved view (to remember, or to put in a shared link). */
 export function snapshotView(view: ViewState, extra: { allDeps: boolean; compare: boolean; page?: string }): SavedView {
   return {
-    zoom: view.zoom, board: view.board, reach: view.reach, collapsed: view.collapsed, collapseByDefault: view.collapseByDefault, hiddenPhases: view.hiddenPhases,
+    zoom: view.zoom, board: view.board, reach: view.reach, collapsed: view.collapsed, collapseByDefault: view.collapseByDefault, foldSections: view.foldSections, hiddenPhases: view.hiddenPhases,
     showDone: view.showDone, attention: view.attention, ...extra,
   };
 }
@@ -90,8 +92,23 @@ export function withSaved(view: ViewState, saved: SavedView): ViewState {
   if (typeof saved.reach === 'number' && saved.reach > 0) out.reach = saved.reach;
   if (saved.collapsed) out.collapsed = { ...saved.collapsed, ...view.collapsed };
   if (saved.collapseByDefault !== undefined) out.collapseByDefault = saved.collapseByDefault;
+  if (saved.foldSections !== undefined) out.foldSections = saved.foldSections;
   if (saved.hiddenPhases) out.hiddenPhases = saved.hiddenPhases;
   if (saved.showDone !== undefined) out.showDone = saved.showDone;
   if (saved.attention !== undefined) out.attention = saved.attention;
   return out;
+}
+
+/**
+ * Which goals were open and which closed no longer fits the plan: it names a goal (or, in the company view, a plan)
+ * that isn't there any more, e.g. one renamed or deleted elsewhere.
+ */
+export function groupsConflict(collapsed: Record<string, boolean>, groupIds: Iterable<string>): boolean {
+  const ids = new Set(groupIds);
+  return Object.keys(collapsed).some((k) => !ids.has(k));
+}
+
+/** Forget which goals were open: back to the default, every goal collapsed, and remember afresh from here. */
+export function freshGroups(view: ViewState): ViewState {
+  return { ...view, collapsed: {}, collapseByDefault: true, foldSections: undefined };
 }

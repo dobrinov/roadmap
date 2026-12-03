@@ -21,7 +21,7 @@ import { AskBar, type Proposal } from './AskBar';
 import { Inspector, PhaseEdit } from './Inspector';
 import { MoreMenu, ViewMenu } from './ViewMenu';
 import { PhaseActions } from './PhaseActions';
-import { loadView, saveView, snapshotView, withSaved } from './viewMemory';
+import { freshGroups, groupsConflict, loadView, saveView, snapshotView, withSaved } from './viewMemory';
 import { IssuesPanel } from './panels/IssuesPanel';
 import { HistoryPanel } from './panels/HistoryPanel';
 import { DateLog } from './panels/DateLog';
@@ -201,6 +201,17 @@ function Workspace({ platform }: { platform: Platform }) {
     return () => { live = false; };
   }, [file, doc?.brand.logo, settings?.logo, platform]);
 
+  // Once the plan (in the company view, every team's plan) has loaded, check the remembered open and closed goals
+  // still fit it. If one names a goal that's gone, forget them all and start remembering from scratch.
+  const groupsChecked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!file || !doc || groupsChecked.current === file.path) return;
+    if (space && (teams.length !== space.teams.length || teams.some((t) => !t.file))) return;
+    groupsChecked.current = file.path;
+    const ids = [...doc.visions.map((v) => v.id), ...(sections ?? []).map((x) => `plan:${x.id}`)];
+    setView((v) => (groupsConflict(v.collapsed, ids) ? freshGroups(v) : v));
+  }, [file, doc, space, teams, sections]);
+
   // Remember how this plan is being looked at, so a refresh or a restart opens it the same way.
   useEffect(() => {
     if (file) saveView(file.path, view, { allDeps, compare, page });
@@ -234,15 +245,18 @@ function Workspace({ platform }: { platform: Platform }) {
     setCompare(!spaceFile && !!saved.compare);
     // Back on the page it was left on (chart, log, update or team); the company view only has the chart.
     setPage(!spaceFile && !opts.focusInitiative && PAGES.some((p) => p.key === saved.page) ? (saved.page as Page) : saved.page === 'update' ? 'log' : 'chart');
-    if (spaceFile) setView(withSaved({ zoom: 'month', collapsed: {}, collapseByDefault: true, hiddenPhases: {}, company: true }, { ...saved, collapsed: undefined, collapseByDefault: undefined }));
+    // Goals open and closed as they were left; with nothing remembered, they start collapsed.
+    groupsChecked.current = null;
+    if (spaceFile) setView(withSaved({ zoom: 'month', collapsed: {}, collapseByDefault: true, hiddenPhases: {}, company: true }, saved));
     else {
       const d = parse(f.text);
       const v = { ...defaultView(d), editable: true };
       // Drilling down from the company view: show only the vision holding that initiative.
       const focus = opts.focusInitiative && d.initiatives.find((i) => i.id === opts.focusInitiative);
       if (focus) for (const vis of d.visions) v.collapsed[vis.id] = vis.id !== focus.visionId;
-      // Goals open collapsed, whatever was opened last time; drilling down opens just the one goal.
-      setView({ ...withSaved(v, { ...saved, collapsed: undefined, collapseByDefault: undefined }), collapsed: v.collapsed });
+      // Drilling down opens just the one goal (and isn't remembered over what was left before).
+      if (focus) groupsChecked.current = f.path;
+      setView(focus ? { ...withSaved(v, { ...saved, collapsed: undefined, collapseByDefault: undefined }), collapsed: v.collapsed } : withSaved(v, saved));
     }
     // Opened from a shared link (the hosted version): the page and view it was shared from, over whatever was saved here.
     const linked = platform.linkedView?.();
