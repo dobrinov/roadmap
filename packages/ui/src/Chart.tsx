@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Day, Doc, Issue, Item } from '@gantt/core';
-import { type LaneMode, blockedItems, earliestAfter, isEvent, dependentsOf, formatShort, initiativeStatus, itemTitle, phaseColors, ymd } from '@gantt/core';
+import { type LaneMode, blockedItems, earliestAfter, isEvent, dependentsOf, formatLong, formatShort, initiativeStatus, itemTitle, phaseColors, todayDay, ymd } from '@gantt/core';
 import { type Box, drawnDay, fillLayout, overview, phaseRows, msRight, pathPoints, placeCard, relatedTo, segBoxes, todayLabelLeft, upstreamOf, type Layout, type Row, type Spot } from './layout';
 import { type DragState, DepLines, Grid, MarkDefs, RowMarks, depTone, slackText, FreezeLabels } from './Marks';
 import { type Theme, themedColors, toneColor } from './theme';
@@ -961,7 +961,10 @@ export function Chart(props: ChartProps) {
               <div key={m.x} className={m.current ? 'month current' : 'month'} style={{ left: m.x, width: m.w }}>{m.label}</div>
             ))}
             {/* Centred on the line, but kept inside the chart so it never reads "day" at either edge (the label is 36px wide). */}
-            {layout.todayX !== null && <div className="today-label" style={{ left: todayLabelLeft(layout.todayX, layout.width) }}>Today</div>}
+            {/* A plan pinned to another day says which, so a Today line that doesn't move is never a mystery. */}
+            {layout.todayX !== null && (doc.today !== undefined && doc.today !== todayDay()
+              ? <div className="today-label" style={{ left: todayLabelLeft(layout.todayX, layout.width) }} data-tip={`This plan is pinned to ${formatLong(doc.today)}. To follow the real date: ⋯ › Customise › Timeline.`}>{formatShort(doc.today)}</div>
+              : <div className="today-label" style={{ left: todayLabelLeft(layout.todayX, layout.width) }}>Today</div>)}
           </div>
           <svg width={layout.width} height={layout.height + 8} className={`chart-svg${linkEditing && (hover || selected) ? ' linking' : ''}`} fontFamily={theme.font}
             onMouseMove={onSvgMove} onMouseLeave={() => { setPeek(null); setLaneHover(null); }} onPointerDown={onPointerDown} onDoubleClick={onSvgDoubleClick} onContextMenu={onSvgDoubleClick}

@@ -1,7 +1,7 @@
 import { uiPhaseColors } from '../theme';
 import { useEffect, useState } from 'react';
 import {
-  type Doc, type Freeze, type LaneMode, type PhaseStyle, COLOR_NAMES, MONTHS, MONTHS_LONG, addPhase, dayFromYMD, docRange, docToday, formatIso, formatShort,
+  type Doc, type Freeze, type LaneMode, type PhaseStyle, COLOR_NAMES, MONTHS, MONTHS_LONG, addPhase, dayFromYMD, docRange, docToday, formatIso, formatLong, formatShort,
   freezeStops, parse, parseIso, removePhase, setBufferRule, setFreeze, setPhase, setRange as setPlanRange, upsertDirective, ymd,
 } from '@gantt/core';
 import type { Platform, Settings } from '../platform';
@@ -145,6 +145,11 @@ function TimelinePane({ doc, text, focusFreeze, onPlanChange }: { doc: Doc; text
             <span className="faint">to</span>
             <input type="month" value={monthValue(r.end)} aria-label="Last month" onChange={(e) => e.target.value && setRange(r.start, fromMonth(e.target.value))} />
           </div>
+        </Row>
+      )}
+      {doc.today !== undefined && (
+        <Row title="Today" hint={`The plan is pinned to ${formatLong(doc.today)}: the Today line, what's late and every status are worked out as if it were that day.`}>
+          <button className="primary" onClick={() => onPlanChange(upsertDirective(text, ['today'], null), 'Today follows the real date')}>Use the real date</button>
         </Row>
       )}
       <Row title="Financial year starts in" hint="Sets the quarters in the Quarters view: Q1 starts in this month.">
