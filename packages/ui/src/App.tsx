@@ -261,7 +261,10 @@ function Workspace({ platform }: { platform: Platform }) {
     // Opened from a shared link (the hosted version): the page and view it was shared from, over whatever was saved here.
     const linked = platform.linkedView?.();
     if (linked) {
-      setView((v) => ({ ...withSaved(v, linked), board: linked.board, collapsed: { ...v.collapsed, ...linked.collapsed } }));
+      // Goals and plans' headings open and closed exactly as the sender had them, not mixed with what was left open
+      // here. (An older link that names only a zoom leaves them as they were.)
+      const groups = linked.collapseByDefault === undefined ? {} : { collapsed: linked.collapsed ?? {}, collapseByDefault: linked.collapseByDefault, foldSections: linked.foldSections };
+      setView((v) => ({ ...withSaved(v, linked), board: linked.board, ...groups }));
       if (linked.allDeps !== undefined) setAllDeps(linked.allDeps);
       if (!spaceFile && linked.compare !== undefined) setCompare(linked.compare);
       // Log and Team are pages for working on the plan: a link to one opens it ready to edit.

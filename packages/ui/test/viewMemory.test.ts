@@ -68,3 +68,13 @@ describe('remembered open and closed goals', () => {
     expect(withSaved(base, { foldSections: true }).foldSections).toBe(true);
   });
 });
+
+describe('a shared link', () => {
+  it('carries which goals are open, Collapse all, and folded plans, even when all are at their defaults', async () => {
+    const { encodeLinkView, decodeLinkView, snapshotView } = await import('../src/viewMemory');
+    const open = snapshotView({ zoom: 'month', collapsed: { growth: false, 'plan:shop': true }, collapseByDefault: true, foldSections: true, hiddenPhases: {} }, { allDeps: false, compare: false });
+    expect(decodeLinkView(encodeLinkView(open))).toMatchObject({ collapsed: { growth: false, 'plan:shop': true }, collapseByDefault: true, foldSections: true });
+    const closed = snapshotView({ zoom: 'month', collapsed: {}, collapseByDefault: true, hiddenPhases: {} }, { allDeps: false, compare: false });
+    expect(decodeLinkView(encodeLinkView(closed))!.collapseByDefault).toBe(true);
+  });
+});
