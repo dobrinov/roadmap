@@ -806,6 +806,26 @@ describe('release freezes', () => {
     expect(layout.freezes[0]!.lines).toEqual(['Holiday', 'freeze']);
   });
 
+  it('never puts a freeze’s name on the work under it', () => {
+    for (const f of layout.freezes) {
+      const { y, h, hitX, hitW } = f.label;
+      for (const r of layout.rows) for (const g of r.segs) {
+        if (g.kind !== 'bar' && g.kind !== 'ms') continue;
+        const [a, b, t, u] = g.kind === 'bar' ? [g.x, g.x + g.w, r.y + g.top, r.y + g.top + g.h] : [g.cx - g.size / 2, g.cx + g.size / 2, r.y + g.cy - g.size / 2, r.y + g.cy + g.size / 2];
+        expect(a < hitX + hitW && b > hitX && t < y + h && u > y).toBe(false);
+      }
+    }
+  });
+
+  it('gives the name a strip below the rows when every row under it is busy', () => {
+    const busy = parse(`plan "F"\nrange Nov 2026 .. Apr 2027\ntoday 2026-12-01\nphase build "Build" blue solid required\nfreeze "Freeze" Jan 5 .. Jan 20\n## A\nbuild Dec 1 .. Feb 1\n`);
+    const l = computeLayout(busy, { ...defaultView(busy), zoom: 'month' }, computeIssues(busy));
+    expect(l.rows.every((r) => r.segs.length > 0)).toBe(true);
+    const last = l.rows[l.rows.length - 1]!;
+    expect(l.freezes[0]!.label.y).toBeGreaterThanOrEqual(last.y + last.h);
+    expect(l.freezes[0]!.h).toBe(l.height);
+  });
+
   it('rings only the launches in a freeze for their goal', () => {
     const ms = layout.rows.flatMap((r) => r.segs).filter((g): g is Extract<Seg, { kind: 'ms' }> => g.kind === 'ms');
     expect(ms.filter((g) => g.frozen).map((g) => g.itemId)).toEqual(['a-ga']);

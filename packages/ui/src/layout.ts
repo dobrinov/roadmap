@@ -169,7 +169,7 @@ export interface Layout {
   months: Array<{ x: number; w: number; label: string; current: boolean }>;
   todayX: number | null;
   /** Release freezes, drawn behind everything: the whole height for everyone, or just the rows of the goals they're for. */
-  freezes: Array<{ /** Its line in the file. */ line: number; x: number; w: number; top: number; h: number; /** Its name, wrapped onto as many lines as it needs (up to three) to fit its width. */ lines: string[]; tip: string }>;
+  freezes: Array<{ /** Its line in the file. */ line: number; x: number; w: number; top: number; h: number; /** Its name, wrapped onto as many lines as it needs (up to three) to fit its width. */ lines: string[]; tip: string; /** Its name: where it's drawn (the top of the text, `start` or `middle` anchored at x) and the box a click lands in. */ label: FreezeLabel }>;
   deps: Dep[];
   itemY: Map<string, number>;
   /** Initiatives whose work is all done (hidden unless `showDone`). */
@@ -903,7 +903,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   }
 
   const width = X(end + 1);
-  const height = y;
+  let height = y;
   const deps: Dep[] = [];
   const summarised = company && view.zoom === 'month';
   const seen = new Set<string>();
@@ -1033,11 +1033,27 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     // belong to other goals are covered too; goals are written together).
     const mine = f.visionIds ? rows.filter((r) => r.kind !== 'section' && f.visionIds!.includes(r.visionId)) : rows;
     if (!mine.length) continue;
-    const top = f.visionIds ? mine[0]!.y + 2 : 0;
-    const bottom = f.visionIds ? mine[mine.length - 1]!.y + mine[mine.length - 1]!.h - 2 : height;
+    let top = f.visionIds ? mine[0]!.y + 2 : 0;
+    let bottom = f.visionIds ? mine[mine.length - 1]!.y + mine[mine.length - 1]!.h - 2 : height;
     const when = f.start === f.end ? formatShort(f.start) : `${formatShort(f.start)} – ${formatShort(f.end)}`;
-    freezes.push({ line: f.line, x: fx, w: fw, top, h: bottom - top, lines: wrapLabel(f.name, fw, 11 * k, 3), tip: `${f.name} · ${when} · no releases` });
+    const lines = wrapLabel(f.name, fw, 11 * k, 3);
+    const label = freezeLabel(fx, fw, lines, k);
+    // Its name goes in the first of its rows with nothing under it, so it never sits on a bar. When every row is busy,
+    // a freeze for everyone gets a strip of its own below the last row; a team's (company view) reaches up over its
+    // plan's heading band; one for some goals keeps it at its top.
+    const free = rows.find((r) => r.y >= top - 2 && r.y + r.h <= bottom + 2 && r.h >= label.h && !rowBusy(r, label.hitX, label.hitX + label.hitW, k));
+    const heading = rows.find((r) => r.kind === 'section' && Math.abs(r.y + r.h - (top - 2)) < 1 && !r.segs.length);
+    if (free) label.y = free.y + (free.h - label.h) / 2;
+    else if (!f.visionIds) { label.y = height + 4 * k; bottom += label.h + 8 * k; }
+    else if (heading) { top = heading.y + 2; label.y = heading.y + (heading.h - label.h) / 2; }
+    else label.y = top + 3 * k;
+    const h = bottom - top;
+    freezes.push({ line: f.line, x: fx, w: fw, top, h, lines, tip: `${f.name} · ${when} · no releases`, label });
   }
+  // A strip added below the rows makes the chart that much taller, and every freeze for everyone runs down to its end.
+  const fullTo = Math.max(height, ...freezes.map((f) => f.top + f.h));
+  for (let i = 0; i < freezes.length; i++) if (!doc.freezes.find((d) => d.line === freezes[i]!.line)?.visionIds) freezes[i]!.h = fullTo - freezes[i]!.top;
+  height = fullTo;
   return { zoom: view.zoom, rows, width, height, ppd, start, end, months, todayX, freezes, deps, itemY, doneLanes, yearStart: doc.yearStart, yearMarks: yearMarksBetween(start, end, ppd, view.zoom), scale: k, rowH: RH, laneH: LANE,
     rangeEnd: doc.range && !view.window && !picked.length ? doc.range.end : undefined };
 }
@@ -1206,3 +1222,26 @@ export function placeCard(target: Box, size: { w: number; h: number }, avoid: Ar
 }
 
 const msShape = (cx: number, cy: number, half: number): DepShape => ({ ms: true, l: cx - half, r: cx + half, cy, top: cy - half, bottom: cy + half });
+
+export interface FreezeLabel { x: number; y: number; h: number; anchor: 'start' | 'middle'; hitX: number; hitW: number }
+
+/** Where a freeze's name goes across: a wide freeze puts it at its left edge, where it's in view; a narrow one centres it. */
+function freezeLabel(fx: number, fw: number, lines: string[], k: number): FreezeLabel {
+  const textW = Math.max(...lines.map((l) => l.length)) * 6.2 * k;
+  const atStart = lines.length === 1 && fw > textW + 40 * k;
+  const x = atStart ? fx + 10 * k : fx + fw / 2;
+  const hitX = atStart ? fx + 4 * k : Math.max(fx + 2, x - textW / 2 - 6 * k);
+  return { x, y: 0, h: (lines.length * 13 + 4) * k, anchor: atStart ? 'start' : 'middle', hitX, hitW: Math.max(1, Math.min(fw - 4, textW + 12 * k)) };
+}
+
+/** Whether a row draws anything between x = a and x = b (a launch's name included). */
+function rowBusy(r: Row, a: number, b: number, k: number): boolean {
+  return r.segs.some((g) => {
+    if (g.kind === 'ms') {
+      const right = g.cx + g.size / 2 + (g.showLabel ? (g.lead ?? 0) + 8 * k + g.label.length * 6.2 * k : 0);
+      return g.cx - g.size / 2 < b && right > a;
+    }
+    if (g.kind === 'note') return g.x < b && g.x + g.text.length * 6.2 * k > a;
+    return g.x < b && g.x + g.w > a;
+  });
+}

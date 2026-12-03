@@ -468,23 +468,18 @@ export function FreezeLabels({ layout, theme, onFreeze }: { layout: Layout; them
       {(layout.freezes ?? []).map((f, i) => {
         const k = layout.scale ?? 1;
         const h = Math.max(4, f.h);
-        // About as wide as the name; a wide freeze (days, weeks) puts it at its left edge, where it's in view.
-        const textW = Math.max(...f.lines.map((l) => l.length)) * 6.2 * k;
-        const atStart = f.lines.length === 1 && f.w > textW + 40 * k;
-        const tx = atStart ? f.x + 10 * k : f.x + f.w / 2;
-        const hitX = atStart ? f.x + 4 * k : Math.max(f.x + 2, tx - textW / 2 - 6 * k);
-        const hitW = Math.min(f.w - 4, textW + 12 * k);
+        const { x: tx, y: ly, anchor, hitX, hitW, h: block } = f.label;
         return (
           <g key={`fl${i}`}>
-            {h >= (f.lines.length * 13 + 10) * k && (
+            {h >= block && (
               <g {...(onFreeze ? {
                 role: 'button', tabIndex: 0, 'aria-label': `Edit ${f.tip.split(' · ')[0]}`, style: { cursor: 'pointer' },
                 onClick: (e: React.MouseEvent) => { e.stopPropagation(); onFreeze(f.line); },
                 onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onFreeze(f.line); } },
               } : { style: { pointerEvents: 'none' } })}>
-                {onFreeze && <rect x={hitX} y={f.top + 3 * k} width={Math.max(1, hitW)} height={(f.lines.length * 13 + 4) * k} fill="transparent" />}
+                {onFreeze && <rect x={hitX} y={ly} width={hitW} height={block} fill="transparent" />}
                 {f.lines.map((l, j) => (
-                  <text key={j} x={tx} y={f.top + (15 + j * 13) * k} textAnchor={atStart ? 'start' : 'middle'} fontSize={11 * k} fill={theme.muted} stroke={theme.bg} strokeWidth={3} strokeLinejoin="round" paintOrder="stroke">{l}</text>
+                  <text key={j} x={tx} y={ly + (12 + j * 13) * k} textAnchor={anchor} fontSize={11 * k} fill={theme.muted} stroke={theme.bg} strokeWidth={3} strokeLinejoin="round" paintOrder="stroke">{l}</text>
                 ))}
               </g>
             )}
