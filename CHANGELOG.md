@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.38 — 2026-12-03
+
+- **Shared links open your goals the way you had them.** On the web version, Share now gives a link that opens with exactly the goals you had expanded and collapsed, whatever the person opening it had open before.
+
 ## 0.2.37 — 2026-12-03
 
 - **Plans remember which goals you opened.** A plan opens with the same goals expanded and collapsed as you left them, in the company view too. If a goal was renamed or removed since, it starts over with every goal collapsed.
