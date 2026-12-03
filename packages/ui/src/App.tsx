@@ -119,6 +119,8 @@ function Workspace({ platform }: { platform: Platform }) {
   const [menu, setMenu] = useState<null | 'more' | 'show'>(null);
   /** Plans open read only: dragging, adding and renaming on the chart wait until editing is turned on. */
   const [editing, setEditing] = useState(false);
+  // Read only is just the chart: Log and Team are for when you're working on the plan.
+  useEffect(() => { if (!editing) setPage((p) => (p === 'chart' ? p : 'chart')); }, [editing, page]);
   const [allDeps, setAllDeps] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   /** Dates that just moved: the person is asked whether to log them to share. */
@@ -821,7 +823,7 @@ function Workspace({ platform }: { platform: Platform }) {
             void commit(next, { author: 'you', source: 'chart', message: `Renamed the plan to ${name}` });
           }} />
           {company && <span className="file-name hide-s">{teams.length} team plan{teams.length === 1 ? '' : 's'}</span>}
-          {!company && (
+          {!company && editing && (
             <nav className="segmented pages-nav" aria-label="Pages">
               {PAGES.map((p) => (
                 <button key={p.key} aria-pressed={page === p.key} onClick={() => { setPage(p.key); closeUpdate(); }} title={p.name}>
