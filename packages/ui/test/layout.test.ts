@@ -60,6 +60,13 @@ describe('lanes', () => {
 });
 
 describe('blocked', () => {
+  it('names a folded goal\'s work with its initiative, so "UK/CA" reads "Company cards UK/CA"', () => {
+    const d = parse('plan "A"\ntoday 2026-11-27\n# Cards\n## Company cards\nbuild Dec 1 +2w cc-build\nga Jan 18 cc-uk "UK/CA"\nga Feb 1 cc-eu "Company cards in the EU"');
+    const l = computeLayout(d, defaultView(d), computeIssues(d));
+    const spots = l.rows.find((r) => r.kind === 'vision')!.spots!.map((x) => x.title);
+    expect(spots).toEqual(['Company cards Build', 'Company cards UK/CA', 'Company cards in the EU']);
+  });
+
   it('marks a blocked initiative with a sign, the reason on hover', () => {
     const l = computeLayout(doc, expandedView(doc), issues);
     const row = l.rows.find((r) => r.title === 'Vendor portal')!;

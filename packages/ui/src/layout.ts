@@ -610,12 +610,21 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     return placeLabels(out, k);
   };
 
+  /**
+   * An item's name where its initiative isn't beside it (a folded goal, a link's label): its own name ("UK/CA")
+   * gets the initiative's in front ("Company cards UK/CA"), unless it says it already.
+   */
+  const inContext = (it: Item) => {
+    const own = ownLabel(doc, it);
+    const ini = own ? doc.initiatives.find((i) => i.id === it.initiativeId) : undefined;
+    return ini && !own!.toLowerCase().includes(ini.title.toLowerCase()) ? `${ini.title} ${own}` : itemTitle(doc, it);
+  };
   const spotsFor = (items: Item[]): Spot[] => items.filter(visible).map((it) => ({
     id: it.id,
     x: X(isMs(it) ? drawnDay(doc, it) : it.start),
     // A late phase is still open, so it covers the days up to today.
     w: isMs(it) ? 0 : X((overdue.has(it.id) ? Math.max(it.end, today) : it.end) + 1) - X(it.start),
-    title: itemTitle(doc, it), when: whenText(it), flags: flagText(it), color: colorsOf(it).border,
+    title: inContext(it), when: whenText(it), flags: flagText(it), color: colorsOf(it).border,
     launch: isMs(it), late: overdue.has(it.id),
   })).sort((a, b) => a.x - b.x);
 
@@ -986,8 +995,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
           const [a, b] = [route.pts[0]!, route.pts[1]!];
           const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
           return {
-            fromLabel: `${cut(itemTitle(doc, s))} · ${formatShort(isEvent(doc, s) ? s.start : s.end)}`,
-            toLabel: `${cut(itemTitle(doc, t))} · ${formatShort(t.start)}`,
+            fromLabel: `${cut(inContext(s))} · ${formatShort(isEvent(doc, s) ? s.start : s.end)}`,
+            toLabel: `${cut(inContext(t))} · ${formatShort(t.start)}`,
             start: { x: a[0], y: a[1], dx: (b[0] - a[0]) / len, dy: (b[1] - a[1]) / len },
           };
         })() : undefined;
