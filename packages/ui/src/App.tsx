@@ -234,17 +234,15 @@ function Workspace({ platform }: { platform: Platform }) {
     setCompare(!spaceFile && !!saved.compare);
     // Back on the page it was left on (chart, log, update or team); the company view only has the chart.
     setPage(!spaceFile && !opts.focusInitiative && PAGES.some((p) => p.key === saved.page) ? (saved.page as Page) : saved.page === 'update' ? 'log' : 'chart');
-    if (spaceFile) setView(withSaved({ zoom: 'month', collapsed: {}, collapseByDefault: true, hiddenPhases: {}, company: true }, saved));
+    if (spaceFile) setView(withSaved({ zoom: 'month', collapsed: {}, collapseByDefault: true, hiddenPhases: {}, company: true }, { ...saved, collapsed: undefined, collapseByDefault: undefined }));
     else {
       const d = parse(f.text);
       const v = { ...defaultView(d), editable: true };
       // Drilling down from the company view: show only the vision holding that initiative.
       const focus = opts.focusInitiative && d.initiatives.find((i) => i.id === opts.focusInitiative);
       if (focus) for (const vis of d.visions) v.collapsed[vis.id] = vis.id !== focus.visionId;
-      // A new or small plan opens with everything showing.
-      if (d.initiatives.length <= 6) v.collapseByDefault = false;
-      // Drilling down keeps its focus; otherwise the saved view wins.
-      setView(focus ? { ...withSaved(v, { ...saved, collapsed: undefined, collapseByDefault: undefined }), collapsed: v.collapsed } : withSaved(v, saved));
+      // Goals open collapsed, whatever was opened last time; drilling down opens just the one goal.
+      setView({ ...withSaved(v, { ...saved, collapsed: undefined, collapseByDefault: undefined }), collapsed: v.collapsed });
     }
     // Opened from a link that asks for a zoom (a hosted plan shared as Weeks, Months or Quarters).
     const linked = platform.linkedView?.()?.zoom;
