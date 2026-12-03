@@ -6,6 +6,11 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.35 — 2026-12-03
+
+- **Every status says why.** Hover "At risk" or "Needs a look" on a card to see all the reasons, including trouble further back in the chain, like earlier work that's blocked.
+- **A tidier Management view.** "Look back and ahead" moved into the toolbar, next to the view switch, like Detail on Team. The labels above the board are gone.
+
 ## 0.2.34 — 2026-12-03
 
 - **Less to read, more to see.** Problems, blockers and explanations now sit behind a small icon: hover it for the details. A blocked initiative shows a red sign on the chart, and a card that needs a look carries a warning in its status.
