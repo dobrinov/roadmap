@@ -6,6 +6,12 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.34 — 2026-12-03
+
+- **Less to read, more to see.** Problems, blockers and explanations now sit behind a small icon: hover it for the details. A blocked initiative shows a red sign on the chart, and a card that needs a look carries a warning in its status.
+- **Goals open collapsed.** Every plan opens with its goals folded, so you start from the overview.
+- **Clearer names in folded goals.** Work with a short name shows its initiative too, so "UK/CA" reads "Company cards UK/CA".
+
 ## 0.2.33 — 2026-12-03
 
 - **Read only is just the chart.** Chart, Log and Team appear when you turn editing on, and read only takes you back to the chart.
