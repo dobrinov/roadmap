@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.40 — 2026-12-03
+
+- **Snooze what you can't solve yet.** Every problem in Plan health has a Snooze button. Say why, pick how long, and it moves to a greyed Snoozed list that isn't counted in "to look at". When the time is up it counts again and still shows why you snoozed it. Wake it up early whenever you like.
+
 ## 0.2.39 — 2026-12-03
 
 - **A plan stuck on an old date says so.** If a plan is pinned to a fixed day, its Today line shows that date instead of "Today". To follow the calendar again, choose Use the real date in Customise › Timeline.
