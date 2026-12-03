@@ -9,7 +9,7 @@ import { computeLayout, isUndecidedVision, setZoom, toggleGroup, type ViewState,
 import type { Platform, Revision } from './platform';
 import type { Theme } from './theme';
 import { Icon } from './icons';
-import { type BoardCard, COLUMNS, SOON_DAYS, buildBoard, missingWords, shareable } from './overview';
+import { type BoardCard, COLUMNS, NOTES_SHOWN, SOON_DAYS, buildBoard, missingWords, shareable } from './overview';
 import { PAGE_ROWS, RISK_ROWS, baselineRows, delivered, goalCount, keyDates, netMoves, paginate, pageTitle, rankRisks, spanText, teamOf } from './slides';
 
 interface Slide {
@@ -420,7 +420,7 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, path, onExit, compa
                 {!ext && (c.team || c.status) && (
                   <div className="slide-card-meta">{c.team && <span>{c.team}</span>}{c.status && <span className={`tone ${c.status.tone}`}>{c.status.text}</span>}</div>
                 )}
-                {c.notes.map((n) => <p key={n} className="note">{n}</p>)}
+                {c.notes.slice(0, NOTES_SHOWN).map((n) => <p key={n} className="note">{n}</p>)}
               </div>
             ))}
           </div>

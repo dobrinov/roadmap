@@ -1,4 +1,5 @@
 import { setBoard, setZoom, ZOOM_NAMES, ZOOMS, type ViewState } from './layout';
+import { DEFAULT_REACH, REACHES, reachStop, reachText } from './overview';
 
 /** The chart's three views: who it's for decides what it shows. */
 const VIEWS = [
@@ -19,7 +20,10 @@ const VIEWS = [
   },
 ] as const;
 
-/** Team · Management · Customers, and on Team the detail slider: days, weeks, months, quarters, years. */
+/**
+ * Team · Management · Customers, and the view's slider: on Team the detail (days to years), on Management how far
+ * back and ahead it looks.
+ */
 export function ViewSwitch({ view, onView, inline }: { view: ViewState; onView: (f: (v: ViewState) => ViewState) => void; /** In a toolbar: no bar of its own. */ inline?: boolean }) {
   const stop = Math.max(0, ZOOMS.indexOf(view.zoom));
   return (
@@ -35,6 +39,15 @@ export function ViewSwitch({ view, onView, inline }: { view: ViewState; onView: 
           <input type="range" min={0} max={ZOOMS.length - 1} step={1} value={stop} aria-valuetext={ZOOM_NAMES[view.zoom]}
             onChange={(e) => onView((v) => setZoom(v, ZOOMS[Number(e.target.value)]!))} />
           <b>{ZOOM_NAMES[view.zoom]}</b>
+        </label>
+      )}
+      {view.board === 'high' && (
+        <label className="detail-slider" data-tip="How far back Shipped and ahead Coming soon look">
+          <span>Look back and ahead</span>
+          <input type="range" min={0} max={REACHES.length - 1} step={1} value={reachStop(view.reach ?? DEFAULT_REACH)}
+            aria-valuetext={reachText(view.reach ?? DEFAULT_REACH)}
+            onChange={(e) => { const reach = REACHES[Number(e.target.value)]!.days; onView((v) => ({ ...v, reach })); }} />
+          <b>{reachText(view.reach ?? DEFAULT_REACH)}</b>
         </label>
       )}
     </div>

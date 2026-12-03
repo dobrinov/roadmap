@@ -97,6 +97,35 @@ describe('the high-level board', () => {
     expect(b.later.find((c) => c.id === 'dispute-automation')).toMatchObject({ undecided: true, whenText: 'Undecided · maybe Apr .. Jun 2027' });
   });
 
+  it('says on hover why a card is at risk, including what earlier work in the chain holds it up', () => {
+    const chain = parse(`plan "Chain"
+today 2026-12-02
+phase build "Build" blue solid
+phase ga "GA" green milestone
+phase wait "Waiting" grey solid anywhere
+
+# Cards
+## Card issuing  blocked "Waiting on the issuer"
+build Dec 1 .. Dec 20 ci-build
+
+## Debit  
+build Dec 21 .. Jan 10 after ci-build
+ga Jan 12
+
+## Employee cards
+wait Nov 20 .. Dec 20 by "Legal"
+`);
+    const b = buildBoard(chain, computeIssues(chain), 'high', chain.today!, 90);
+    const all = [...b.soon, ...b.later];
+    const debit = all.find((c) => c.id === 'debit')!;
+    expect(debit.status?.tone).toBe('risk');
+    expect(debit.notes.join('\n')).toMatch(/Card issuing/);
+    expect(debit.notes.join('\n')).toMatch(/Waiting on the issuer/);
+    const emp = all.find((c) => c.id === 'employee-cards')!;
+    expect(emp.status?.tone).toBe('watch');
+    expect(emp.notes[0]).toMatch(/Legal/);
+  });
+
   it('shows customers only their words, by month, and nothing internal or undecided', () => {
     const b = buildBoard(doc, issues, 'external', today);
     expect(titles(b.shipped)).toEqual(['Bulk refunds']);
@@ -130,7 +159,8 @@ describe('the board on screen', () => {
     const b = buildBoard(doc, issues, 'external', today);
     const editing = renderToStaticMarkup(createElement(Board, { board: b, onOpen: () => {}, onAddWords: () => {}, onKeepInternal: () => {} }));
     expect(editing).toContain('Only you see this');
-    expect(editing).toContain('1 needs a description for customers');
+    expect(editing).toContain('Add a description');
+    expect(editing).not.toMatch(/needs? a description for customers/);
     const shared = renderToStaticMarkup(createElement(Board, { board: b }));
     expect(shared).not.toContain('Payout reports');
     expect(shared).toContain('Get paid out in minutes');

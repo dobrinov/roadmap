@@ -9,7 +9,7 @@
  *
  * Worked out without React so the app, exports and presentations agree, and so it can be tested.
  */
-import { type Day, type Doc, type Initiative, type Issue, MONTHS, MONTHS_LONG, addMonths, blockedItems, formatShort, startOfMonth, initiativeStatus, isEvent, ymd } from '@gantt/core';
+import { type Day, type Doc, type Initiative, type Issue, type Item, MONTHS, MONTHS_LONG, addMonths, blockedItems, formatShort, startOfMonth, initiativeStatus, isEvent, predecessors, ymd } from '@gantt/core';
 import { healthIssues } from './health';
 
 export type BoardMode = 'high' | 'external';
@@ -69,7 +69,10 @@ export interface BoardCard {
   whenText: string;
   /** High level: how it's going, when there is something to say ("At risk", "On track"). */
   status?: { tone: 'ok' | 'watch' | 'risk'; text: string };
-  /** High level: what's wrong, one line each, worst first. */
+  /**
+   * High level: what's wrong, one line each, worst first: its own problems, then those of the work before it in the
+   * dependency chain that hold it up. All of them, for the chip's hover; inline lists show the first two (NOTES_SHOWN).
+   */
   notes: string[];
   /** Not committed to yet (`maybe`). */
   undecided: boolean;
@@ -91,6 +94,26 @@ export interface Board {
   freezes: Array<{ name: string; start: Day; end: Day }>;
   /** External: initiatives left out because they are internal or undecided. */
   heldBack: number;
+}
+
+/** How many of a card's notes are written out on slides and exported pages; the board's hover lists them all. */
+export const NOTES_SHOWN = 2;
+
+/** Open work before an initiative's items in the dependency chain, all the way back, not counting its own. */
+export function upstreamItems(doc: Doc, ini: Initiative): Item[] {
+  const own = new Set(ini.items.map((it) => it.id));
+  const seen = new Set<string>();
+  const out: Item[] = [];
+  const queue = [...ini.items];
+  while (queue.length) {
+    for (const p of predecessors(doc, queue.pop()!)) {
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
+      queue.push(p);
+      if (!own.has(p.id) && !p.done) out.push(p);
+    }
+  }
+  return out;
 }
 
 /** Where an initiative goes, and the day that puts it there. Null: finished too long ago to mention. */
@@ -168,12 +191,21 @@ export function buildBoard(doc: Doc, issues: Issue[], mode: BoardMode, today: Da
         : place.when !== undefined ? formatShort(place.when) : 'Not dated yet';
       if (place.column !== 'shipped' && !ini.maybe) {
         const mine = problems.filter((x) => x.initiativeId === ini.id || (x.itemId && ini.items.some((it) => it.id === x.itemId)));
-        const worst = [...mine.filter((x) => x.severity === 'error'), ...mine.filter((x) => x.severity !== 'error')];
-        card.notes = [...new Set(worst.map((x) => x.title))].slice(0, 2);
+        // What holds it up from further back: problems on earlier work, and any blocked initiative that work is in.
+        const before = upstreamItems(doc, ini);
+        const beforeIds = new Set(before.map((it) => it.id));
+        const beforeInis = new Set(before.map((it) => it.initiativeId));
+        const inherited = problems.filter((x) => !mine.includes(x)
+          && ((x.itemId && beforeIds.has(x.itemId)) || (x.kind === 'blocked' && x.initiativeId && beforeInis.has(x.initiativeId))));
+        const worstFirst = (xs: Issue[]) => [...xs.filter((x) => x.severity === 'error'), ...xs.filter((x) => x.severity !== 'error')];
+        card.notes = [...new Set([...worstFirst(mine), ...worstFirst(inherited)].map((x) => x.title))];
         const st = initiativeStatus(doc, ini, issues, today);
         card.status = st.tone === 'risk' ? { tone: 'risk', text: 'At risk' }
           : st.tone === 'watch' ? { tone: 'watch', text: mine.some((x) => x.kind === 'freeze') ? 'In a freeze' : 'Needs a look' }
             : { tone: 'ok', text: 'On track' };
+        // A chip that isn't "On track" always says why on hover, even when the reason isn't a listed problem
+        // ("Waiting on Legal", a blocked initiative upstream): the status's own words lead.
+        if (st.tone === 'risk' || st.tone === 'watch') card.notes = [...new Set([st.text, ...card.notes])];
       }
     }
     cards.push(card);
@@ -214,7 +246,7 @@ export function boardHtml(board: Board, o: { title: string; brand?: string; logo
   const tone = { ok: ['#F0FDF4', '#15803D'], watch: ['#FFFBEB', '#B45309'], risk: ['#FEF2F2', '#B91C1C'] } as const;
   const card = (c: BoardCard) => `<article class="card">
 ${c.whenText ? `<span class="when">${esc(c.whenText)}</span>` : ''}<h3>${esc(c.title)}</h3>
-${c.text ? `<p>${esc(c.text)}</p>` : ''}${external ? '' : `<div class="meta">${[c.team, c.goal].filter(Boolean).map((x) => `<span>${esc(x!)}</span>`).join('<span>·</span>')}${c.status ? `<span class="chip" style="background:${tone[c.status.tone][0]};color:${tone[c.status.tone][1]}">${esc(c.status.text)}</span>` : ''}</div>${c.notes.map((n) => `<p class="note">${esc(n)}</p>`).join('')}`}
+${c.text ? `<p>${esc(c.text)}</p>` : ''}${external ? '' : `<div class="meta">${[c.team, c.goal].filter(Boolean).map((x) => `<span>${esc(x!)}</span>`).join('<span>·</span>')}${c.status ? `<span class="chip" style="background:${tone[c.status.tone][0]};color:${tone[c.status.tone][1]}">${esc(c.status.text)}</span>` : ''}</div>${c.notes.slice(0, NOTES_SHOWN).map((n) => `<p class="note">${esc(n)}</p>`).join('')}`}
 </article>`;
   const cols = COLUMNS.map((col) => {
     const cards = external ? shareable(board[col.key]) : board[col.key];

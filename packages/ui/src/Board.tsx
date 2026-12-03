@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatShort } from '@gantt/core';
-import { type Board as BoardData, type BoardCard, COLUMNS, REACHES, columnHint, missingWords, reachLabel, reachStop, reachText, stripLabels, stripTicks } from './overview';
+import { type Board as BoardData, type BoardCard, COLUMNS, columnHint, reachLabel, stripLabels, stripTicks } from './overview';
 import { Icon } from './icons';
 
 /**
  * The high-level and external views: Shipped, Coming soon and Later, one card per initiative.
  * Clicking a card opens it in the side panel, where its description and customer words are written.
  */
-export function Board({ board, onOpen, onAddWords, onKeepInternal, onReach }: {
+export function Board({ board, onOpen, onAddWords, onKeepInternal }: {
   board: BoardData;
   /** High level: change how far back and ahead it looks (days). Unset: no slider. */
-  onReach?: (days: number) => void;
   /** Opens the initiative's details. Unset: read-only (a shared view). */
   onOpen?: (initiativeId: string) => void;
   /** External: write the customer words for this initiative. Unset: cards without words are just left out. */
@@ -21,7 +20,6 @@ export function Board({ board, onOpen, onAddWords, onKeepInternal, onReach }: {
   const external = board.mode === 'external';
   // A shared view only shows what customers would see; the person editing also sees what's missing.
   const nag = external && !!onAddWords;
-  const missing = external ? missingWords(board) : [];
 
   const card = (c: BoardCard) => {
     if (c.needsWords) {
@@ -82,22 +80,6 @@ export function Board({ board, onOpen, onAddWords, onKeepInternal, onReach }: {
 
   return (
     <div className={`board${external ? ' external' : ''}`}>
-      <p className="board-about">
-        {external
-          ? <><b>Customers</b><span className="info-dot" tabIndex={0} data-tip="What customers see: only work with a description for customers. Coming soon needs an agreed launch date with nothing blocking it; the rest shows under Later, without a date."><Icon name="info" size={14} /></span></>
-          : <><b>Management</b><span className="info-dot" tabIndex={0} data-tip="What shipped, what’s coming and what’s later, with what’s at risk. For inside the company."><Icon name="info" size={14} /></span></>}
-        {!external && onReach && (
-          <label className="board-reach">
-            <span>Look back and ahead</span>
-            <input type="range" min={0} max={REACHES.length - 1} step={1} value={reachStop(board.reach)}
-              aria-valuetext={reachText(board.reach)}
-              onChange={(e) => onReach(REACHES[Number(e.target.value)]!.days)} />
-            <b>{reachText(board.reach)}</b>
-          </label>
-        )}
-        {nag && missing.length > 0 && <span className="board-missing">{missing.length} need{missing.length === 1 ? 's' : ''} a description for customers</span>}
-        {external && board.heldBack > 0 && <span className="faint"> · {board.heldBack} internal or undecided left out</span>}
-      </p>
 
       {!external && (labels.length > 0 || board.freezes.length > 0) && (
         <section className="board-strip" aria-label={`Next ${reachLabel(board.reach)}`}>

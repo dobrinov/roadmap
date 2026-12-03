@@ -903,7 +903,7 @@ function Workspace({ platform }: { platform: Platform }) {
           ) : (<div className="chart-page">
             <ViewSwitch view={view} onView={setView} />
             {board ? (
-            <Board board={board} onReach={(reach) => setView((v) => ({ ...v, reach }))} {...(company ? {
+            <Board board={board} {...(company ? {
               // The company view is read from the teams' plans: a card opens its team's plan there.
               onOpen: (id: string) => {
                 const ini = doc.initiatives.find((i) => i.id === id);

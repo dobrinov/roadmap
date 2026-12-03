@@ -64,7 +64,7 @@ export function Viewer({ text, logo, mode = 'light', company = false, view: init
       {showKey && <KeyBar doc={doc} view={view} onView={setView} allDeps={allDeps} onAllDeps={setAllDeps} />}
       <div className="body">
         <main className="main">
-          {board ? <Board board={board} onReach={(reach) => setView((v) => ({ ...v, reach }))} /> : (
+          {board ? <Board board={board} /> : (
             <Chart doc={doc} layout={layout} theme={theme} issues={issues} allDeps={allDeps} selected={selected} onSelect={setSelected} readOnly
               onToggle={(id) => setView((v) => toggleGroup(v, id))} onToggleAll={(collapse) => setView((v) => setAllGroups(v, collapse))} />
           )}
