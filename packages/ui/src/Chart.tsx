@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Day, Doc, Issue, Item } from '@gantt/core';
 import { type LaneMode, blockedItems, earliestAfter, isEvent, dependentsOf, formatShort, initiativeStatus, itemTitle, phaseColors, ymd } from '@gantt/core';
-import { type Box, drawnDay, fillLayout, msRight, pathPoints, placeCard, relatedTo, segBoxes, todayLabelLeft, upstreamOf, type Layout, type Row, type Spot } from './layout';
+import { type Box, drawnDay, fillLayout, overview, phaseRows, msRight, pathPoints, placeCard, relatedTo, segBoxes, todayLabelLeft, upstreamOf, type Layout, type Row, type Spot } from './layout';
 import { type DragState, DepLines, Grid, MarkDefs, RowMarks, depTone, slackText } from './Marks';
 import { type Theme, themedColors, toneColor } from './theme';
 import { Icon } from './icons';
@@ -223,7 +223,7 @@ export function Chart(props: ChartProps) {
   useEffect(() => {
     const el = scroller.current;
     if (!el || layout.todayX === null || props.scrollToToday === false) return;
-    const pastDays = { week: 21, month: 45, quarter: 120 }[layout.zoom];
+    const pastDays = { day: 3, week: 21, month: 45, quarter: 120, year: 365 }[layout.zoom];
     el.scrollLeft = Math.max(0, layout.todayX - Math.min(el.clientWidth * 0.25, pastDays * layout.ppd));
   }, [layout.ppd]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -305,7 +305,7 @@ export function Chart(props: ChartProps) {
       return { initiativeId: hit.row.id, lane: hit.lane, dy: hit.row.y + layout.rowH.initiative / 2 + hit.lane * layout.laneH - y0, title: hit.row.title };
     };
     // Weeks: every phase has its own row, so dragging up or down changes the order (or the initiative).
-    const order = mode === 'move' && layout.zoom === 'week' && props.onMovePhase ? phaseSlots(id) : [];
+    const order = mode === 'move' && phaseRows(layout.zoom) && props.onMovePhase ? phaseSlots(id) : [];
     const ownRow = layout.rows.find((r) => r.kind === 'task' && r.itemId === id);
     let slot: (typeof order)[number] | null = null;
     const slotAt = (clientY: number) => {
@@ -486,7 +486,7 @@ export function Chart(props: ChartProps) {
     // Double-click on a bar or a launch renames it in place; right-click still offers to add something there.
     const onMark = e.type === 'dblclick' ? (e.target as Element).closest('[data-drag]')?.getAttribute('data-drag') : null;
     if (onMark && props.onRenamePhase) { startRename(onMark); return; }
-    if (!props.onAddAt || layout.zoom === 'quarter') return;
+    if (!props.onAddAt || overview(layout.zoom)) return;
     const box = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - box.left;
     const y = e.clientY - box.top;
@@ -642,7 +642,7 @@ export function Chart(props: ChartProps) {
     return undefined;
   };
 
-  const linkEditing = !!(props.onLink || props.onUnlink) && layout.zoom !== 'quarter' && !props.readOnly;
+  const linkEditing = !!(props.onLink || props.onUnlink) && !overview(layout.zoom) && !props.readOnly;
   /** Where a phase ends on the chart: its link handle sits just after it (after a launch's date label, so it never covers it). */
   const endOf = (id: string) => {
     const it = doc.itemById.get(id);

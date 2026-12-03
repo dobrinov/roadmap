@@ -1,0 +1,42 @@
+import { setBoard, setZoom, ZOOM_NAMES, ZOOMS, type ViewState } from './layout';
+
+/** The chart's three views: who it's for decides what it shows. */
+const VIEWS = [
+  {
+    key: 'team', name: 'Team',
+    tip: 'Use it day to day with the people doing the work: every piece of work with its dates. Slide Detail to zoom from days to years.',
+    on: (v: ViewState) => !v.board, pick: (v: ViewState) => setZoom(v, v.zoom),
+  },
+  {
+    key: 'management', name: 'Management',
+    tip: 'Use it for leadership updates and planning reviews: what shipped, what’s coming and later, with risks and freezes.',
+    on: (v: ViewState) => v.board === 'high', pick: (v: ViewState) => setBoard(v, 'high'),
+  },
+  {
+    key: 'customers', name: 'Customers',
+    tip: 'Use it when talking to customers or sharing outside: only work with a customer description, no internal detail.',
+    on: (v: ViewState) => v.board === 'external', pick: (v: ViewState) => setBoard(v, 'external'),
+  },
+] as const;
+
+/** Team · Management · Customers, and on Team the detail slider: days, weeks, months, quarters, years. */
+export function ViewSwitch({ view, onView, inline }: { view: ViewState; onView: (f: (v: ViewState) => ViewState) => void; /** In a toolbar: no bar of its own. */ inline?: boolean }) {
+  const stop = Math.max(0, ZOOMS.indexOf(view.zoom));
+  return (
+    <div className={inline ? 'viewbar inline' : 'viewbar'}>
+      <div className="segmented" role="group" aria-label="View">
+        {VIEWS.map((x) => (
+          <button key={x.key} aria-pressed={x.on(view)} onClick={() => onView(x.pick)} data-tip={x.tip}>{x.name}</button>
+        ))}
+      </div>
+      {!view.board && (
+        <label className="detail-slider" data-tip="Left for more detail, right for a wider view ([ and ] step through it)">
+          <span>Detail</span>
+          <input type="range" min={0} max={ZOOMS.length - 1} step={1} value={stop} aria-valuetext={ZOOM_NAMES[view.zoom]}
+            onChange={(e) => onView((v) => setZoom(v, ZOOMS[Number(e.target.value)]!))} />
+          <b>{ZOOM_NAMES[view.zoom]}</b>
+        </label>
+      )}
+    </div>
+  );
+}

@@ -384,7 +384,7 @@ function InitiativePanel({ doc, ini, issues, commit, select, onOptions, onClose 
       {ini.line >= 0 && (
         <div className="field"><label htmlFor="f-ini-public">For customers</label>
           {ini.internal ? (
-            <p className="small muted">Kept from customers: it never shows in the External view or customer presentations.</p>
+            <p className="small muted">Kept from customers: it never shows in the Customers view or customer presentations.</p>
           ) : (
             <DescriptionField id="f-ini-public" value={ini.public ?? ''} placeholder="What it means for them, in their words. No code names or dates."
               onCommit={(t) => commit(setAudience(doc, ini.id, { public: t }), t ? `Wrote what ${ini.title} means for customers` : `Removed the customer description of ${ini.title}`, () => `#${ini.id}`)} />

@@ -11,7 +11,7 @@ import { createBrowserPlatform, pickPlanFiles } from './browserPlatform';
 const LAST = 'gantt:server:last';
 /** The address names the open plan, so it can be copied and shared: https://host/?plan=payments.roadmap */
 const PARAM = 'plan';
-/** `&zoom=week|month|quarter` on a plan's link: it opens in that zoom. */
+/** `&zoom=day|week|month|quarter|year` on a plan's link: it opens in that zoom. */
 const ZOOM = 'zoom';
 const POLL_MS = 20_000;
 
@@ -195,7 +195,7 @@ export function createServerPlatform(options: { apiBase: string }): Platform {
       if (z === null) return null;
       url.searchParams.delete(ZOOM);
       history.replaceState(history.state, '', url);
-      return z === 'week' || z === 'month' || z === 'quarter' ? { zoom: z } : null;
+      return ['day', 'week', 'month', 'quarter', 'year'].includes(z) ? { zoom: z as 'day' | 'week' | 'month' | 'quarter' | 'year' } : null;
     },
 
     onExternalChange(cb) {

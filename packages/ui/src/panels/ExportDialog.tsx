@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { type Doc, computeIssues, docToday } from '@gantt/core';
 import { boardHtml, buildBoard, missingWords } from '../overview';
 import { type ExportPrefs, embedSnippet, exportHtml, exportSvg, loadExportPrefs, saveExportPrefs, sharedView, svgToPng } from '../export';
-import type { ViewState } from '../layout';
+import { ZOOM_NAMES, ZOOMS, type ViewState } from '../layout';
 import type { ExportKind, PlanFile, Platform } from '../platform';
 import { type Theme, darkTheme, lightTheme } from '../theme';
 import { Icon } from '../icons';
@@ -114,7 +114,7 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
                 <div className="row gap link-zoom">
                   <span className="small muted">Opens in</span>
                   <div className="segmented" role="group" aria-label="The link opens in">
-                    {([['week', 'Weeks'], ['month', 'Months'], ['quarter', 'Quarters']] as const).map(([z, l]) => (
+                    {ZOOMS.map((z) => [z, ZOOM_NAMES[z]] as const).map(([z, l]) => (
                       <button key={z} aria-pressed={linkZoom === z} onClick={() => { setLinkZoom(z); setCopied(false); }}>{l}</button>
                     ))}
                   </div>

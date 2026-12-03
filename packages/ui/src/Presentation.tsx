@@ -24,7 +24,7 @@ interface Slide {
 /** Cards on one board slide. */
 const BOARD_CARDS = 6;
 
-const ZOOMS: Array<[Zoom, string, string]> = [['week', 'Weeks', 'W'], ['month', 'Months', 'M'], ['quarter', 'Quarters', 'Q']];
+const ZOOMS: Array<[Zoom, string, string]> = [['week', 'Weeks', 'W'], ['month', 'Months', 'M'], ['quarter', 'Quarters', 'Q'], ['year', 'Years', 'Y']];
 
 /** Who the presentation is for: it decides how much detail the slides show. */
 export type Audience = 'team' | 'rnd' | 'leadership' | 'customers';

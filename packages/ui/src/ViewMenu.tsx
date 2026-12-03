@@ -8,6 +8,34 @@ function Switch({ on }: { on: boolean }) {
   return <span className="switch" aria-hidden="true" data-on={on} />;
 }
 
+export type MoreItem = 'sep' | { icon: string; label: string; run: () => void; on?: boolean; keepOpen?: boolean };
+
+/** The ⋯ menu in the top bar: what's used now and then (sharing, read only, what to show, history, customise). */
+export function MoreMenu({ items, onClose }: { items: MoreItem[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !(e.target as Element).closest?.('[data-view-menu]')) onClose(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+  }, [onClose]);
+  return (
+    <div className="menu more-menu" ref={ref} role="menu" aria-label="More">
+      {items.map((it, i) => it === 'sep'
+        ? <div key={`sep${i}`} className="menu-sep" />
+        : (
+          <button key={it.label} className="menu-item" role={it.on === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={it.on}
+            onClick={() => { it.run(); if (!it.keepOpen) onClose(); }}>
+            <Icon name={it.icon} size={15} />
+            <span className="grow">{it.label}</span>
+            {it.on !== undefined && <Switch on={it.on} />}
+          </button>
+        ))}
+    </div>
+  );
+}
+
 /** "What to show": phases on or off, finished work, dependency lines, a baseline, and the key. */
 export function ViewMenu({ doc, view, onView, allDeps, onAllDeps, compare, onCompare, doneCount, onClose }: {
   doc: Doc; view: ViewState; onView: (v: ViewState) => void; allDeps: boolean; onAllDeps: (b: boolean) => void;

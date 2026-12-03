@@ -1,4 +1,4 @@
-import type { ViewState, Zoom } from './layout';
+import { isZoom, type ViewState, type Zoom } from './layout';
 
 /** How a plan was being looked at: kept per plan, so it opens the way it was left (after a refresh or a restart). */
 export interface SavedView {
@@ -19,13 +19,12 @@ export interface SavedView {
 }
 
 const KEY = 'roadmap.view:';
-const ZOOMS: Zoom[] = ['week', 'month', 'quarter'];
 
 export function loadView(path: string): SavedView {
   try {
     const v = JSON.parse(localStorage.getItem(KEY + path) ?? '{}') as SavedView;
     return v && typeof v === 'object'
-      ? { ...v, zoom: v.zoom && ZOOMS.includes(v.zoom) ? v.zoom : undefined, board: v.board === 'high' || v.board === 'external' ? v.board : undefined }
+      ? { ...v, zoom: isZoom(v.zoom) ? v.zoom : undefined, board: v.board === 'high' || v.board === 'external' ? v.board : undefined }
       : {};
   } catch { return {}; }
 }

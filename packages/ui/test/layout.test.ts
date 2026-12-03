@@ -13,7 +13,7 @@ const sample = doc;
 const issues = computeIssues(doc);
 
 describe('layout', () => {
-  for (const zoom of ['week', 'month', 'quarter'] as const) {
+  for (const zoom of ['day', 'week', 'month', 'quarter', 'year'] as const) {
     it(`lays out ${zoom}`, () => {
       const l = computeLayout(doc, { ...defaultView(doc), zoom }, issues);
       expect(l.rows.length).toBeGreaterThan(3);
@@ -165,6 +165,23 @@ describe('time columns', () => {
     // A financial year starting in April: Oct–Dec 2026 is Q3 of FY27.
     const fy = parse(`${SAMPLE_PLAN}\nyear starts Apr`);
     expect(at('quarter', fy).map((m) => m.label)).toContain('Q3 FY27');
+  });
+
+  it('shows days and years at the ends of the detail slider', () => {
+    const at = (zoom: 'day' | 'year', d = doc) => computeLayout(d, { ...expandedView(d), zoom }, issuesOf(d));
+    const days = at('day');
+    // One column a day; the 1st of a month carries the month's name.
+    expect(days.months.every((m) => m.w === days.months[1]!.w || m === days.months[0] || m === days.months[days.months.length - 1])).toBe(true);
+    expect(days.months.map((m) => m.label)).toContain('Dec');
+    expect(days.months.map((m) => m.label)).toContain('15');
+    // Days, like weeks, give every phase its own row; years, like quarters, one line per goal.
+    expect(days.rows.some((r) => r.kind === 'task')).toBe(true);
+    const years = at('year');
+    expect(years.months.map((m) => m.label)).toContain('2026');
+    expect(years.rows.every((r) => r.kind === 'vision' || r.kind === 'section')).toBe(true);
+    expect(years.width).toBeLessThan(at('day').width);
+    const fy = parse(`${SAMPLE_PLAN}\nyear starts Apr`);
+    expect(at('year', fy).months.map((m) => m.label)).toContain('FY27');
   });
 });
 

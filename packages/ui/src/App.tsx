@@ -6,7 +6,8 @@ import {
 } from '@gantt/core';
 import { LogAsk } from './LogAsk';
 import { Chart } from './Chart';
-import { computeLayout, defaultView, screenScale, setAllGroups, setBoard, setZoom, toggleGroup, type ViewState, type Zoom } from './layout';
+import { computeLayout, defaultView, phaseRows, screenScale, setAllGroups, setBoard, setZoom, toggleGroup, ZOOMS, type ViewState, type Zoom } from './layout';
+import { ViewSwitch } from './ViewSwitch';
 import { Board } from './Board';
 import { buildBoard } from './overview';
 import type { PlanFile, Platform, SaveMeta, Settings } from './platform';
@@ -18,7 +19,7 @@ import { ItemToolbar } from './ItemToolbar';
 import { PlanTitle } from './PlanTitle';
 import { AskBar, type Proposal } from './AskBar';
 import { Inspector, PhaseEdit } from './Inspector';
-import { ViewMenu } from './ViewMenu';
+import { MoreMenu, ViewMenu } from './ViewMenu';
 import { PhaseActions } from './PhaseActions';
 import { loadView, saveView, withSaved } from './viewMemory';
 import { IssuesPanel } from './panels/IssuesPanel';
@@ -32,7 +33,7 @@ import { CompanyPanel } from './panels/CompanyPanel';
 import { Presentation } from './Presentation';
 import { Welcome } from './Welcome';
 import { Updates } from './Updates';
-import { ClaudeChip, ClaudeSetupDialog } from './ClaudeSetup';
+import { AgentButton, ClaudeChip, ClaudeSetupDialog } from './ClaudeSetup';
 import { type LogTab, LogPage } from './pages/LogPage';
 import { installTips } from './tips';
 import { UpdatePage } from './pages/UpdatePage';
@@ -114,7 +115,10 @@ function Workspace({ platform }: { platform: Platform }) {
   /** The freeze clicked on the chart, opened in Customise › Timeline. */
   const [freezeFocus, setFreezeFocus] = useState<number | null>(null);
   const [newDescription, setNewDescription] = useState('');
-  const [menu, setMenu] = useState(false);
+  /** The ⋯ menu, or "What to show" opened from it. */
+  const [menu, setMenu] = useState<null | 'more' | 'show'>(null);
+  /** Plans open read only: dragging, adding and renaming on the chart wait until editing is turned on. */
+  const [editing, setEditing] = useState(false);
   const [allDeps, setAllDeps] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   /** Dates that just moved: the person is asked whether to log them to share. */
@@ -165,11 +169,11 @@ function Workspace({ platform }: { platform: Platform }) {
   const theme = useMemo(() => themeFor({ ...settings?.brand, ...doc?.brand }, settings?.theme ?? 'system', prefersDark), [doc?.brand, settings, prefersDark]);
   /** Company view: each plan's goals together, under the plan's name. */
   const sections = useMemo(() => company?.plans.map((p) => ({ id: p.team, title: p.name, visionIds: p.visionIds })), [company]);
-  const layout = useMemo(() => (doc ? computeLayout(doc, { ...view, scale, sections }, issues) : null), [doc, view, issues, scale, sections]);
+  const layout = useMemo(() => (doc ? computeLayout(doc, { ...view, editable: !!view.editable && editing, scale, sections }, issues) : null), [doc, view, issues, scale, sections, editing]);
   /** The focus view: a phase picked on the chart opens with the chart zoomed in on it and its card beside it. */
   const focusId = !company && page === 'chart' && !view.board && selected && doc?.itemById.has(selected) ? selected : null;
   const focusing = !!focusId;
-  const focusLayout = useMemo(() => (doc && focusing ? computeLayout(doc, { ...view, scale: scale * FOCUS_ZOOM, sections }, issues) : null), [doc, view, issues, scale, sections, focusing]);
+  const focusLayout = useMemo(() => (doc && focusing ? computeLayout(doc, { ...view, editable: !!view.editable && editing, scale: scale * FOCUS_ZOOM, sections }, issues) : null), [doc, view, issues, scale, sections, focusing, editing]);
   const [dock, setDock] = useState<HTMLElement | null>(null);
   const board = useMemo(() => (doc && view.board ? buildBoard(doc, issues, view.board, docToday(doc), view.reach) : null), [doc, view.board, view.reach, issues]);
   const ghost = useMemo(() => (proposal ? parse(proposal.text) : null), [proposal]);
@@ -433,7 +437,7 @@ function Workspace({ platform }: { platform: Platform }) {
   const redoRef = useRef(redo);
   redoRef.current = redo;
 
-  const openCustomise = useCallback((tab: CustomiseTab = 'process', freeze: number | null = null) => { setCustomiseTab(tab); setFreezeFocus(freeze); setModal('customise'); setMenu(false); }, []);
+  const openCustomise = useCallback((tab: CustomiseTab = 'process', freeze: number | null = null) => { setCustomiseTab(tab); setFreezeFocus(freeze); setModal('customise'); setMenu(null); }, []);
 
   // Keyboard shortcuts.
   useEffect(() => {
@@ -461,7 +465,7 @@ function Workspace({ platform }: { platform: Platform }) {
         return;
       }
       // ⌥↑ / ⌥↓ moves the selected goal or initiative up or down.
-      if (doc && e.altKey && !e.metaKey && !e.ctrlKey && !modal && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && selected && (/^[@#]/.test(selected) || view.zoom === 'week') && file && !isSpacePath(file.path)) {
+      if (doc && e.altKey && !e.metaKey && !e.ctrlKey && !modal && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && selected && (/^[@#]/.test(selected) || phaseRows(view.zoom)) && editing && file && !isSpacePath(file.path)) {
         e.preventDefault();
         const dir = e.key === 'ArrowUp' ? -1 : 1;
         const word = dir < 0 ? 'up' : 'down';
@@ -482,7 +486,7 @@ function Workspace({ platform }: { platform: Platform }) {
       }
       if (!doc || e.metaKey || e.ctrlKey || e.altKey || modal) return;
       // Backspace / Delete removes what's selected (⌘Z brings it back).
-      if ((e.key === 'Backspace' || e.key === 'Delete') && selected && file && !isSpacePath(file.path)) {
+      if ((e.key === 'Backspace' || e.key === 'Delete') && selected && editing && file && !isSpacePath(file.path)) {
         e.preventDefault();
         // Something waits on it: say what first, and delete only when pressed again.
         const it = doc.itemById.get(selected);
@@ -497,8 +501,10 @@ function Workspace({ platform }: { platform: Platform }) {
         removeSelected(selected);
         return;
       }
-      const z: Record<string, Zoom> = { w: 'week', m: 'month', q: 'quarter' };
+      const z: Record<string, Zoom> = { w: 'week', m: 'month', q: 'quarter', y: 'year' };
       if (z[e.key]) setView((v) => setZoom(v, z[e.key]!));
+      // [ and ] move the detail slider: finer, or wider.
+      if (e.key === '[' || e.key === ']') setView((v) => setZoom(v, ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(v.zoom) + (e.key === '[' ? -1 : 1)))]!));
       if (e.key === 'h') setView((v) => setBoard(v, 'high'));
       if (e.key === 'e') setView((v) => setBoard(v, 'external'));
       if (e.key === 'd') setView((v) => ({ ...v, showDone: !v.showDone }));
@@ -507,7 +513,7 @@ function Workspace({ platform }: { platform: Platform }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [doc, file, commit, modal, proposal, selected, side, undo, redo, toast, removeSelected, view.zoom, waitersOf]);
+  }, [doc, file, commit, modal, proposal, selected, side, undo, redo, toast, removeSelected, view.zoom, waitersOf, editing]);
 
   /** Company view → a team's plan, optionally focused on one initiative. */
   const openTeam = useCallback((teamId: string, initiativeId?: string) => {
@@ -545,13 +551,6 @@ function Workspace({ platform }: { platform: Platform }) {
   const problemErrors = company?.problems.filter((p) => p.severity !== 'warning').length ?? 0;
   const errors = healthOf(attention, problemErrors, problems - problemErrors).errors;
   const teamName = (id: string) => company?.teamNames.get(id) ?? id;
-  /** The detail switch: two charts for the team and R&D, two boards for leadership and customers. */
-  const details: Array<{ key: string; name: string; short: string; tip: string; on: boolean; pick: (v: ViewState) => ViewState }> = [
-    { key: 'week', name: 'Weeks', short: 'W', tip: company ? 'Every initiative with its phases (W)' : 'Every phase on its own row (W)', on: !view.board && view.zoom === 'week', pick: (v) => setZoom(v, 'week') },
-    { key: 'month', name: 'Months', short: 'M', tip: company ? 'One bar per initiative (M)' : 'Initiatives, phases on one line (M)', on: !view.board && view.zoom === 'month', pick: (v) => setZoom(v, 'month') },
-    { key: 'high', name: 'High level', short: 'H', tip: 'Shipped, coming soon and later, with risks and freezes: for leadership (H)', on: view.board === 'high', pick: (v) => setBoard(v, 'high') },
-    { key: 'external', name: 'External', short: 'E', tip: 'What customers see: only work described for them (E)', on: view.board === 'external', pick: (v) => setBoard(v, 'external') },
-  ];
 
   /** Comment box and quick actions for one item of a team's plan, in the company view's cards. */
   const itemActions = (target: { doc: Doc; path: string; text: string; localId: string; teamId?: string }) => {
@@ -815,7 +814,7 @@ function Workspace({ platform }: { platform: Platform }) {
             <button className="back-btn" onClick={goBack} title={`Back to ${back.title}`}><Icon name="left" size={12} /> {back.title}</button>
           )}
           {logo && <img src={logo} alt="" className="logo" />}
-          <PlanTitle title={doc.title ?? file.name} editable={!company} onRename={(name) => {
+          <PlanTitle title={doc.title ?? file.name} editable={!company && editing} onRename={(name) => {
             const line = `plan "${name.replace(/"/g, "'")}"`;
             // Older files start with "gantt"; either way the first title line is replaced.
             const next = /^\s*(plan|gantt)\b.*$/m.test(text) ? text.replace(/^\s*(plan|gantt)\b.*$/m, line) : `${line}\n${text}`;
@@ -839,13 +838,11 @@ function Workspace({ platform }: { platform: Platform }) {
               <button aria-pressed={!!view.attention} onClick={() => setView({ ...view, attention: true })}>Needs attention</button>
             </div>
           )}
-          {onChart && <div className="segmented" role="group" aria-label="Detail">
-            {details.map((d) => (
-              <button key={d.key} aria-pressed={d.on} onClick={() => setView(d.pick)} title={d.tip}>
-                <span className="hide-s">{d.name}</span><span className="show-s">{d.short}</span>
-              </button>
-            ))}
-          </div>}
+          {editing && !company && (
+            <button className="editing-pill" onClick={() => setEditing(false)} data-tip="You can move and add work. Click when done to lock it again">
+              <Icon name="pencil" size={13} /> Editing · Done
+            </button>
+          )}
           {attention.length + problems > 0 ? (
             <button className={`issues-pill ${errors ? 'risk' : 'watch'}`} aria-pressed={side === (company ? 'company' : 'health')}
               onClick={() => { setSide(side === (company ? 'company' : 'health') ? null : company ? 'company' : 'health'); setHealthFocus(null); }}
@@ -855,24 +852,33 @@ function Workspace({ platform }: { platform: Platform }) {
           ) : (
             <button className="issues-pill ok" onClick={() => !company && setSide(side === 'health' ? null : 'health')}><span className="dot" /><span className="hide-s">On track</span></button>
           )}
-          {settings && !connected && <ClaudeChip onClick={() => setModal('claude')} />}
-          <span className="bar-sep hide-s" />
-          {onChart && <div className="menu-anchor">
-            <button className={`icon-btn${menu ? ' on' : ''}`} data-view-menu aria-label="What to show" data-tip="What to show" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="layers" size={17} /></button>
-            {menu && (
-              <ViewMenu doc={doc} view={view} onView={setView} allDeps={allDeps} onAllDeps={setAllDeps} doneCount={doneCount} onClose={() => setMenu(false)}
+          {settings && <AgentButton connected={connected} onClick={() => {
+            const ask = document.getElementById('ask-input');
+            if (connected && ask) ask.focus(); else setModal('claude');
+          }} />}
+          <div className="menu-anchor">
+            <button className={`icon-btn bordered${menu ? ' on' : ''}`} data-view-menu aria-label="More" aria-haspopup="menu" aria-expanded={!!menu}
+              data-tip={menu ? undefined : company ? 'Share, what to show and teams' : 'Share, read only, what to show, history and customise'}
+              onClick={() => setMenu(menu ? null : 'more')}><Icon name="more" size={17} strokeWidth={2.6} /></button>
+            {menu === 'more' && (
+              <MoreMenu onClose={() => setMenu(null)} items={[
+                { icon: 'share', label: 'Share', run: () => setModal('share') },
+                ...(company ? [] : [{ icon: 'lock', label: 'Read only', on: !editing, run: () => setEditing(!editing), keepOpen: true }]),
+                'sep',
+                ...(onChart ? [{ icon: 'layers', label: 'What to show', run: () => setMenu('show'), keepOpen: true }] : []),
+                ...(company
+                  ? [{ icon: 'company', label: 'Teams', run: () => setSide(side === 'company' ? null : 'company') }]
+                  : [
+                    { icon: 'history', label: 'History', run: () => setSide(side === 'history' ? null : 'history') },
+                    { icon: 'sliders', label: 'Customise', run: () => openCustomise() },
+                  ]),
+              ]} />
+            )}
+            {menu === 'show' && (
+              <ViewMenu doc={doc} view={view} onView={setView} allDeps={allDeps} onAllDeps={setAllDeps} doneCount={doneCount} onClose={() => setMenu(null)}
                 {...(company ? {} : { compare, onCompare: setCompare })} />
             )}
-          </div>}
-          {company ? (
-            <button className={`icon-btn${side === 'company' ? ' on' : ''}`} aria-label="Teams" data-tip="Teams" onClick={() => setSide(side === 'company' ? null : 'company')}><Icon name="company" size={17} /></button>
-          ) : (
-            <>
-              <button className={`icon-btn${side === 'history' ? ' on' : ''}`} aria-label="History" data-tip="History" onClick={() => setSide(side === 'history' ? null : 'history')}><Icon name="history" size={17} /></button>
-              <button className="icon-btn" aria-label="Customise" data-tip="Customise" onClick={() => openCustomise()}><Icon name="sliders" size={17} /></button>
-            </>
-          )}
-          <button className="primary small" onClick={() => setModal('share')}><Icon name="share" size={14} /><span className="hide-s">Share</span></button>
+          </div>
         </div>
       </header>
 
@@ -894,7 +900,9 @@ function Workspace({ platform }: { platform: Platform }) {
           ) : !onChart && page === 'team' ? (
             <TeamPage doc={doc} path={file.path} platform={platform}
               commit={(t, m) => void commit(t, { author: 'you', source: 'team', message: m })} onPresent={() => setModal('present')} />
-          ) : board ? (
+          ) : (<div className="chart-page">
+            <ViewSwitch view={view} onView={setView} />
+            {board ? (
             <Board board={board} onReach={(reach) => setView((v) => ({ ...v, reach }))} {...(company ? {
               // The company view is read from the teams' plans: a card opens its team's plan there.
               onOpen: (id: string) => {
@@ -914,10 +922,10 @@ function Workspace({ platform }: { platform: Platform }) {
                 if (ini) change(setAudience(doc, id, { internal: true }), `${ini.title} is now kept from customers`);
               },
             })} />
-          ) : (() => {
+            ) : (() => {
             const chart = (lay: NonNullable<typeof layout>, sel: string | null, dockTo?: HTMLElement | null) => <Chart
             doc={doc} layout={lay} theme={theme} issues={issues} allDeps={allDeps}
-            selected={sel} onSelect={select} {...(dockTo !== undefined ? { dock: dockTo, scrollToToday: false } : {})}
+            selected={sel} onSelect={select} readOnly={!company && !editing} {...(dockTo !== undefined ? { dock: dockTo, scrollToToday: false } : {})}
             onToggle={(id) => setView((v) => toggleGroup(v, id))}
             onToggleAll={(collapse) => setView((v) => setAllGroups(v, collapse))}
             onFreeze={company ? undefined : (line) => openCustomise('timeline', line)}
@@ -926,17 +934,20 @@ function Workspace({ platform }: { platform: Platform }) {
             openGroupLabel="Open the plan"
             renderPopoverActions={company ? companyActions : (id: string) => {
               const it = doc.itemById.get(id);
-              return it ? <PhaseActions key={it.id} doc={doc} it={it} waiting={waitersOf(it.id)} commit={(t, m) => change(t, m, () => it.id)} onDelete={() => { removeSelected(it.id); setSelected(null); }} /> : null;
+              return it && editing ? <PhaseActions key={it.id} doc={doc} it={it} waiting={waitersOf(it.id)} commit={(t, m) => change(t, m, () => it.id)} onDelete={() => { removeSelected(it.id); setSelected(null); }} /> : null;
             }}
             {...(company ? {} : {
               cards: false,
               phaseCard: true,
-              renderPhaseEdit: (id: string) => { const it = doc.itemById.get(id); return it ? <PhaseEdit key={id} doc={doc} it={it} commit={(t, m) => change(t, m, () => it.id)} select={select} /> : null; },
+              ...(editing ? { renderPhaseEdit: (id: string) => { const it = doc.itemById.get(id); return it ? <PhaseEdit key={id} doc={doc} it={it} commit={(t, m) => change(t, m, () => it.id)} select={select} /> : null; } } : {}),
               onIssueOptions: (i: { id: string }) => { setHealthFocus(i.id); setSide('health'); },
               onSelectInitiative: (id: string) => select(`#${id}`),
               onSelectVision: (id: string) => select(`@${id}`),
-              onAddRow, onMove, onAddAt, onMoveVision, onMoveInitiative, onMovePhase, onLink, onUnlink, onRename, onRenamePhase, ghost,
-              onQuestions: (t: string, m: string, id: string) => change(t, m, () => id),
+              ...(editing ? {
+                onAddRow, onMove, onAddAt, onMoveVision, onMoveInitiative, onMovePhase, onLink, onUnlink, onRename, onRenamePhase,
+                onQuestions: (t: string, m: string, id: string) => change(t, m, () => id),
+              } : {}),
+              ghost,
               multi, onMulti: setMulti, onExportSelection: () => setModal('share-selection'), baseline: compare ? baseline : null,
             })}
           />;
@@ -955,6 +966,7 @@ function Workspace({ platform }: { platform: Platform }) {
               </>
             );
           })()}
+          </div>)}
           {!onChart && page === 'log' && updateWeek !== false && (
             // A week's update, brought forward over the weekly updates: Esc, the close button or a click outside puts it back.
             <div className="focus-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) closeUpdate(); }}>

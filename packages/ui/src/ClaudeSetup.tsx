@@ -13,6 +13,17 @@ export function ClaudeChip({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** The agent in the top bar: green when it's connected and ready, grey until it's set up. */
+export function AgentButton({ connected, onClick }: { connected: boolean; onClick: () => void }) {
+  const tip = connected ? 'Agent active: ask it to plan, move or check work' : 'Agent not connected. Click to set it up';
+  return (
+    <button className="icon-btn bordered agent-btn" onClick={onClick} aria-label={tip} data-tip={tip}>
+      <Icon name="agent" size={17} />
+      <span className={`agent-dot${connected ? ' on' : ''}`} aria-hidden="true" />
+    </button>
+  );
+}
+
 /** What Claude does in the app, and the steps to connect it: Claude Code on this computer, signed in. */
 export function ClaudeSetupBody({ platform, settings, onSettings }: { platform: Platform; settings: Settings; onSettings: (s: Settings) => void }) {
   const [checking, setChecking] = useState(false);

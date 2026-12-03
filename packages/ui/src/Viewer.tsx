@@ -3,7 +3,8 @@ import { computeIssues, docToday, parse } from '@gantt/core';
 import { Board } from './Board';
 import { buildBoard } from './overview';
 import { Chart } from './Chart';
-import { computeLayout, defaultView, setAllGroups, setBoard, setZoom, toggleGroup, type ViewState } from './layout';
+import { computeLayout, defaultView, setAllGroups, toggleGroup, type ViewState } from './layout';
+import { ViewSwitch } from './ViewSwitch';
 import { DoneToggle, KeyBar } from './KeyBar';
 import { Presentation } from './Presentation';
 import type { Platform } from './platform';
@@ -55,12 +56,7 @@ export function Viewer({ text, logo, mode = 'light', company = false, view: init
         <div className="actions">
           {health.total > 0 && <span className={`issues-pill static ${health.errors ? 'risk' : 'watch'}`} title={counted.map((i) => i.title).join('\n')}><span className="dot" />{healthLabel(health)}</span>}
           <DoneToggle view={view} hidden={layout.doneLanes} onView={setView} />
-          <div className="segmented" role="group" aria-label="Detail">
-            <button aria-pressed={!view.board && view.zoom === 'week'} onClick={() => setView((v) => setZoom(v, 'week'))} title="Weeks: every phase">W</button>
-            <button aria-pressed={!view.board && view.zoom === 'month'} onClick={() => setView((v) => setZoom(v, 'month'))} title="Months: one line per initiative">M</button>
-            <button aria-pressed={view.board === 'high'} onClick={() => setView((v) => setBoard(v, 'high'))} title="High level: shipped, coming soon and later">High level</button>
-            <button aria-pressed={view.board === 'external'} onClick={() => setView((v) => setBoard(v, 'external'))} title="External: what customers see">External</button>
-          </div>
+          <ViewSwitch view={view} onView={setView} inline />
           <button className={`icon-btn${showKey ? ' on' : ''}`} aria-label="Key" data-tip="Key and filters" onClick={() => setShowKey(!showKey)}><Icon name="key" /></button>
           <button className="icon-btn" aria-label="Present" data-tip="Present" onClick={() => setPresent(true)}><Icon name="present" /></button>
         </div>

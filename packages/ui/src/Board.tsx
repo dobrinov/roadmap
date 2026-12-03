@@ -80,8 +80,8 @@ export function Board({ board, onOpen, onAddWords, onKeepInternal, onReach }: {
     <div className={`board${external ? ' external' : ''}`}>
       <p className="board-about">
         {external
-          ? <><b>External.</b> What customers see: only work with a description for customers. Coming soon needs an agreed launch date with nothing blocking it; the rest shows under Later, without a date.</>
-          : <><b>High level.</b> What shipped, what’s coming and what’s later, with what’s at risk. For inside the company.</>}
+          ? <><b>Customers.</b> What customers see: only work with a description for customers. Coming soon needs an agreed launch date with nothing blocking it; the rest shows under Later, without a date.</>
+          : <><b>Management.</b> What shipped, what’s coming and what’s later, with what’s at risk. For inside the company.</>}
         {!external && onReach && (
           <label className="board-reach">
             <span>Look back and ahead</span>
