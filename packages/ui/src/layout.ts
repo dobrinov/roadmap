@@ -9,17 +9,16 @@ import { type Box, type DepShape, type Drawn, routeDep } from './route';
 export type { Box, DepShape } from './route';
 export { routeDep } from './route';
 
-export type Zoom = 'day' | 'week' | 'month' | 'quarter' | 'year';
+export type Zoom = 'day' | 'week' | 'month' | 'quarter';
 
-/** The detail slider's stops, finest first: the further right, the more time on screen and the less detail. Quarters is
- * the widest: Years is still drawn (old saved views and exports may ask for it) but isn't offered. */
+/** The detail slider's stops, finest first: the further right, the more time on screen and the less detail. */
 export const ZOOMS: Zoom[] = ['day', 'week', 'month', 'quarter'];
-export const ZOOM_NAMES: Record<Zoom, string> = { day: 'Days', week: 'Weeks', month: 'Months', quarter: 'Quarters', year: 'Years' };
+export const ZOOM_NAMES: Record<Zoom, string> = { day: 'Days', week: 'Weeks', month: 'Months', quarter: 'Quarters' };
 export const isZoom = (z: unknown): z is Zoom => typeof z === 'string' && (ZOOMS as string[]).includes(z);
 /** Days and weeks: every phase on its own row. */
 export const phaseRows = (z: Zoom): boolean => z === 'day' || z === 'week';
-/** Quarters and years: one summary line per goal, nothing to open or drag into place. */
-export const overview = (z: Zoom): boolean => z === 'quarter' || z === 'year';
+/** Quarters: one summary line per goal, nothing to open or drag into place. */
+export const overview = (z: Zoom): boolean => z === 'quarter';
 
 /** A name short enough for a chip: cut at a word, with an ellipsis. */
 function cut(text: string, n = 34): string {
@@ -73,7 +72,7 @@ export interface ViewState {
   editable?: boolean;
 }
 
-export const PX_PER_DAY: Record<Zoom, number> = { day: 36, week: 14, month: 5, quarter: 2.4, year: 0.8 };
+export const PX_PER_DAY: Record<Zoom, number> = { day: 36, week: 14, month: 5, quarter: 2.4 };
 
 export interface Colors { fill: string; border: string; text: string; soft: string }
 
@@ -1024,7 +1023,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const months = unitsBetween(start, end, ppd, view.zoom, today, doc.yearStart);
   const todayX = today >= start && today <= end ? X(today) + Math.round(ppd / 2) : null;
   const freezes: Layout['freezes'] = [];
-  // Quarters and years are the long view: a freeze of a week or two is noise there.
+  // Quarters is the long view: a freeze of a week or two is noise there.
   for (const f of overview(view.zoom) ? [] : doc.freezes) {
     if (f.end < start || f.start > end) continue;
     const fx = X(f.start);
@@ -1050,7 +1049,7 @@ function yearMarksBetween(start: Day, end: Day, ppd: number, zoom: Zoom): Layout
   return out;
 }
 
-/** The columns along the top: days, weeks, months, quarters or years (of the plan's year), by zoom. */
+/** The columns along the top: days, weeks, months, or quarters (of the plan’s year), by zoom. */
 function unitsBetween(start: Day, end: Day, ppd: number, zoom: Zoom, today: Day, yearStart = 0): Layout['months'] {
   const X = (d: Day) => Math.round((Math.max(start, d) - start) * ppd);
   const out: Layout['months'] = [];
@@ -1062,15 +1061,6 @@ function unitsBetween(start: Day, end: Day, ppd: number, zoom: Zoom, today: Day,
       const { date, month0 } = ymd(d);
       // A day's column is narrow: the 1st carries the month's name instead of its number.
       push(d, d + 1, date === 1 ? MONTHS[month0]! : String(date));
-    }
-    return out;
-  }
-  if (zoom === 'year') {
-    // Back to the start of the (financial) year that holds `start`.
-    let y = addMonths(start, -((ymd(start).month0 - yearStart + 12) % 12));
-    for (; y <= end; y = addMonths(y, 12)) {
-      const { year } = ymd(y);
-      push(y, addMonths(y, 12), yearStart === 0 ? String(year) : `FY${String(year + 1).slice(2)}`);
     }
     return out;
   }
@@ -1107,9 +1097,9 @@ function unitsBetween(start: Day, end: Day, ppd: number, zoom: Zoom, today: Day,
   return out;
 }
 
-/** The last day of the quarter, or with `months` 12 the year (of the plan's year), that holds `day`. */
-function quarterEnd(day: Day, yearStart: number, months = 3): Day {
-  return addMonths(day, months - ((ymd(day).month0 - yearStart + 12) % months)) - 1;
+/** The last day of the quarter (of the plan's year) that holds `day`. */
+function quarterEnd(day: Day, yearStart: number): Day {
+  return addMonths(day, 3 - ((ymd(day).month0 - yearStart + 12) % 3)) - 1;
 }
 
 /**
@@ -1122,7 +1112,7 @@ function quarterEnd(day: Day, yearStart: number, months = 3): Day {
 export function fillLayout(layout: Layout, width: number, height: number): Layout {
   const out = { ...layout, height: Math.max(layout.height, height) };
   if (width <= layout.width) return out;
-  const cap = layout.rangeEnd === undefined || !overview(layout.zoom) ? Infinity : quarterEnd(layout.rangeEnd, layout.yearStart, layout.zoom === 'year' ? 12 : 3);
+  const cap = layout.rangeEnd === undefined || !overview(layout.zoom) ? Infinity : quarterEnd(layout.rangeEnd, layout.yearStart);
   let end = layout.end;
   while (Math.round((end + 1 - layout.start) * layout.ppd) < width && end < cap) end = addMonths(end + 1, 1) - 1;
   if (end === layout.end) return out;

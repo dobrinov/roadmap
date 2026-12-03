@@ -3,7 +3,7 @@ import { computeIssues, docToday, parse } from '@gantt/core';
 import { Board } from './Board';
 import { buildBoard } from './overview';
 import { Chart } from './Chart';
-import { computeLayout, defaultView, setAllGroups, toggleGroup, type ViewState } from './layout';
+import { computeLayout, defaultView, isZoom, setAllGroups, toggleGroup, type ViewState } from './layout';
 import { ViewSwitch } from './ViewSwitch';
 import { DoneToggle, KeyBar } from './KeyBar';
 import { Presentation } from './Presentation';
@@ -31,7 +31,11 @@ export function Viewer({ text, logo, mode = 'light', company = false, view: init
   const doc = useMemo(() => parse(text), [text]);
   const issues = useMemo(() => computeIssues(doc), [doc]);
   // Never editable: an export has no "Add initiative" rows, whatever view it came from.
-  const [view, setView] = useState<ViewState>(() => ({ ...defaultView(doc), ...initialView, company, editable: false }));
+  // A zoom this version doesn't have (Years, in files exported before it was dropped) opens at the plan's default.
+  const [view, setView] = useState<ViewState>(() => {
+    const d = defaultView(doc);
+    return { ...d, ...initialView, zoom: isZoom(initialView?.zoom) ? initialView.zoom : d.zoom, company, editable: false };
+  });
   const [selected, setSelected] = useState<string | null>(null);
   const [showKey, setShowKey] = useState(false);
   const [allDeps, setAllDeps] = useState(initialDeps);
