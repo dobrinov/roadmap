@@ -6,6 +6,12 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.32 — 2026-12-03
+
+- **Three views: Team, Management, Customers.** Weeks and Months are now one **Team** view with a **Detail** slider: Days, Weeks, Months, Quarters or Years (it opens on Months; `[` and `]` step through it). High level is now **Management** and External is now **Customers**. Hover a view to see when it's useful.
+- **Plans open read only.** Nothing on the chart moves by accident. Turn **Read only** off in the **⋯** menu to drag, add or rename work, then click **Editing · Done** to lock it again.
+- **A calmer top bar.** Share, What to show, History and Customise moved into the **⋯** menu. The agent sits next to it, with a green dot when it's connected.
+
 ## 0.2.31 — 2026-12-02
 
 - **Everything lines up.** The bar at the top now stretches across the window on every screen, including the home screen, and Log, Reports, Team and High level all use the same width, so nothing jumps when you switch between them.
