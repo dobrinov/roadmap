@@ -861,6 +861,10 @@ button.board-card:focus-visible { outline: 2px solid var(--accent); outline-offs
 .board-card p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .board-when { font-size: 12px; font-weight: 500; color: var(--muted); }
 .board-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 12px; color: var(--muted); }
+.board-flag { display: inline-flex; align-items: center; gap: 4px; cursor: help; }
+.info-dot { display: inline-flex; align-items: center; margin-left: 5px; color: var(--faint); cursor: help; vertical-align: -2px; }
+.info-dot:hover, .info-dot:focus-visible { color: var(--text); }
+.note-icon { cursor: help; }
 .board-chip { padding: 1px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; background: var(--hover); color: var(--muted); }
 .board-chip.ok { background: var(--ok-soft); color: var(--ok); } .board-chip.watch { background: var(--watch-soft); color: var(--watch); } .board-chip.risk { background: var(--risk-soft); color: var(--risk); }
 .board-card p.board-note { font-size: 12px; color: var(--text); background: var(--watch-soft); border-radius: 8px; padding: 6px 10px; }

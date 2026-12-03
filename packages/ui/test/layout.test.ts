@@ -60,11 +60,11 @@ describe('lanes', () => {
 });
 
 describe('blocked', () => {
-  it('writes the reason next to a blocked initiative', () => {
+  it('marks a blocked initiative with a sign, the reason on hover', () => {
     const l = computeLayout(doc, expandedView(doc), issues);
     const row = l.rows.find((r) => r.title === 'Vendor portal')!;
-    const note = row.segs.find((g) => g.kind === 'note') as { text: string; tone?: string } | undefined;
-    expect(note).toMatchObject({ text: "Blocked: Legal hasn't signed off the vendor terms", tone: 'risk' });
+    const note = row.segs.find((g) => g.kind === 'note') as { text: string; tone?: string; icon?: string; tip?: string } | undefined;
+    expect(note).toMatchObject({ icon: 'blocked', tone: 'risk', tip: "Vendor portal is blocked: Legal hasn't signed off the vendor terms" });
   });
 
   it('fills a blocked initiative\'s open bars and milestones red, and everything waiting on it too, outlined dashed', () => {

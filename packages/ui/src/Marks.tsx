@@ -226,6 +226,17 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
         </g>
       );
     case 'note':
+      if (s.icon) {
+        // Blocked: a red sign, why on hover.
+        const r = 8 * k, cx = s.x + r, cy = s.y - 4 * k;
+        return (
+          <g data-tip={s.tip} aria-label={s.tip} role="img" className="note-icon">
+            <circle cx={cx} cy={cy} r={r} fill={theme.riskSoft} stroke={theme.risk} strokeWidth={1.2} />
+            <circle cx={cx} cy={cy} r={4 * k} fill="none" stroke={theme.risk} strokeWidth={1.4} />
+            <line x1={cx - 2.8 * k} y1={cy + 2.8 * k} x2={cx + 2.8 * k} y2={cy - 2.8 * k} stroke={theme.risk} strokeWidth={1.4} />
+          </g>
+        );
+      }
       return s.tone === 'risk'
         // Outlined in the background colour, so a link passing by goes behind the words instead of through them.
         ? <text x={s.x} y={s.y} fontSize={11 * k} fontWeight="600" fill={theme.muted} stroke={theme.bg} strokeWidth={4} strokeLinejoin="round" paintOrder="stroke">{s.tip && !quiet && <title>{s.tip}</title>}{s.text}</text>

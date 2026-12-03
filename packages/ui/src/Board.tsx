@@ -30,7 +30,9 @@ export function Board({ board, onOpen, onAddWords, onKeepInternal, onReach }: {
         <article key={c.id} className="board-card needs-words">
           <span className="board-only-you"><Icon name="eye" size={13} /> Only you see this</span>
           <h3>{c.title}</h3>
-          <p>{c.column === 'shipped' ? 'Shipped' : c.column === 'soon' ? 'Coming soon' : 'Planned'}, but it has no description for customers yet, so they won’t see it here or in a customer presentation.</p>
+          <p>No description for customers
+            <span className="info-dot" tabIndex={0} data-tip={`${c.column === 'shipped' ? 'Shipped' : c.column === 'soon' ? 'Coming soon' : 'Planned'}, but customers won’t see it here or in a customer presentation until it has a description for them.`}><Icon name="info" size={14} /></span>
+          </p>
           <div className="row gap wrap">
             <button className="small primary" onClick={() => onAddWords!(c.id)}>Add a description</button>
             {onKeepInternal && <button className="small link" onClick={() => onKeepInternal(c.id)}>Keep it internal</button>}
@@ -46,11 +48,13 @@ export function Board({ board, onOpen, onAddWords, onKeepInternal, onReach }: {
         {!external && (
           <div className="board-meta">
             {[c.team, c.goal].filter(Boolean).map((x, k) => <span key={k}>{x}</span>)}
-            {c.status && <span className={`board-chip ${c.status.tone}`}>{c.status.text}</span>}
+            {c.status && (c.notes.length
+              // What needs a look, on hover: the card stays short.
+              ? <span className={`board-chip ${c.status.tone} board-flag`} data-tip={c.notes.length > 1 ? c.notes.map((n) => `• ${n}`).join('\n') : c.notes[0]} aria-label={`${c.status.text}: ${c.notes.join('. ')}`} tabIndex={0}><Icon name="alert" size={12} />{c.status.text}</span>
+              : <span className={`board-chip ${c.status.tone}`}>{c.status.text}</span>)}
             {c.undecided && <span className="board-chip">Undecided</span>}
           </div>
         )}
-        {c.notes.map((n) => <p key={n} className="board-note">{n}</p>)}
       </>
     );
     return onOpen
@@ -80,8 +84,8 @@ export function Board({ board, onOpen, onAddWords, onKeepInternal, onReach }: {
     <div className={`board${external ? ' external' : ''}`}>
       <p className="board-about">
         {external
-          ? <><b>Customers.</b> What customers see: only work with a description for customers. Coming soon needs an agreed launch date with nothing blocking it; the rest shows under Later, without a date.</>
-          : <><b>Management.</b> What shipped, what’s coming and what’s later, with what’s at risk. For inside the company.</>}
+          ? <><b>Customers</b><span className="info-dot" tabIndex={0} data-tip="What customers see: only work with a description for customers. Coming soon needs an agreed launch date with nothing blocking it; the rest shows under Later, without a date."><Icon name="info" size={14} /></span></>
+          : <><b>Management</b><span className="info-dot" tabIndex={0} data-tip="What shipped, what’s coming and what’s later, with what’s at risk. For inside the company."><Icon name="info" size={14} /></span></>}
         {!external && onReach && (
           <label className="board-reach">
             <span>Look back and ahead</span>

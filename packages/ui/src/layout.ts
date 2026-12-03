@@ -85,7 +85,7 @@ export type Seg =
   | { kind: 'pill'; x: number; w: number; top: number; h: number; tone: Status['tone']; tip: string; pickId?: string }
   /** maybe: an undecided idea's rough window; window: a committed timeframe with no phases yet; track: the timeframe behind its phases. */
   | { kind: 'band'; x: number; w: number; top: number; h: number; label: string; tip: string; variant?: 'maybe' | 'window' | 'track' }
-  | { kind: 'note'; x: number; y: number; text: string; tone?: 'risk'; tip?: string };
+  | { kind: 'note'; x: number; y: number; text: string; tone?: 'risk'; tip?: string; /** Shown as an icon, its words on hover. */ icon?: 'blocked' };
 
 export interface Row {
   key: string;
@@ -862,8 +862,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         // Far enough along that the link handle (just after the last phase) never sits on the note.
         const x = isegs.length && !week ? Math.max(...ends) + 28 * k : open.length ? X(Math.min(...open.map((it) => it.start))) : X(today) + 12;
         const reason = ini.blocked.reason || 'no reason given';
-        const text = `Blocked: ${reason.length > 70 ? `${reason.slice(0, 69)}…` : reason}`;
-        isegs = [...isegs, { kind: 'note', x, y: Math.min(ih, baseH) / 2 + 4 * k, text, tone: 'risk', tip: `${ini.title} is blocked: ${reason}` }];
+        isegs = [...isegs, { kind: 'note', x, y: Math.min(ih, baseH) / 2 + 4 * k, text: 'Blocked', tone: 'risk', icon: 'blocked', tip: `${ini.title} is blocked: ${reason}` }];
       }
       rows.push({
         key: `i:${ini.id}`, kind: 'initiative', depth: 1, y, h: ih, title: ini.title, description: ini.description, canToggle: false, expanded: false, undecided: !!ini.maybe, blocked: ini.blocked?.reason, lanes: lanesInfo,
@@ -926,7 +925,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         const y = r.y + g.cy - g.size / 2 - 1;
         obstacles.push({ x: g.cx - g.size / 2 - 1, y, w: g.size + 2, h: g.size + 2 });
         if (g.showLabel) obstacles.push({ x: msLabelX(g, k), y, w: msRight(g, k) - msLabelX(g, k), h: g.size + 2 });
-      } else if (g.kind === 'note') obstacles.push({ x: g.x, y: r.y + g.y - 11 * k, w: g.text.length * 6.2 * k, h: 14 * k });
+      } else if (g.kind === 'note') obstacles.push({ x: g.x, y: r.y + g.y - 11 * k, w: g.icon ? 18 * k : g.text.length * 6.2 * k, h: 14 * k });
     }
   }
   /** Between rows, and between the lines of a row with several: where a line can run along without crossing work. */
