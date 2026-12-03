@@ -6,6 +6,12 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.37 — 2026-12-03
+
+- **Plans remember which goals you opened.** A plan opens with the same goals expanded and collapsed as you left them, in the company view too. If a goal was renamed or removed since, it starts over with every goal collapsed.
+- **Freeze names stay clear of the work.** A release freeze's name sits in a row with nothing under it, so it never covers a bar.
+- **The examples follow today's date.** The Today line in the example plans no longer sticks on November 27.
+
 ## 0.2.36 — 2026-12-03
 
 - **Present and Share are separate.** Present has its own place in the ⋯ menu. On the web version, Share gives a link that opens on the page and view you're looking at: zoom, open goals and filters.
