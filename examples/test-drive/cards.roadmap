@@ -1,7 +1,6 @@
 plan "Cards roadmap"
 range Sep 2026 .. Aug 2027
 // "today" is pinned so the warnings below stay the same while you test. Delete this line to use the real date.
-today 2026-11-27
 year starts Apr
 brand name "Lumen"
 brand accent #3B5BDB

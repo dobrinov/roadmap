@@ -47,7 +47,6 @@ export function newPlanText(opts: NewPlanOptions): string {
  */
 export const SAMPLE_PLAN = `plan "Shopping roadmap"
 range Aug 2026 .. Jul 2027
-today 2026-11-27
 year starts Feb
 brand name "Example Inc."
 rule buffer 2w before launch
@@ -120,7 +119,6 @@ launch    Apr 5               slots-launch     after slots-build
 
 export const SAMPLE_DELIVERY = `plan "Delivery roadmap"
 range Aug 2026 .. Jul 2027
-today 2026-11-27
 year starts Feb
 brand name "Example Inc."
 
@@ -158,7 +156,6 @@ rollout  May 24               batch-rollout    after batch-pilot
 
 export const SAMPLE_PLATFORM = `plan "Platform roadmap"
 range Aug 2026 .. Jul 2027
-today 2026-11-27
 year starts Feb
 brand name "Example Inc."
 
@@ -186,7 +183,6 @@ live     Apr 6                dc-closed        "Old data centre closed"  after d
 
 export const SAMPLE_DATA = `plan "Data and pricing roadmap"
 range Aug 2026 .. Jul 2027
-today 2026-11-27
 year starts Feb
 brand name "Example Inc."
 
@@ -220,7 +216,6 @@ live     May 24               offer-model      "Offer model live"  after offer-b
 `;
 
 export const SAMPLE_SPACE = `space "Example Inc. company roadmap"
-today 2026-11-27
 year starts Feb
 range Aug 2026 .. Jul 2027
 
