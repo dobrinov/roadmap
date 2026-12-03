@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.39 — 2026-12-03
+
+- **A plan stuck on an old date says so.** If a plan is pinned to a fixed day, its Today line shows that date instead of "Today". To follow the calendar again, choose Use the real date in Customise › Timeline.
+
 ## 0.2.38 — 2026-12-03
 
 - **Shared links open your goals the way you had them.** On the web version, Share now gives a link that opens with exactly the goals you had expanded and collapsed, whatever the person opening it had open before.
