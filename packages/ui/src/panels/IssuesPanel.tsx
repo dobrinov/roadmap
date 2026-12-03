@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
-import { type Doc, type Issue, formatShort, freezeOf, itemTitle, openBefore, setDoneWithBefore, shiftItem } from '@gantt/core';
+import {
+  type Day, type Doc, type Issue, canSnooze, dayFromYMD, docToday, formatDay, formatShort, freezeOf, itemTitle, openBefore, setDoneWithBefore,
+  setInitiativeSnoozed, setItemSnoozed, shiftItem, snoozeTarget, ymd,
+} from '@gantt/core';
 import type { AgentOption, Platform, SaveMeta } from '../platform';
 import type { Proposal } from '../AskBar';
 import { Icon } from '../icons';
@@ -10,9 +13,41 @@ const GROUPS: Array<{ title: string; test: (i: Issue) => boolean }> = [
   { title: 'Worth a look', test: (i) => i.severity === 'warning' },
   { title: 'Still open', test: (i) => i.severity === 'info' },
   { title: 'Notes', test: (i) => i.severity === 'note' },
+  // Put aside until a day, with why: greyed out and not counted until then.
+  { title: 'Snoozed', test: (i) => i.severity === 'snoozed' },
   // Accepted with a reason in the file: kept in sight, greyed out, and not counted.
   { title: 'Accepted', test: (i) => i.severity === 'accepted' },
 ];
+
+/** How long a snooze lasts: the problem counts again on that day. */
+/** The same date `n` months on (Jan 31 + 1 month is the last day of February). */
+const monthsOn = (t: Day, n: number) => { const d = ymd(t); return Math.min(dayFromYMD(d.year, d.month0 + n, d.date), dayFromYMD(d.year, d.month0 + n + 1, 0)); };
+const FOR: Array<{ label: string; until: (today: Day) => Day }> = [
+  { label: '1 week', until: (t) => t + 7 },
+  { label: '2 weeks', until: (t) => t + 14 },
+  { label: '1 month', until: (t) => monthsOn(t, 1) },
+  { label: '3 months', until: (t) => monthsOn(t, 3) },
+];
+
+/** Why and for how long: a snooze always says why, so whoever sees it greyed out knows what it's waiting for. */
+function SnoozeForm({ today, onSnooze, onCancel }: { today: Day; onSnooze: (until: Day, reason: string) => void; onCancel: () => void }) {
+  const [reason, setReason] = useState('');
+  const [k, setK] = useState(1);
+  const until = FOR[k]!.until(today);
+  return (
+    <form className="snooze-form" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) onSnooze(until, reason.trim()); }}
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }}>
+      <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why can't it be solved now?" aria-label="Why are you snoozing it?" />
+      <div className="row gap">
+        <select value={k} onChange={(e) => setK(Number(e.target.value))} aria-label="Snooze for">
+          {FOR.map((f, i) => <option key={f.label} value={i}>For {f.label} (until {formatDay(f.until(today), today)})</option>)}
+        </select>
+        <button className="primary small" type="submit" disabled={!reason.trim()}>Snooze</button>
+        <button className="small ghost" type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
 
 /** Plan health, beside the chart: what doesn't add up, with ways to fix each problem. */
 export function IssuesPanel({ doc, issues, platform, path, text, connected, focus, onSelect, onApply, onPropose, onCustomise, onClose }: {
@@ -26,6 +61,18 @@ export function IssuesPanel({ doc, issues, platform, path, text, connected, focu
   const [busy, setBusy] = useState('');
   const [options, setOptions] = useState<AgentOption[] | null>(null);
   const [error, setError] = useState('');
+  const [snoozing, setSnoozing] = useState<string | null>(null);
+  const today = docToday(doc);
+
+  /** Writes (or, with null, removes) the snooze on the line the problem belongs to: its phase's, or its initiative's heading. */
+  const snooze = (i: Issue, z: { until: Day; reason: string } | null) => {
+    const t = snoozeTarget(i);
+    if (!t) return;
+    setSnoozing(null);
+    const text = 'itemId' in t ? setItemSnoozed(doc, t.itemId, z) : setInitiativeSnoozed(doc, t.initiativeId, z);
+    const message = z ? `Snoozed until ${formatDay(z.until, today)}: ${i.title} (${z.reason})` : `Woke up: ${i.title}`;
+    void onApply(text, { author: 'you', source: 'issues', message });
+  };
 
   const findOptions = async (issue: Issue) => {
     if (open === issue.id && (options || busy)) { setOpen(null); return; }
@@ -49,6 +96,7 @@ export function IssuesPanel({ doc, issues, platform, path, text, connected, focu
   }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { errors, warnings } = healthOf(issues);
+  const snoozed = issues.filter((i) => i.severity === 'snoozed').length;
 
   return (
     <aside className="side" aria-label="Plan health">
@@ -58,6 +106,7 @@ export function IssuesPanel({ doc, issues, platform, path, text, connected, focu
           {errors + warnings === 0
             ? 'Nothing to look at. Dependencies line up and every rule passes.'
             : `${errors ? `${errors} problem${errors === 1 ? '' : 's'}${warnings ? ' and ' : ''}` : ''}${warnings ? `${warnings} thing${warnings === 1 ? '' : 's'} worth a look` : ''}. Nothing changes until you apply a fix.`}
+          {snoozed ? ` ${snoozed} snoozed, not counted until ${snoozed === 1 ? 'it wakes up' : 'they wake up'}.` : ''}
         </p>
         {GROUPS.map((g) => {
           const list = issues.filter(g.test);
@@ -66,7 +115,7 @@ export function IssuesPanel({ doc, issues, platform, path, text, connected, focu
             <div key={g.title} className="issue-group">
               <div className="group-h">{g.title}</div>
               {list.map((i) => (
-                <div key={i.id} className={`issue-card ${i.severity === 'accepted' ? 'accepted' : ''}`}>
+                <div key={i.id} className={`issue-card ${i.severity === 'accepted' || i.severity === 'snoozed' ? 'quiet' : ''}`}>
                   <div className="issue-t"><span className={`dot ${i.severity}`} /><span>{i.title}</span></div>
                   <p className="muted small">{i.detail}</p>
                   <div className="row gap">
@@ -91,10 +140,15 @@ export function IssuesPanel({ doc, issues, platform, path, text, connected, focu
                         </button>
                       );
                     })()}
-                    {connected && i.kind !== 'diagnostic' && i.kind !== 'stale' && i.severity !== 'note' && i.severity !== 'accepted' && (
+                    {i.severity === 'snoozed' && <button className="small" onClick={() => snooze(i, null)}>Wake up now</button>}
+                    {canSnooze(i) && (i.severity === 'error' || i.severity === 'warning' || i.severity === 'info') && (
+                      <button className="small ghost" aria-expanded={snoozing === i.id} onClick={() => setSnoozing(snoozing === i.id ? null : i.id)}>Snooze</button>
+                    )}
+                    {connected && i.kind !== 'diagnostic' && i.kind !== 'stale' && i.severity !== 'note' && i.severity !== 'accepted' && i.severity !== 'snoozed' && (
                       <button className="small" aria-expanded={open === i.id} onClick={() => findOptions(i)}><Icon name="sparkle" size={12} /> {open === i.id && (options || busy) ? 'Hide options' : 'Find options'}</button>
                     )}
                   </div>
+                  {snoozing === i.id && <SnoozeForm today={today} onSnooze={(until, reason) => snooze(i, { until, reason })} onCancel={() => setSnoozing(null)} />}
                   {open === i.id && (
                     <div className="opts-list">
                       {busy && <p className="muted small shimmer">{busy}</p>}

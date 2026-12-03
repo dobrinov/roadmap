@@ -5,7 +5,7 @@ import {
 import { DEFAULT_PROCESS } from './process';
 import {
   type Brand, type DateChange, type Diagnostic, type Doc, type Freeze, type Initiative, type Item, type LaneMode, type MaybeWindow, type Phase,
-  type PhaseStyle, type Question, type Rule, type Vision, type WhenForm, LANE_MODES,
+  type PhaseStyle, type Question, type Rule, type Snooze, type Vision, type WhenForm, LANE_MODES,
 } from './types';
 import { leadLine, worklogLine } from './worklog';
 
@@ -52,7 +52,7 @@ export function audienceLine(line: string): 'public' | 'internal' | null {
   return null;
 }
 
-export const KEYWORDS = new Set(['after', 'by', 'done', 'maybe', 'fixed', 'lane', 'draft', 'accepted']);
+export const KEYWORDS = new Set(['after', 'by', 'done', 'maybe', 'fixed', 'lane', 'draft', 'accepted', 'snoozed']);
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/i;
 const REF_RE = /^[a-z0-9][a-z0-9-]*(:[a-z0-9][a-z0-9-]*)?$/i;
 const STYLES: PhaseStyle[] = ['solid', 'dashed', 'hatched', 'milestone'];
@@ -401,6 +401,12 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
         const flags = headingFlags(titleText, phaseById);
         titleText = flags.base;
         const { blocked, lanes: iniLanes, skips } = flags;
+        let snoozed: Snooze | undefined;
+        if (flags.snoozed) {
+          const until = readDate(win, flags.snoozed.when);
+          if (until === null || !flags.snoozed.reason) diag(ln, `snoozed needs a day and a reason, e.g. ${SNOOZE_EXAMPLE}`);
+          else snoozed = { until, reason: flags.snoozed.reason };
+        }
         let maybe: MaybeWindow | undefined;
         const mm = /^(.*?)\s+maybe(?:\s+(.*))?$/.exec(titleText);
         if (mm) {
@@ -431,7 +437,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
             break;
           }
         }
-        initiative = { id: headingId(slugify(titleText)), title: titleText, line: ln, visionId: v.id, items: [], maybe, blocked, lanes: iniLanes, window, skips };
+        initiative = { id: headingId(slugify(titleText)), title: titleText, line: ln, visionId: v.id, items: [], maybe, blocked, lanes: iniLanes, window, skips, ...(snoozed ? { snoozed } : {}) };
         v.initiatives.push(initiative);
         initiatives.push(initiative);
         describing = initiative;
@@ -521,9 +527,20 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     let done = false;
     let fixed = false;
     let accepted: string | undefined;
+    let snoozed: Snooze | undefined;
     for (let k = w.next; k < toks.length; k++) {
       const t = toks[k]!;
-      if (t.text === 'accepted' && !t.quoted) {
+      if (t.text === 'snoozed' && !t.quoted) {
+        // `snoozed until Jan 12 "why"`: a day they come back and a reason are both required.
+        const bad = () => diag(ln, `snoozed needs a day and a reason, e.g. ${SNOOZE_EXAMPLE}`);
+        const until = toks[k + 1]?.text === 'until' && !toks[k + 1]!.quoted ? parseWhen(toks, k + 2, win) : null;
+        // One complaint for a broken snooze, not one for each word of it.
+        if (!until || typeof until === 'string' || until.form !== 'single') { bad(); break; }
+        const why = toks[until.next];
+        if (!why?.quoted || !why.text.trim()) { bad(); break; }
+        snoozed = { until: until.start, reason: why.text.trim() };
+        k = until.next;
+      } else if (t.text === 'accepted' && !t.quoted) {
         // The reason is required: an accepted warning with no why is just a hidden one.
         const why = toks[k + 1];
         if (!why?.quoted || !why.text.trim()) diag(ln, 'accepted needs a reason in quotes, e.g. accepted "Legal agreed to one week of buffer"');
@@ -575,7 +592,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     } else usedIds.add(id);
     const item: Item = {
       id, explicitId, phase: phase.id, start: w.start, end: phase.style === 'milestone' ? w.start : w.end,
-      softEnd: w.softEnd, tentative: w.tentative, form: w.form, label, by, lane, after, done, fixed, accepted, questions: [], line: ln,
+      softEnd: w.softEnd, tentative: w.tentative, form: w.form, label, by, lane, after, done, fixed, accepted, ...(snoozed ? { snoozed } : {}), questions: [], line: ln,
       whenSpan: w.span, initiativeId: ini.id, visionId: ini.visionId, ...(ready ? { ready: true } : {}),
     };
     ini.items.push(item);
@@ -740,11 +757,15 @@ export interface HeadingFlags {
   lanes?: LaneMode;
   /** Required phases the initiative doesn't need: `no ga`. */
   skips?: string[];
+  /** `snoozed until Jan 12 "why"`, as written (the day is read with the plan's year window). */
+  snoozed?: { when: string; reason: string };
 }
+
+const SNOOZE_EXAMPLE = 'snoozed until Jan 12 "Waiting on legal"';
 
 /**
  * Splits the flags off the end of an initiative heading's text, in any order:
- * `Title  maybe Jan .. Mar  lanes one  no ga  blocked "why"` → base "Title  maybe Jan .. Mar".
+ * `Title  maybe Jan .. Mar  lanes one  no ga  blocked "why"  snoozed until Jan 12 "why"` → base "Title  maybe Jan .. Mar".
  *
  * `blocked` needs its quoted reason (`blocked ""` for none), so a title that merely ends in the word, such as
  * "Payments blocked", stays a title. `no <phase>` is only read when every word after `no` is one of the plan's
@@ -755,7 +776,10 @@ export function headingFlags(text: string, phases?: { has(id: string): boolean }
   let blocked: { reason: string } | undefined;
   let lanes: LaneMode | undefined;
   let skips: string[] | undefined;
+  let snoozed: HeadingFlags['snoozed'];
   for (;;) {
+    const z = /^(.*?)\s+snoozed\s+until\s+([^"]+?)\s+"([^"]*)"$/.exec(base);
+    if (z && !snoozed) { base = z[1]!.trim(); snoozed = { when: z[2]!.trim(), reason: z[3]!.trim() }; continue; }
     const b = /^(.*?)\s+blocked\s+"([^"]*)"$/.exec(base);
     if (b && !blocked) { base = b[1]!.trim(); blocked = { reason: b[2]!.trim() }; continue; }
     const l = /^(.*?)\s+lanes\s+(auto|one|split)$/.exec(base);
@@ -763,7 +787,7 @@ export function headingFlags(text: string, phases?: { has(id: string): boolean }
     const n = /^(.*\S)\s+no((?:\s+[a-z0-9][a-z0-9-]*)+)$/i.exec(base);
     const ids = n ? n[2]!.trim().split(/\s+/) : [];
     if (n && !skips && phases && ids.every((id) => phases.has(id))) { base = n[1]!.trim(); skips = ids; continue; }
-    return { base, blocked, lanes, skips };
+    return { base, blocked, lanes, skips, ...(snoozed ? { snoozed } : {}) };
   }
 }
 

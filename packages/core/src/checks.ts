@@ -1,9 +1,12 @@
 import { type Day, formatDay, formatShort } from './dates';
 import { docToday } from './parse';
-import type { Doc, Freeze, Initiative, Item } from './types';
+import type { Doc, Freeze, Initiative, Item, Snooze } from './types';
 
-/** `accepted`: a buffer or dependency warning someone accepted in the file; shown greyed out, never counted. */
-export type Severity = 'error' | 'warning' | 'info' | 'note' | 'accepted';
+/**
+ * `accepted`: a buffer or dependency warning someone accepted in the file; shown greyed out, never counted.
+ * `snoozed`: a problem put aside until a day (`snoozed until … "why"`); greyed out and not counted until then.
+ */
+export type Severity = 'error' | 'warning' | 'info' | 'note' | 'snoozed' | 'accepted';
 
 export interface Issue {
   id: string;
@@ -20,6 +23,8 @@ export interface Issue {
   days?: number;
   /** The reason given with `accepted "reason"`, when severity is 'accepted'. */
   accepted?: string;
+  /** When and why it was put aside, when severity is 'snoozed'. */
+  snoozed?: Snooze;
   /** Company view: the same problem told to the team that causes it (the id of the issue it repeats; not counted twice). */
   causeOf?: string;
   /** A dependency problem: the item whose dates cause it (for an agreed date, the start of the chain). */
@@ -288,7 +293,40 @@ export function computeIssues(doc: Doc, today: Day = docToday(doc)): Issue[] {
       }
     }
   }
-  return sortIssues(issues.map((i) => acceptIssue(doc, i)));
+  return sortIssues(issues.map((i) => snoozeIssue(doc, acceptIssue(doc, i))));
+}
+
+/** Problems that are about an item, put aside on its line; the rest of the kinds that can be snoozed are the initiative's. */
+const ITEM_SNOOZE: ReadonlySet<Issue['kind']> = new Set(['overdue', 'stale', 'dependency', 'buffer', 'freeze']);
+const INITIATIVE_SNOOZE: ReadonlySet<Issue['kind']> = new Set(['blocked', 'window']);
+
+/** Whether a problem can be put aside: broken lines and loops can't, they have to be fixed. */
+export function canSnooze(issue: Issue): boolean {
+  return ITEM_SNOOZE.has(issue.kind) || INITIATIVE_SNOOZE.has(issue.kind);
+}
+
+/** The line a problem's snooze is written on: its item's, or its initiative's heading. */
+export function snoozeTarget(issue: Issue): { itemId: string } | { initiativeId: string } | null {
+  if (ITEM_SNOOZE.has(issue.kind) && issue.itemId) return { itemId: issue.itemId };
+  if (INITIATIVE_SNOOZE.has(issue.kind) && issue.initiativeId) return { initiativeId: issue.initiativeId };
+  return null;
+}
+
+/**
+ * A problem on an item or initiative marked `snoozed until <day> "why"` is quiet until that day: listed, greyed out
+ * with the reason, and not counted. From that day it counts again, and says it was snoozed so the why isn't lost.
+ */
+function snoozeIssue(doc: Doc, issue: Issue): Issue {
+  if (issue.severity === 'accepted' || issue.severity === 'note') return issue;
+  const target = snoozeTarget(issue);
+  const z = !target ? undefined
+    : 'itemId' in target ? doc.itemById.get(target.itemId)?.snoozed
+    : doc.initiatives.find((i) => i.id === target.initiativeId)?.snoozed;
+  if (!z) return issue;
+  const today = docToday(doc);
+  const day = formatDay(z.until, today);
+  if (today >= z.until) return { ...issue, detail: `${issue.detail} Snoozed until ${day}: ${z.reason}` };
+  return { ...issue, severity: 'snoozed', snoozed: z, detail: `${issue.detail} Snoozed until ${day}: ${z.reason}` };
 }
 
 /** Buffer, dependency and freeze warnings on an item marked `accepted "reason"` stay listed, greyed, but stop counting. */
@@ -298,11 +336,11 @@ function acceptIssue(doc: Doc, issue: Issue): Issue {
   return { ...issue, severity: 'accepted', accepted: it.accepted, detail: `${issue.detail} Accepted: ${it.accepted}` };
 }
 
-const RANK: Record<Severity, number> = { error: 1, warning: 2, info: 3, note: 4, accepted: 5 };
+const RANK: Record<Severity, number> = { error: 1, warning: 2, info: 3, note: 4, snoozed: 5, accepted: 6 };
 
 /**
  * Most serious first, the same everywhere issues are listed: agreed dates at risk, then errors, then warnings, then
- * open items and notes, then accepted ones. Within each, the most days late first; ties keep the order they were found in.
+ * open items and notes, then snoozed ones, then accepted ones. Within each, the most days late first; ties keep the order they were found in.
  */
 export function sortIssues(issues: Issue[]): Issue[] {
   const rank = (i: Issue) => (i.agreed && i.severity === 'error' ? 0 : RANK[i.severity]);
@@ -446,7 +484,7 @@ export function initiativeStatus(doc: Doc, ini: Initiative, issues: Issue[], tod
   return statusOf(doc, ini.items, issues, today);
 }
 
-/** Issues that count toward "N issues" (notes are informational only, and accepted warnings have been dealt with). */
+/** Issues that count toward "N issues" (notes are informational only, accepted warnings have been dealt with, snoozed ones wait). */
 export function countable(issues: Issue[]): Issue[] {
-  return issues.filter((i) => i.severity !== 'note' && i.severity !== 'accepted');
+  return issues.filter((i) => i.severity !== 'note' && i.severity !== 'accepted' && i.severity !== 'snoozed');
 }

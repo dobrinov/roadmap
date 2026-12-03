@@ -6,11 +6,11 @@ import type { Day } from './dates';
 import { MONTHS, ymd } from './dates';
 import { alignItemLine, alignPhaseLine } from './align';
 import { earliestAfter, itemTitle } from './checks';
-import { formatRangeFor, formatWhen, keepDates, replaceLines, rewriteHeading, shiftItem, upsertDirective } from './edit';
+import { formatDateFor, formatRangeFor, formatWhen, keepDates, replaceLines, rewriteHeading, shiftItem, upsertDirective } from './edit';
 import { audienceLine, headingFlags, parse, slugify, tokenize } from './parse';
 import { phaseLine } from './templates';
 import { worklogLine } from './worklog';
-import type { Doc, Freeze, Initiative, Item, Phase, PhaseStyle } from './types';
+import type { Doc, Freeze, Initiative, Item, Phase, PhaseStyle, Snooze } from './types';
 
 const HEADER_WORDS = ['plan', 'gantt', 'range', 'today', 'year', 'lanes', 'brand', 'rule'];
 
@@ -60,7 +60,7 @@ function commentAt(line: string): number {
 }
 
 /** Rewrites everything after an item's dates: id, label, by, after, done, fixed. */
-function rewriteTail(doc: Doc, it: Item, patch: { id?: string; label?: string | null; by?: string | null; after?: string[]; lane?: number | null }): string {
+function rewriteTail(doc: Doc, it: Item, patch: { id?: string; label?: string | null; by?: string | null; after?: string[]; lane?: number | null; snoozed?: Snooze | null }): string {
   const line = doc.lines[it.line]!;
   const end = it.whenSpan[1];
   const c = commentAt(line);
@@ -71,10 +71,12 @@ function rewriteTail(doc: Doc, it: Item, patch: { id?: string; label?: string | 
   const by = patch.by === undefined ? it.by : patch.by || undefined;
   const after = patch.after ?? it.after;
   const lane = patch.lane === undefined ? it.lane : patch.lane ?? undefined;
+  const snoozed = patch.snoozed === undefined ? it.snoozed : patch.snoozed ?? undefined;
   const parts = [
     id, label !== undefined ? `"${label.replace(/"/g, "'")}"` : undefined, by ? `by ${/\s/.test(by.trim()) ? `"${by.trim().replace(/"/g, "'")}"` : by.trim()}` : undefined,
     lane ? `lane ${lane}` : undefined, after.length ? `after ${after.join(' ')}` : undefined, it.done ? 'done' : undefined, it.fixed ? 'fixed' : undefined,
     it.accepted ? `accepted "${it.accepted.replace(/"/g, "'")}"` : undefined,
+    snoozed ? snoozeText(doc, snoozed) : undefined,
   ].filter(Boolean);
   const comment = c >= 0 ? `  ${line.slice(c)}` : '';
   const next = `${line.slice(0, end)}${parts.length ? gap + parts.join('  ') : ''}${comment}`;
@@ -85,6 +87,28 @@ function rewriteTail(doc: Doc, it: Item, patch: { id?: string; label?: string | 
 function setTail(doc: Doc, id: string, patch: Parameters<typeof rewriteTail>[2]): string {
   const it = itemOf(doc, id);
   return replaceLines(doc.text, new Map([[it.line, rewriteTail(doc, it, patch)]]));
+}
+
+/** `snoozed until Jan 12 "why"`, with the day written so this plan reads it back the same. */
+export function snoozeText(doc: Doc, z: Snooze): string {
+  return `snoozed until ${formatDateFor(doc, z.until)} "${z.reason.replace(/"/g, "'").trim()}"`;
+}
+
+/**
+ * Puts a phase's problems aside until a day, with why (`snoozed until Jan 12 "why"` on its line); null wakes them.
+ * The reason is required: a snooze with no why is just a hidden problem.
+ */
+export function setItemSnoozed(doc: Doc, id: string, snoozed: Snooze | null): string {
+  if (snoozed && !snoozed.reason.trim()) throw new Error('A snooze needs a reason');
+  return setTail(doc, id, { snoozed });
+}
+
+/** Puts an initiative's own problems (blocked, outside its timeframe) aside until a day, with why; null wakes them. */
+export function setInitiativeSnoozed(doc: Doc, initiativeId: string, snoozed: Snooze | null): string {
+  const ini = doc.initiatives.find((i) => i.id === initiativeId);
+  if (!ini) throw new Error(`No initiative with id "${initiativeId}"`);
+  if (snoozed && !snoozed.reason.trim()) throw new Error('A snooze needs a reason');
+  return rewriteHeading(doc, ini.line, { snoozed: snoozed ? snoozeText(doc, snoozed).replace(/^snoozed until /, '') : null });
 }
 
 /** Names a phase ("Apple Pay merchant review"); empty or null goes back to the phase's own name. */

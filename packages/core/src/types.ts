@@ -60,6 +60,11 @@ export interface Item {
    * stays in the list, greyed out with the reason, but no longer counts as a problem.
    */
   accepted?: string;
+  /**
+   * Its problems put aside for now (`snoozed until Jan 12 "Waiting on legal"`): listed greyed out with the reason,
+   * and not counted, until that day. Then they count again.
+   */
+  snoozed?: Snooze;
   /** Things not yet clear about it (`question <id> "…"` lines), and the answers once they come (`answer "…"`). */
   questions: Question[];
   /** 0-based line index in the file. */
@@ -68,6 +73,13 @@ export interface Item {
   whenSpan: [number, number];
   initiativeId: string;
   visionId: string;
+}
+
+/** Problems put aside until a day, with why: nothing can be done about them yet. */
+export interface Snooze {
+  /** The day they come back (they're quiet before it). */
+  until: Day;
+  reason: string;
 }
 
 /** Something not clear about a phase or a launch. Once it has an answer, it is resolved. */
@@ -106,6 +118,8 @@ export interface Initiative {
   window?: { start: Day; end: Day; text: string };
   /** How its phases are laid out on the chart: `## Title  lanes one`. Unset follows the plan's `lanes` line. */
   lanes?: LaneMode;
+  /** Its own problems (blocked, outside its timeframe) put aside until a day: `## Title  snoozed until Jan 12 "why"`. */
+  snoozed?: Snooze;
   /** Required phases this initiative doesn't need (`## Title  no ga`), so it gets no "has no GA" note. */
   skips?: string[];
   /** Who leads it: a person's id from the plan's team (`lead "maya"` under its heading). */

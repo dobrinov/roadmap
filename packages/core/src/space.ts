@@ -288,6 +288,7 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
       if (ini.window && !ini.maybe) head += ` ${formatIso(ini.window.start)} .. ${formatIso(ini.window.end)}`;
       if (ini.lanes) head += ` lanes ${ini.lanes}`;
       if (ini.blocked) head += ` blocked "${q(ini.blocked.reason)}"`;
+      if (ini.snoozed) head += ` snoozed until ${formatIso(ini.snoozed.until)} "${q(ini.snoozed.reason)}"`;
       iniAt.set(out.length, { team: t.ref.id, id: ini.id });
       out.push(head);
       // What it is and who may see it, so the high-level and external views of the company read the same as the team's.
@@ -314,6 +315,7 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
         if (it.done) parts.push('done');
         if (it.fixed) parts.push('fixed');
         if (it.accepted) parts.push(`accepted "${q(it.accepted)}"`);
+        if (it.snoozed) parts.push(`snoozed until ${formatIso(it.snoozed.until)} "${q(it.snoozed.reason)}"`);
         out.push(parts.join(' '));
       }
     }

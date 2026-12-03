@@ -61,6 +61,8 @@ An initiative can be flagged as blocked, with a reason, at the end of its headin
 ## Vendor portal  blocked "Legal hasn't signed off the vendor terms"
 ```
 
+If nothing can be done about it for now, snooze it: `## Vendor portal  blocked "Legal"  snoozed until Jan 12 "They reply after the holidays"`. The chart still shows it blocked, but Plan health stops counting it until that day. A snooze on a heading quiets the initiative's own problems (blocked, outside its timeframe); a phase's problems are snoozed on the phase's line.
+
 Its open work is filled red. Everything that waits on it (all the way down, across teams in the company view) keeps its own colour with a red dashed outline, so you can tell the blocked work from what it holds up. The plan reports it as an issue until the flag is removed. The reason is in quotes, and `blocked ""` flags it without one; a title that just ends in the word, like `## Payments blocked`, is only a title.
 
 An initiative that never has one of the required phases (a calendar date, a control, a programme of other work) says so at the end of its heading, so the plan doesn't keep noting that it's missing:
@@ -114,7 +116,7 @@ Share › Present asks who's in the room (the team, R&D, leadership or customers
 - Every other line is an **item**:
 
 ```
-<phase> <dates> [id] ["label"] [by <who>] [lane <n>] [after <id> …] [done] [fixed] [accepted "<reason>"]
+<phase> <dates> [id] ["label"] [by <who>] [lane <n>] [after <id> …] [done] [fixed] [accepted "<reason>"] [snoozed until <day> "<reason>"]
 ```
 
 The `"label"` is optional. Without one, a phase shows its type (`Build`, `Beta`, …), which is usually all you need.
@@ -151,6 +153,7 @@ The plan warns when work falls outside the range, when an end comes before its s
 | `fixed` | A **date agreed by all stakeholders**, drawn as a solid diamond. Everything else is a goal that may move (a dashed diamond). Agreed dates never move automatically, and Claude won't move them unless you explicitly ask; if a slip runs into one, however far up the chain, the plan warns "Agreed date at risk" and names what causes it, and the diamond turns amber (red when it waits on blocked work). |
 | `when ready` | In place of a milestone's date: it **happens when what it waits on is ready**, e.g. `ga  when ready  becs-ga  after becs-beta`. Its day is worked out each time the plan is read: the day its `after` work ends (plus any `rule buffer` for its phase), moved past a release freeze that stops it, and never before today while it's open. So it moves by itself when that work moves, and is drawn teal. It needs `after`, and can't also be `fixed`. Dragging it gives it a date again; in the details panel, "When ready" switches it back. |
 | `accepted "Legal agreed to one week"` | You've looked at this item's buffer, dependency or freeze warning and accept it. The warning stays in Plan health, greyed out with your reason, but no longer counts as a problem and stays off the Risks slide. Take the flag out to bring it back. |
+| `snoozed until Jan 12 "Waiting on legal"` | You can't do anything about this item's problems yet (late, still open, dependency, buffer or freeze). They stay in Plan health, greyed out with your reason, and don't count until that day; from then they count again and still show why they were snoozed. Use **Snooze** on a problem in Plan health to write it. The day and the reason are both required. |
 
 ### Release freezes
 

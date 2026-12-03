@@ -425,7 +425,7 @@ button.danger:hover:not(:disabled) { background: var(--risk); filter: brightness
 .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 5px; background: var(--hover); color: var(--muted); white-space: nowrap; margin-left: 6px; }
 .tag.rec { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); }
 .tag.ok { background: var(--ok-soft); color: var(--ok); margin-left: 0; }
-.dot.error { background: var(--risk); } .dot.warning { background: var(--watch); } .dot.info, .dot.note, .dot.accepted { background: var(--faint); } .dot.ok { background: var(--ok); }
+.dot.error { background: var(--risk); } .dot.warning { background: var(--watch); } .dot.info, .dot.note, .dot.accepted, .dot.snoozed { background: var(--faint); } .dot.ok { background: var(--ok); }
 
 .topbar { padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .topbar .title { gap: 6px; }
@@ -509,8 +509,11 @@ input.invalid { border-color: var(--risk); }
 .issue-group { display: flex; flex-direction: column; gap: 8px; }
 .group-h { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
 .issue-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); }
-/* An accepted warning: still listed, so nobody wonders where it went, but greyed out of the way. */
-.issue-card.accepted { opacity: 0.6; }
+/* An accepted or snoozed problem: still listed, so nobody wonders where it went, but greyed out of the way. */
+.issue-card.quiet { opacity: 0.6; }
+.issue-card.quiet:hover, .issue-card.quiet:focus-within { opacity: 1; }
+.snooze-form { display: flex; flex-direction: column; gap: 6px; }
+.snooze-form select { flex: 1; min-width: 0; }
 .issue-t { display: flex; gap: 8px; align-items: flex-start; font-weight: 500; line-height: 1.4; }
 .issue-t .dot { margin-top: 6px; }
 .opts-list { display: flex; flex-direction: column; gap: 6px; }

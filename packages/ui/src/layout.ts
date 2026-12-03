@@ -469,8 +469,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const phaseOf = (it: Item) => doc.phaseById.get(it.phase)!;
   const isMs = (it: Item) => isEvent(doc, it);
   const overdue = new Set(issues.filter((i) => i.kind === 'overdue').map((i) => i.itemId));
-  /** Launches in a release freeze that nobody has accepted. */
-  const frozen = new Set(issues.filter((i) => i.kind === 'freeze' && i.severity !== 'accepted').map((i) => i.itemId));
+  /** Launches in a release freeze that nobody has accepted or snoozed. */
+  const frozen = new Set(issues.filter((i) => i.kind === 'freeze' && i.severity !== 'accepted' && i.severity !== 'snoozed').map((i) => i.itemId));
 
   const rows: Row[] = [];
   const itemY = new Map<string, number>();
