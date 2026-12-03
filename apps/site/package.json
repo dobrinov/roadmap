@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Redirects the old Roadmap landing page to https://dobrinov.github.io/tools/roadmap/ (its tour now lives in the dobrinov.github.io repo). Keeps icon.svg and og.png at their old addresses.",
+  "description": "Redirects the old Roadmap landing page to https://dobrinov.github.io/tools/roadmap/ (its tour now lives in the dobrinov.github.io repo). Keeps icon.svg at its old address.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
