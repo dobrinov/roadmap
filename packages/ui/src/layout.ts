@@ -1015,7 +1015,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const months = unitsBetween(start, end, ppd, view.zoom, today, doc.yearStart);
   const todayX = today >= start && today <= end ? X(today) + Math.round(ppd / 2) : null;
   const freezes: Layout['freezes'] = [];
-  for (const f of doc.freezes) {
+  // Quarters and years are the long view: a freeze of a week or two is noise there.
+  for (const f of overview(view.zoom) ? [] : doc.freezes) {
     if (f.end < start || f.start > end) continue;
     const fx = X(f.start);
     const fw = X(f.end + 1) - fx;

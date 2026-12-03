@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import type { Day, Doc, Issue, Item } from '@gantt/core';
 import { type LaneMode, blockedItems, earliestAfter, isEvent, dependentsOf, formatShort, initiativeStatus, itemTitle, phaseColors, ymd } from '@gantt/core';
 import { type Box, drawnDay, fillLayout, overview, phaseRows, msRight, pathPoints, placeCard, relatedTo, segBoxes, todayLabelLeft, upstreamOf, type Layout, type Row, type Spot } from './layout';
-import { type DragState, DepLines, Grid, MarkDefs, RowMarks, depTone, slackText } from './Marks';
+import { type DragState, DepLines, Grid, MarkDefs, RowMarks, depTone, slackText, FreezeLabels } from './Marks';
 import { type Theme, themedColors, toneColor } from './theme';
 import { Icon } from './icons';
 import { Questions } from './Questions';
@@ -993,6 +993,7 @@ export function Chart(props: ChartProps) {
             {(props.baseline || props.ghost) && <Overlays doc={doc} layout={layout} theme={theme} ghost={props.ghost ?? null} baseline={props.baseline ?? null} />}
             {linkEditing && !drag && <LinkEditor layer="under" />}
             {layout.rows.map((r) => <RowMarks key={r.key} row={r} theme={theme} handlers={props.readOnly && !selected ? { ...handlers } : handlers} drag={drag} scale={layout.scale} />)}
+            <FreezeLabels layout={layout} theme={theme} onFreeze={props.readOnly ? undefined : props.onFreeze} />
             <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="over" onJump={selectItem} />
             <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="labels" onJump={selectItem} />
             {linkEditing && !drag && <LinkEditor layer="over" />}

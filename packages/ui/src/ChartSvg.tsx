@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import type { Doc } from '@gantt/core';
 import { formatLong, docToday, phaseColors } from '@gantt/core';
 import { fitLabel, type Layout } from './layout';
-import { DepLines, Grid, MarkDefs, RowMarks, pillColors } from './Marks';
+import { DepLines, FreezeLabels, Grid, MarkDefs, RowMarks, pillColors } from './Marks';
 import { type Theme, themedColors, toneColor } from './theme';
 
 export interface ChartSvgProps {
@@ -144,6 +144,7 @@ export function ChartSvg(props: ChartSvgProps) {
         <Grid layout={layout} theme={theme} />
         {dependencies && <DepLines layout={layout} theme={theme} all />}
         {layout.rows.map((r) => <RowMarks key={r.key} row={r} theme={theme} scale={layout.scale} />)}
+        <FreezeLabels layout={layout} theme={theme} />
         {todayLine && layout.todayX !== null && (
           <g>
             <line x1={layout.todayX} x2={layout.todayX} y1={-MONTHS_H + 24} y2={layout.height} stroke={theme.text} strokeWidth="1" />

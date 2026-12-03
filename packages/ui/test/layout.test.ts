@@ -167,6 +167,15 @@ describe('time columns', () => {
     expect(at('quarter', fy).map((m) => m.label)).toContain('Q3 FY27');
   });
 
+  it('leaves release freezes out of quarters and years', () => {
+    const d = parse(`${SAMPLE_PLAN}\nfreeze "Holiday freeze" Dec 18 .. Jan 4`);
+    const freezes = (zoom: 'day' | 'week' | 'month' | 'quarter' | 'year') => computeLayout(d, { ...expandedView(d), zoom }, issuesOf(d)).freezes;
+    expect(freezes('day')).toHaveLength(1);
+    expect(freezes('month')).toHaveLength(1);
+    expect(freezes('quarter')).toHaveLength(0);
+    expect(freezes('year')).toHaveLength(0);
+  });
+
   it('shows days and years at the ends of the detail slider', () => {
     const at = (zoom: 'day' | 'year', d = doc) => computeLayout(d, { ...expandedView(d), zoom }, issuesOf(d));
     const days = at('day');
