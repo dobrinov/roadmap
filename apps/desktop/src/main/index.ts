@@ -298,7 +298,7 @@ function openTerminal(file: string, args: string[]) {
 
 function publicSettings() {
   const s = getSettings();
-  return { theme: s.theme, brand: s.brand, logo: s.logo ?? null, claudeApply: s.claudeApply ?? 'preview', claudeReadApps: s.claudeReadApps ?? false, yourName: s.yourName ?? '', claude: claudeConnection() };
+  return { theme: s.theme, brand: s.brand, logo: s.logo ?? null, claudeApply: s.claudeApply ?? 'preview', claudeReadApps: s.claudeReadApps ?? false, yourName: s.yourName ?? '', readOnly: s.readOnly ?? true, claude: claudeConnection() };
 }
 
 // ── Window & menu ──────────────────────────────────────────────────────────

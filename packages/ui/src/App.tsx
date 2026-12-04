@@ -115,7 +115,7 @@ function Workspace({ platform }: { platform: Platform }) {
   const [newDescription, setNewDescription] = useState('');
   /** The ⋯ menu, or "What to show" opened from it. */
   const [menu, setMenu] = useState<null | 'more' | 'show'>(null);
-  /** Plans open read only: dragging, adding and renaming on the chart wait until editing is turned on. */
+  /** Plans open read only (unless editing was left on last time): dragging, adding and renaming wait until editing is on. */
   const [editing, setEditing] = useState(false);
   // Read only is just the chart: Log and Team are for when you're working on the plan.
   useEffect(() => { if (!editing) setPage((p) => (p === 'chart' ? p : 'chart')); }, [editing, page]);
@@ -188,7 +188,12 @@ function Workspace({ platform }: { platform: Platform }) {
     mq.addEventListener('change', fn);
     return () => mq.removeEventListener('change', fn);
   }, []);
-  useEffect(() => { platform.getSettings().then(setSettings); }, [platform]);
+  useEffect(() => { platform.getSettings().then((s) => { setSettings(s); if (s.readOnly === false) setEditing(true); }); }, [platform]);
+  /** "Read only" on or off, remembered for next time. */
+  const setReadOnly = useCallback((readOnly: boolean) => {
+    setEditing(!readOnly);
+    void platform.setSettings({ readOnly }).then(setSettings);
+  }, [platform]);
 
   // Logo: the plan's own, else the default from settings.
   useEffect(() => {
@@ -890,7 +895,7 @@ function Workspace({ platform }: { platform: Platform }) {
             </div>
           )}
           {editing && !company && (
-            <button className="editing-pill" onClick={() => setEditing(false)} data-tip="You can move and add work. Click when done to lock it again">
+            <button className="editing-pill" onClick={() => setReadOnly(true)} data-tip="You can move and add work. Click when done to lock it again">
               <Icon name="pencil" size={13} /> Editing · Done
             </button>
           )}
@@ -915,7 +920,7 @@ function Workspace({ platform }: { platform: Platform }) {
               <MoreMenu onClose={() => setMenu(null)} items={[
                 { icon: 'play', label: 'Present', run: () => setModal('present') },
                 { icon: 'share', label: 'Share', run: () => setModal('share') },
-                ...(company ? [] : [{ icon: 'lock', label: 'Read only', on: !editing, run: () => setEditing(!editing), keepOpen: true }]),
+                ...(company ? [] : [{ icon: 'lock', label: 'Read only', on: !editing, run: () => setReadOnly(editing), keepOpen: true }]),
                 'sep',
                 ...(onChart ? [{ icon: 'layers', label: 'What to show', run: () => setMenu('show'), keepOpen: true }] : []),
                 ...(company

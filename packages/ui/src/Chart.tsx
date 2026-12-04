@@ -1254,7 +1254,7 @@ export function Chart(props: ChartProps) {
                   </div>
                 );
               })}
-              <Questions key={popover.item.id} doc={doc} it={popover.item} commit={props.readOnly ? undefined : props.onQuestions} />
+              <Questions key={`questions:${popover.item.id}`} doc={doc} it={popover.item} commit={props.readOnly ? undefined : props.onQuestions} />
               {props.renderPopoverActions?.(popover.item.id)}
               </>)}
             </div>

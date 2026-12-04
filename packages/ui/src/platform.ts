@@ -101,6 +101,8 @@ export interface Settings {
   claudeReadApps?: boolean;
   /** Your name, as on the plans' Team pages: what you log is logged as you. */
   yourName?: string;
+  /** Plans open read only (the default) or ready to edit: whichever was last chosen with "Read only". */
+  readOnly?: boolean;
 }
 
 export interface AppInfo {

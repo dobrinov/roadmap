@@ -24,6 +24,8 @@ export interface StoredSettings {
   claudeReadApps?: boolean;
   /** Your name, as on the plans' Team pages: what you log is logged as you. */
   yourName?: string;
+  /** Plans open read only (default) or ready to edit, as last chosen. */
+  readOnly?: boolean;
   recent: string[];
   lastOpen?: string;
   /** The app version whose "What's new" the person has seen. */
