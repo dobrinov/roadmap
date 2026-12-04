@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.42 — 2026-12-04
+
+- **Read only stays the way you left it.** Turn Read only off and plans keep opening ready to edit, until you lock them again with Editing · Done or ⋯ › Read only.
+
 ## 0.2.41 — 2026-12-04
 
 - **Clicking a phase no longer zooms in.** It's selected where it is, with its card beside it.
