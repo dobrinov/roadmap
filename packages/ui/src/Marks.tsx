@@ -21,7 +21,8 @@ export interface MarkHandlers {
 
 /** A drag in progress: the item and how far it has moved (or, resizing, how much longer it is) in pixels. */
 /** `resize` drags the end, `resize-start` the start. */
-export interface DragState { id: string; mode: 'move' | 'resize' | 'resize-start'; dx: number; dy?: number }
+/** `seam`: the joined phase after it, whose start moves with its end. */
+export interface DragState { id: string; mode: 'move' | 'resize' | 'resize-start'; dx: number; dy?: number; seam?: string }
 
 function segIds(s: Seg, row: Row): string[] {
   switch (s.kind) {
@@ -251,7 +252,9 @@ export function RowMarks({ row, theme, handlers = {}, drag, scale = 1 }: { row: 
         // While dragging, the dragged bar follows the pointer (its late tail is left out until it lands).
         const dragged = !!drag && segIds(s0, row).includes(drag.id) && (s0.kind === 'bar' || s0.kind === 'ms' || s0.kind === 'tail');
         if (dragged && s0.kind === 'tail') return null;
-        const s: Seg = dragged && s0.kind === 'bar' && drag!.mode === 'resize' ? { ...s0, w: Math.max(6, s0.w + drag!.dx), late: undefined }
+        const seamed = !!drag?.seam && s0.kind === 'bar' && s0.itemIds.includes(drag.seam);
+        const s: Seg = seamed && s0.kind === 'bar' ? { ...s0, x: s0.x + Math.min(drag!.dx, s0.w - 6), w: Math.max(6, s0.w - drag!.dx), late: undefined }
+          : dragged && s0.kind === 'bar' && drag!.mode === 'resize' ? { ...s0, w: Math.max(6, s0.w + drag!.dx), late: undefined }
           : dragged && s0.kind === 'bar' && drag!.mode === 'resize-start' ? { ...s0, x: s0.x + Math.min(drag!.dx, s0.w - 6), w: Math.max(6, s0.w - drag!.dx), late: undefined } : s0;
         const shift = dragged && drag!.mode === 'move' ? drag!.dx : 0;
         const lift = dragged ? drag!.dy ?? 0 : 0;

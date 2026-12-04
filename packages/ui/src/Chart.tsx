@@ -6,7 +6,6 @@ import { type DragState, DepLines, Grid, MarkDefs, RowMarks, depTone, slackText,
 import { type Theme, themedColors, toneColor } from './theme';
 import { Icon } from './icons';
 import { Questions } from './Questions';
-import { createPortal } from 'react-dom';
 
 export interface ChartProps {
   doc: Doc;
@@ -39,11 +38,6 @@ export interface ChartProps {
   onLanes?: (initiativeId: string, mode: LaneMode | null) => void;
   /** Start scrolled so today is in view (default). Slides start at the beginning. */
   scrollToToday?: boolean;
-  /**
-   * The focus view: the chart zoomed in on the selected phase, its card in this panel beside it. Dragging the empty
-   * chart moves around it, and clicking the background doesn't close it.
-   */
-  dock?: HTMLElement | null;
   /** Show a card on the chart for the selected item (default). The plan view shows details in a side panel instead. */
   cards?: boolean;
   /** With cards off: still show the selected phase's card (details and actions) next to it. */
@@ -59,7 +53,10 @@ export interface ChartProps {
   onMoveInitiative?: (initiativeId: string, visionId: string, beforeId: string | null) => void;
   /** Dragging a bar or launch: how many days its start and end moved. */
   /** `place`: onto a line of an initiative (Months), or before one of its phases / last (Weeks). */
-  onMove?: (id: string, startDelta: number, endDelta: number, place?: { initiativeId: string; lane?: number; before?: string | null }) => void;
+  /** `join`: dropped so it meets a neighbour on its line, so `to` now waits on `from`. */
+  onMove?: (id: string, startDelta: number, endDelta: number, place?: { initiativeId: string; lane?: number; before?: string | null }, join?: { from: string; to: string }) => void;
+  /** Dragging the seam between two joined phases where `to` waits on `from`: `from` ends, and `to` starts, `days` later. */
+  onMoveSeam?: (from: string, to: string, days: number) => void;
   /** Double-clicking a goal's or an initiative's name renames it in place. */
   onRename?: (kind: 'vision' | 'initiative', id: string, title: string) => void;
   /** Double-clicking a bar or a launch: a name of its own, or null to go back to the phase's name. */
@@ -236,30 +233,11 @@ export function Chart(props: ChartProps) {
     return () => window.removeEventListener('keydown', esc);
   }, [props.multi?.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const centred = useRef<string | null>(null);
-  const centredOnce = useRef(false);
   // Selected from elsewhere (a side panel, plan health): bring it into view.
   useEffect(() => {
     const el = scroller.current;
-    // The focus view's panel isn't there yet: wait for it.
-    if (cards || !el || !selected || selected.startsWith('#') || props.dock === null) return;
+    if (cards || !el || !selected || selected.startsWith('#')) return;
     const it = doc.itemById.get(selected);
-    if (props.dock) {
-      // Zoomed in: the phase in the middle of what's visible (instantly when the view opens).
-      const y0 = layout.itemY.get(selected);
-      if (!it || y0 === undefined) return;
-      const labelsW = el.querySelector('.chart-labels')?.clientWidth ?? 0;
-      const mid = ((Math.max(it.start, layout.start) + Math.min(it.end + 1, layout.end)) / 2 - layout.start) * layout.ppd;
-      // Instantly while the view opens (and settles to its size), smoothly when another phase is picked in it.
-      const smooth = centredOnce.current && centred.current !== selected;
-      centred.current = selected;
-      centredOnce.current = true;
-      const go = () => el.scrollTo({ left: Math.max(0, mid - (el.clientWidth - labelsW) / 2), top: Math.max(0, y0 + HEADER_H - el.clientHeight / 2), behavior: smooth ? 'smooth' : 'auto' });
-      go();
-      // Opening, the chart may not be its full width yet: again once it is drawn.
-      if (!smooth) { const f = requestAnimationFrame(() => requestAnimationFrame(go)); return () => cancelAnimationFrame(f); }
-      return;
-    }
     const y = layout.itemY.get(selected);
     if (!it || y === undefined) return;
     const x = (it.start - layout.start) * layout.ppd;
@@ -268,7 +246,7 @@ export function Chart(props: ChartProps) {
     // Leave room on the right for the phase's card (288px wide).
     if (x < el.scrollLeft || x > el.scrollLeft + view - 320) el.scrollTo({ left: Math.max(0, x - view * 0.3), behavior: 'smooth' });
     if (y + HEADER_H < el.scrollTop + 40 || y + HEADER_H > el.scrollTop + el.clientHeight - 140) el.scrollTo({ top: Math.max(0, y - 160), behavior: 'smooth' });
-  }, [selected, props.dock, props.dock ? room.w : 0, props.dock ? room.h : 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Drag a bar sideways to change its dates (only its own: nothing else moves), or its right end to make it longer.
@@ -359,7 +337,86 @@ export function Chart(props: ChartProps) {
       setTimeout(() => { suppressClick.current = false; }, 0);
       const days = it.fixed && d.mode === 'move' ? 0 : d.days;
       const to = place ? { initiativeId: place.initiativeId, lane: place.lane + 1 } : slot ? { initiativeId: slot.initiativeId, before: slot.before } : undefined;
-      if (days || to) props.onMove!(id, d.mode === 'resize' ? 0 : days, d.mode === 'resize-start' ? 0 : days, to);
+      const ds = d.mode === 'resize' ? 0 : days, de = d.mode === 'resize-start' ? 0 : days;
+      const stays = !to || (!!place && place.initiativeId === it.initiativeId && place.lane === homeLane);
+      const join = days && stays ? meets(id, it.start + ds, it.end + de) : undefined;
+      if (days || to) props.onMove!(id, ds, de, to, join);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  /**
+   * A phase dropped so it meets a neighbour on its line (one ends the day before the other starts): the two are joined,
+   * the later waiting on the earlier, unless they are linked already (either way round).
+   */
+  const meets = (id: string, start: Day, end: Day): { from: string; to: string } | undefined => {
+    const it = doc.itemById.get(id);
+    if (!it || isEvent(doc, it)) return undefined;
+    const row = layout.rows.find((r) => r.segs.some((g) => g.kind === 'bar' && !g.compact && g.itemIds.includes(id)));
+    const mine = row?.segs.find((g): g is Extract<typeof g, { kind: 'bar' }> => g.kind === 'bar' && g.itemIds.includes(id));
+    if (!row || !mine) return undefined;
+    for (const g of row.segs) {
+      if (g.kind !== 'bar' || g.compact || g.top !== mine.top || g.itemIds.length !== 1 || g.itemIds[0] === id) continue;
+      const n = doc.itemById.get(g.itemIds[0]!);
+      if (!n || isEvent(doc, n) || n.initiativeId !== it.initiativeId || n.after.includes(id) || it.after.includes(n.id)) continue;
+      if (n.start === end + 1) return { from: id, to: n.id };
+      if (n.end + 1 === start) return { from: n.id, to: id };
+    }
+    return undefined;
+  };
+
+  /** Seams between joined phases where the later waits on the earlier: drag one to move where one ends and the next starts. */
+  const seams = useMemo(() => {
+    const out: Array<{ key: string; from: string; to: string; x: number; y: number; h: number }> = [];
+    for (const d of layout.deps) {
+      if (!d.touching) continue;
+      for (const r of layout.rows) {
+        const bar = (id: string) => r.segs.find((g): g is Extract<typeof g, { kind: 'bar' }> => g.kind === 'bar' && !g.compact && g.itemIds.length === 1 && g.itemIds[0] === id);
+        const a = bar(d.from), b = bar(d.to);
+        if (!a || !b || a.top !== b.top || Math.abs(a.x + a.w - b.x) > 1) continue;
+        out.push({ key: `${d.from}>${d.to}`, from: d.from, to: d.to, x: b.x, y: r.y + b.top, h: b.h });
+        break;
+      }
+    }
+    return out;
+  }, [layout]);
+
+  const startSeam = (seam: (typeof seams)[number], e: React.PointerEvent) => {
+    if (!props.onMoveSeam || e.button !== 0) return;
+    const a = doc.itemById.get(seam.from), b = doc.itemById.get(seam.to);
+    if (!a || !b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setHoverDep(null);
+    const sc = scroller.current;
+    const scroll0 = sc?.scrollLeft ?? 0;
+    const x0 = e.clientX;
+    let days = 0, moved = false;
+    const agreed = a.fixed || b.fixed;
+    const move = (ev: PointerEvent) => {
+      const box = sc?.getBoundingClientRect();
+      const labelsW = labels.current?.getBoundingClientRect().width ?? 0;
+      if (sc && box && moved) {
+        if (ev.clientX > box.right - 40) sc.scrollLeft += 16;
+        else if (ev.clientX < box.left + labelsW + 40) sc.scrollLeft -= 16;
+      }
+      const dx = ev.clientX - x0 + ((sc?.scrollLeft ?? 0) - scroll0);
+      if (!moved && Math.abs(dx) < 4) return;
+      moved = true;
+      days = agreed ? 0 : Math.max(a.start - a.end, Math.min(b.end - b.start, Math.round(dx / layout.ppd)));
+      const label = agreed ? 'Agreed date: it keeps its dates. Turn off “Agreed” to change them.'
+        : `${itemTitle(doc, a)} ends ${formatShort(a.end + days)} · ${itemTitle(doc, b)} starts ${formatShort(b.start + days)}`;
+      setDrag({ id: a.id, mode: 'resize', dx: days * layout.ppd, seam: b.id, x: ev.clientX, y: ev.clientY, label });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setDrag(null);
+      if (!moved) return;
+      suppressClick.current = true;
+      setTimeout(() => { suppressClick.current = false; }, 0);
+      if (days) props.onMoveSeam!(a.id, b.id, days);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -404,7 +461,7 @@ export function Chart(props: ChartProps) {
         return;
       }
       if (props.multi?.length) props.onMulti?.([]);
-      if (selected === id) { if (!props.dock) props.onSelect(null); return; }
+      if (selected === id) { props.onSelect(null); return; }
       setAnchor(a);
       props.onSelect(id);
     },
@@ -823,7 +880,7 @@ export function Chart(props: ChartProps) {
   useLayoutEffect(() => {
     const el = cardEl.current;
     const sc = scroller.current;
-    if (!el || !sc || !selected || props.dock) { placedFor.current = ''; return; }
+    if (!el || !sc || !selected) { placedFor.current = ''; return; }
     const boxes = segBoxes(layout);
     const mine = boxes.filter((b) => b.ids.includes(selected)).map((b) => b.box);
     const a = cardAt ?? anchor;
@@ -871,28 +928,6 @@ export function Chart(props: ChartProps) {
   useEffect(() => setMoved(null), [selected]);
   const auto = cardPos && cardPos.for === selected ? cardPos : null;
   const placed = moved && moved.for === selected ? moved : auto;
-  /** The focus view: dragging the chart's empty space moves around it, like a map. */
-  const pan = (e: React.PointerEvent) => {
-    const sc = scroller.current;
-    if (!sc || e.button !== 0 || (e.target as Element).closest('[role="button"], [data-drag], [data-pill], .link-handle, .popover, .dep-card, button, input, textarea, select, a')) return;
-    const start = { x: e.clientX, y: e.clientY, left: sc.scrollLeft, top: sc.scrollTop };
-    let moved = false;
-    const move = (ev: PointerEvent) => {
-      const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
-      if (!moved && Math.hypot(dx, dy) < 4) return;
-      moved = true;
-      document.body.classList.add('panning');
-      sc.scrollLeft = start.left - dx;
-      sc.scrollTop = start.top - dy;
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
-      document.body.classList.remove('panning');
-      if (moved) { suppressClick.current = true; setTimeout(() => { suppressClick.current = false; }, 0); }
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
   /** Dragging the card by its top (not its buttons): it stays where you let go until it closes. */
   const grabCard = (e: React.PointerEvent) => {
     if (e.button !== 0 || !selected || !placed || (e.target as Element).closest('button, input, textarea, select, a')) return;
@@ -950,8 +985,8 @@ export function Chart(props: ChartProps) {
           ? <div className="drop-onto" style={{ top: HEADER_H + reorder.onto.y + 2, height: reorder.onto.h - 4 }} />
           : <div className="goal-drop" style={{ top: HEADER_H + reorder.at - 1, left: reorder.left }} />)}
       </div>
-      <div className={`chart-scroll${props.dock ? ' pannable' : ''}${picking ? ' picking' : ''}`} ref={area} onPointerDown={props.dock ? pan : undefined}
-        onClick={(e) => { if (e.target === e.currentTarget && !props.dock) props.onSelect(null); }}>
+      <div className={`chart-scroll${picking ? ' picking' : ''}`} ref={area}
+        onClick={(e) => { if (e.target === e.currentTarget) props.onSelect(null); }}>
         <div style={{ position: 'relative', width: layout.width, minHeight: '100%' }}>
           <div className="chart-months" style={{ height: HEADER_H }}>
             {layout.yearMarks.map((m) => (
@@ -984,7 +1019,6 @@ export function Chart(props: ChartProps) {
                   return;
                 }
               }
-              if (props.dock) return;
               if (selected) props.onSelect(null);
               if (props.multi?.length) props.onMulti?.([]);
             }}>
@@ -1000,6 +1034,15 @@ export function Chart(props: ChartProps) {
             <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="over" onJump={selectItem} />
             <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="labels" onJump={selectItem} />
             {linkEditing && !drag && <LinkEditor layer="over" />}
+            {linkEditing && !drag && !busy && props.onMoveSeam && seams.map((m) => (
+              // The seam between two joined phases: drag it to move both, hover it to disconnect them.
+              <g key={`seam:${m.key}`} className={`seam${hoverDep === m.key ? ' on' : ''}`} onPointerDown={(e) => startSeam(m, e)}
+                onMouseEnter={() => { keep(); setHoverDep(m.key); }} onMouseLeave={leave} style={{ cursor: 'col-resize' }}>
+                <title>Drag to move where one ends and the next starts</title>
+                <rect x={m.x - 5} y={m.y} width={10} height={m.h} fill="transparent" />
+                {hoverDep === m.key && <line x1={m.x} x2={m.x} y1={m.y - 3} y2={m.y + m.h + 3} stroke={theme.text} strokeWidth="2" strokeLinecap="round" style={{ pointerEvents: 'none' }} />}
+              </g>
+            ))}
           </svg>
           {barTip && !busy && !renaming && (
             <div className="bar-tip" role="tooltip" style={{ left: Math.max(4, Math.min(barTip.x, layout.width - 360)), top: HEADER_H + barTip.y - 6 }}><span className="bar-tip-name">{barTip.text}</span>{barTip.when && <span className="bar-tip-when">{barTip.when}</span>}</div>
@@ -1009,7 +1052,9 @@ export function Chart(props: ChartProps) {
             const d = layout.deps.find((x) => `${x.from}>${x.to}` === hoverDep);
             const s = d && doc.itemById.get(d.from);
             const t = d && doc.itemById.get(d.to);
-            if (!d?.mid || !s || !t) return null;
+            const seam = seams.find((m) => m.key === hoverDep);
+            const mid = d?.mid ?? (seam && { x: seam.x, y: seam.y + seam.h });
+            if (!d || !mid || !s || !t) return null;
             const other = (hover ?? selected) === s.id ? t : s;
             const gap = d.done ? `${itemTitle(doc, s)} is done`
               : d.slack === undefined ? null
@@ -1018,7 +1063,7 @@ export function Chart(props: ChartProps) {
             const tone = depTone(d);
             return (
               <div className="dep-card" role="dialog" aria-label="Dependency" onMouseEnter={keep} onMouseLeave={leave} onPointerDown={(e) => e.stopPropagation()}
-                style={{ left: Math.max(8, Math.min(d.mid.x - 150, layout.width - 316)), top: HEADER_H + d.mid.y + 12 }}>
+                style={{ left: Math.max(8, Math.min(mid.x - 150, layout.width - 316)), top: HEADER_H + mid.y + 12 }}>
                 <div className="dep-card-title">{itemTitle(doc, t)} waits for {itemTitle(doc, s)}</div>
                 <div className="dep-card-when">
                   {isEvent(doc, s) ? formatShort(s.start) : `Ends ${formatShort(s.end)}`} · {itemTitle(doc, t)} {isEvent(doc, t) ? 'is' : 'starts'} {formatShort(t.start)}
@@ -1026,7 +1071,7 @@ export function Chart(props: ChartProps) {
                 </div>
                 <div className="dep-card-actions">
                   <button className="small" onClick={() => { setHoverDep(null); selectItem(other.id); }}>Go to {itemTitle(doc, other)}</button>
-                  <button className="small dep-remove" onClick={() => { setHoverDep(null); props.onUnlink!(d.from, d.to); }}>Remove link</button>
+                  <button className="small dep-remove" onClick={() => { setHoverDep(null); props.onUnlink!(d.from, d.to); }}>{seam ? 'Disconnect' : 'Remove link'}</button>
                 </div>
               </div>
             );
@@ -1120,11 +1165,11 @@ export function Chart(props: ChartProps) {
               {props.renderPopoverActions?.(`#${ini.id}`)}
             </div>
           )}
-          {popover && cardAt && ((card: ReactNode) => (props.dock ? createPortal(card, props.dock) : card))(
+          {popover && cardAt && (
             // The selected phase's card: name and dates, a problem if there is one, what it waits on, and its actions.
-            <div className={`popover phase-card${props.dock ? ' docked' : ''}`} role="dialog" aria-label={itemTitle(doc, popover.item)} onPointerDown={(e) => e.stopPropagation()}
+            <div className="popover phase-card" role="dialog" aria-label={itemTitle(doc, popover.item)} onPointerDown={(e) => e.stopPropagation()}
               ref={cardEl}
-              style={props.dock ? undefined : placed ? { left: placed.x, top: HEADER_H + placed.y } : { left: Math.max(8, Math.min(cardAt.x, layout.width - 296)), top: HEADER_H + (cardAt.y + 8 + 300 < layout.height + 120 ? cardAt.y + 8 : Math.max(0, cardAt.top - 300)), visibility: 'hidden' }}>
+              style={placed ? { left: placed.x, top: HEADER_H + placed.y } : { left: Math.max(8, Math.min(cardAt.x, layout.width - 296)), top: HEADER_H + (cardAt.y + 8 + 300 < layout.height + 120 ? cardAt.y + 8 : Math.max(0, cardAt.top - 300)), visibility: 'hidden' }}>
               <div className="pc-head card-grip" onPointerDown={grabCard}>
                 <div className="pc-name">
                   <span className="pc-type" style={{ background: popover.c.soft, color: popover.c.text, borderColor: popover.c.border }}>

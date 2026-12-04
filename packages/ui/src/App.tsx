@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type Company, type Day, type Doc, type TeamRef, addInitiative, addVision, buildCompany, deleteInitiative, deleteItem, deleteVision, setItemLabel, renameVision, renameInitiative, moveVision, moveVisionBy, moveInitiative, moveInitiativeBy, moveItem, moveItemBy, setItemLane, setItemDates, addDependency, removeDependency, waitsOn, companyIssues, computeIssues, formatShort, insertItem,
   isSpacePath, itemTitle, parse, parseSpace, openBefore, replaceLines, setBlocked, setDone, setDoneWithBefore, setFixed, shiftItem,
-  setAudience, splitCompanyId, teamIdFor, docToday, type DateMove, type DateMoveNote, describeDateChange, findDateMoves, findNewItems, logDateChanges, mergeDateMoves, whatWaitsOn,
+  setAudience, splitCompanyId, teamIdFor, docToday, type DateMove, type DateMoveNote, describeDateChange, findDateMoves, findNewItems, findNewlyDone, logDateChanges, mergeDateMoves, whatWaitsOn,
 } from '@gantt/core';
-import { LogAsk } from './LogAsk';
+import { DoneAsk, LogAsk } from './LogAsk';
 import { Chart } from './Chart';
 import { computeLayout, defaultView, phaseRows, screenScale, setAllGroups, setBoard, setZoom, toggleGroup, ZOOMS, type ViewState, type Zoom } from './layout';
 import { ViewSwitch } from './ViewSwitch';
@@ -34,7 +34,7 @@ import { Presentation } from './Presentation';
 import { Welcome } from './Welcome';
 import { Updates } from './Updates';
 import { AgentButton, ClaudeChip, ClaudeSetupDialog } from './ClaudeSetup';
-import { type LogTab, LogPage } from './pages/LogPage';
+import { type LogTab, LogPage, QuickLog } from './pages/LogPage';
 import { installTips } from './tips';
 import { UpdatePage } from './pages/UpdatePage';
 import { TeamPage } from './pages/TeamPage';
@@ -72,8 +72,6 @@ export function App({ platform }: { platform: Platform }) {
   );
 }
 
-/** How much closer the focus view is than the chart. */
-const FOCUS_ZOOM = 1.5;
 
 function Workspace({ platform }: { platform: Platform }) {
   const [file, setFile] = useState<PlanFile | null>(null);
@@ -125,6 +123,10 @@ function Workspace({ platform }: { platform: Platform }) {
   const [toast, setToast] = useState<Toast | null>(null);
   /** Dates that just moved: the person is asked whether to log them to share. */
   const [toLog, setToLog] = useState<{ path: string; moves: DateMove[] } | null>(null);
+  /** Phases just marked done in the open plan: the person is offered to log them (or not). */
+  const [doneAsk, setDoneAsk] = useState<{ path: string; ids: string[] } | null>(null);
+  /** The log dialog, opened from that offer, filled in for what was done. */
+  const [quickLog, setQuickLog] = useState<{ kind: 'delivered'; text: string; about?: string } | null>(null);
   /** Phases made in this session ("path\nid"): setting their first dates isn't a change to log. */
   const created = useRef(new Set<string>());
   /** Adds newly moved dates to the question (one per phase; a phase moved back drops out). */
@@ -172,11 +174,6 @@ function Workspace({ platform }: { platform: Platform }) {
   /** Company view: each plan's goals together, under the plan's name. */
   const sections = useMemo(() => company?.plans.map((p) => ({ id: p.team, title: p.name, visionIds: p.visionIds })), [company]);
   const layout = useMemo(() => (doc ? computeLayout(doc, { ...view, editable: !!view.editable && editing, scale, sections }, issues) : null), [doc, view, issues, scale, sections, editing]);
-  /** The focus view: a phase picked on the chart opens with the chart zoomed in on it and its card beside it. */
-  const focusId = !company && page === 'chart' && !view.board && selected && doc?.itemById.has(selected) ? selected : null;
-  const focusing = !!focusId;
-  const focusLayout = useMemo(() => (doc && focusing ? computeLayout(doc, { ...view, editable: !!view.editable && editing, scale: scale * FOCUS_ZOOM, sections }, issues) : null), [doc, view, issues, scale, sections, focusing, editing]);
-  const [dock, setDock] = useState<HTMLElement | null>(null);
   const board = useMemo(() => (doc && view.board ? buildBoard(doc, issues, view.board, docToday(doc), view.reach) : null), [doc, view.board, view.reach, issues]);
   const ghost = useMemo(() => (proposal ? parse(proposal.text) : null), [proposal]);
   const connected = settings?.claude.state === 'ready';
@@ -347,6 +344,10 @@ function Workspace({ platform }: { platform: Platform }) {
     for (const id of findNewItems(prev, next)) created.current.add(`${path}\n${id}`);
     const moves = findDateMoves(prev, next).filter((m) => !created.current.has(`${path}\n${m.id}`));
     askToLog(path, moves, meta.source !== 'revert');
+    if (meta.source !== 'revert' && meta.source !== 'log' && path === fileRef.current?.path && !isSpacePath(path)) {
+      const done = findNewlyDone(prev, next);
+      if (done.length) setDoneAsk((p) => ({ path, ids: [...new Set([...(p?.path === path ? p.ids : []), ...done])] }));
+    }
     if (path === fileRef.current?.path) setText(next);
     else setTeams((ts) => ts.map((t) => (t.file?.path === path ? { ...t, file: { ...t.file, text: next } } : t)));
     setProposal(null);
@@ -392,7 +393,7 @@ function Workspace({ platform }: { platform: Platform }) {
     await platform.saveFile(path, t, { author: 'you', source: 'undo', message });
   }, [platform, currentText, askToLog]);
   // Another plan opened: the question was about the one before.
-  useEffect(() => setToLog(null), [file?.path]);
+  useEffect(() => { setToLog(null); setDoneAsk(null); setQuickLog(null); }, [file?.path]);
 
   /** ⌘Z: step back one change. Skips changes whose file has since changed some other way (an editor, a git pull). */
   const undo = useCallback(async () => {
@@ -699,7 +700,7 @@ function Workspace({ platform }: { platform: Platform }) {
    * Dragged on the chart: new dates for this phase only (what waits on it stays where it is, and the plan flags any clash),
    * and/or another line or initiative.
    */
-  const onMove = (id: string, ds: number, de: number, place?: { initiativeId: string; lane?: number; before?: string | null }) => {
+  const onMove = (id: string, ds: number, de: number, place?: { initiativeId: string; lane?: number; before?: string | null }, join?: { from: string; to: string }) => {
     const it = doc.itemById.get(id);
     if (!it) return;
     const name = itemTitle(doc, it);
@@ -726,8 +727,29 @@ function Workspace({ platform }: { platform: Platform }) {
         said.push(place.initiativeId !== it.initiativeId ? `moved to ${ini?.title ?? 'another initiative'}` : 'moved in the order');
       }
     }
+    // Dropped so it meets its neighbour on the line: the later one now waits on the earlier.
+    if (join && text !== doc.text) {
+      const a = doc.itemById.get(join.from), b = doc.itemById.get(join.to);
+      const d = parse(text);
+      const from = a && d.items.find((x) => x.line === a.line), to = b && d.items.find((x) => x.line === b.line);
+      if (a && b && from && to && !to.after.includes(from.id) && !waitsOn(d, from.id, to.id)) {
+        text = addDependency(d, to.id, from.id, { push: false });
+        said.push(join.from === id ? `now needed by ${itemTitle(doc, b)}` : `now waits on ${itemTitle(doc, a)}`);
+      }
+    }
     if (text === doc.text) return;
-    change(text, `${name} ${said.join(' · ')}`, () => at);
+    change(text, `${name} ${said.join(' · ')}`, (d) => (join && !place ? d.items.find((x) => x.line === it.line)?.id ?? at : at));
+  };
+  /** The seam between two joined phases dragged: the earlier one ends, and the later one starts, `days` later. */
+  const onMoveSeam = (from: string, to: string, days: number) => {
+    const a = doc.itemById.get(from), b = doc.itemById.get(to);
+    if (!a || !b || !days) return;
+    let text = setItemDates(doc, from, a.start, a.end + days);
+    const d = parse(text);
+    const b2 = d.items.find((x) => x.line === b.line);
+    if (!b2) return;
+    text = setItemDates(d, b2.id, b.start + days, b.end);
+    change(text, `${itemTitle(doc, a)} now ends ${formatShort(a.end + days)} · ${itemTitle(doc, b)} starts ${formatShort(b.start + days)}`);
   };
   const onMovePhase = (id: string, initiativeId: string, beforeId: string | null) => {
     const it = doc.itemById.get(id);
@@ -952,10 +974,9 @@ function Workspace({ platform }: { platform: Platform }) {
                 if (ini) change(setAudience(doc, id, { internal: true }), `${ini.title} is now kept from customers`);
               },
             })} />
-            ) : (() => {
-            const chart = (lay: NonNullable<typeof layout>, sel: string | null, dockTo?: HTMLElement | null) => <Chart
-            doc={doc} layout={lay} theme={theme} issues={issues} allDeps={allDeps}
-            selected={sel} onSelect={select} readOnly={!company && !editing} {...(dockTo !== undefined ? { dock: dockTo, scrollToToday: false } : {})}
+            ) : (<Chart
+            doc={doc} layout={layout} theme={theme} issues={issues} allDeps={allDeps}
+            selected={selected} onSelect={select} readOnly={!company && !editing}
             onToggle={(id) => setView((v) => toggleGroup(v, id))}
             onToggleAll={(collapse) => setView((v) => setAllGroups(v, collapse))}
             onFreeze={company ? undefined : (line) => openCustomise('timeline', line)}
@@ -974,28 +995,13 @@ function Workspace({ platform }: { platform: Platform }) {
               onSelectInitiative: (id: string) => select(`#${id}`),
               onSelectVision: (id: string) => select(`@${id}`),
               ...(editing ? {
-                onAddRow, onMove, onAddAt, onMoveVision, onMoveInitiative, onMovePhase, onLink, onUnlink, onRename, onRenamePhase,
+                onAddRow, onMove, onMoveSeam, onAddAt, onMoveVision, onMoveInitiative, onMovePhase, onLink, onUnlink, onRename, onRenamePhase,
                 onQuestions: (t: string, m: string, id: string) => change(t, m, () => id),
               } : {}),
               ghost,
               multi, onMulti: setMulti, onExportSelection: () => setModal('share-selection'), baseline: compare ? baseline : null,
             })}
-          />;
-            return (
-              <>
-                {chart(layout, focusId ? null : selected)}
-                {focusId && focusLayout && (
-                  // Zoomed in on the phase: more room for its details, and the chart still there to move around.
-                  <div className="focus-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) select(null); }}>
-                    <div className="focus-modal" role="dialog" aria-modal="true" aria-label={itemTitle(doc, doc.itemById.get(focusId)!)}>
-                      <div className="focus-chart">{chart(focusLayout, focusId, dock)}</div>
-                      <aside className="focus-side" ref={setDock} />
-                    </div>
-                  </div>
-                )}
-              </>
-            );
-          })()}
+          />)}
           </div>)}
           {!onChart && page === 'log' && updateWeek !== false && (
             // A week's update, brought forward over the weekly updates: Esc, the close button or a click outside puts it back.
@@ -1064,6 +1070,21 @@ function Workspace({ platform }: { platform: Platform }) {
         <Presentation doc={doc} issues={issues} theme={theme} logo={logo} platform={platform} path={file.path} company={!!company} view={view} onExit={() => setModal(null)} />
       )}
 
+      {doneAsk && !company && !(logAsk && logAsk.length) && doneAsk.path === file.path && (() => {
+        // Only what is still done (a phase reopened, or undone, drops out).
+        const items = doneAsk.ids.map((id) => doc.itemById.get(id)).filter((it): it is NonNullable<typeof it> => !!it?.done);
+        if (!items.length) return null;
+        const titles = items.map((it) => itemTitle(doc, it));
+        const inis = [...new Set(items.map((it) => it.initiativeId))];
+        return <DoneAsk titles={titles} onAnswer={(log) => {
+          setDoneAsk(null);
+          if (log) setQuickLog({ kind: 'delivered', text: `${titles.join(', ')} ${titles.length === 1 ? 'is' : 'are'} done. `, ...(inis.length === 1 ? { about: `ini:${inis[0]}` } : {}) });
+        }} />;
+      })()}
+      {quickLog && !company && (
+        <QuickLog doc={doc} path={file.path} settings={settings} initial={quickLog} onClose={() => setQuickLog(null)}
+          commit={(t, m) => void commit(t, { author: 'you', source: 'log', message: m })} />
+      )}
       {logAsk && logAsk.length > 0 && <LogAsk key={toLog?.path} moves={logAsk} onAnswer={(log, note) => void answerLog(log, note)} />}
       {toast && (
         <div className="toast" role="status" onMouseEnter={() => setToastHeld(true)} onMouseLeave={() => setToastHeld(false)}>

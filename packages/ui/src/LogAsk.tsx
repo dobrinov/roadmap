@@ -23,7 +23,7 @@ export function LogAsk({ moves, onAnswer }: {
           ))}
           {moves.length > 4 && <li className="faint">and {moves.length - 4} more</li>}
         </ul>
-        <span className="muted">Log {one ? 'it' : 'them'}? Logged changes are in History › Date log.</span>
+        <span className="muted">Log {one ? 'it' : 'them'}? Logged changes go into the Log and the weekly update.</span>
       </div>
       <input className="log-ask-reason" aria-label="Why did it move? (optional)" placeholder="Why did it move? (optional)" value={reason}
         onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') log(); }} />
@@ -33,6 +33,29 @@ export function LogAsk({ moves, onAnswer }: {
       <div className="log-ask-actions">
         <button className="small" onClick={() => onAnswer(false)}>Don’t log</button>
         <button className="small primary" onClick={log}>Log {one ? 'it' : 'them'}</button>
+      </div>
+    </div>
+  );
+}
+
+/** "Log it?": asked when something is marked done, so it can go into the weekly update. Saying no logs nothing. */
+export function DoneAsk({ titles, onAnswer }: { titles: string[]; onAnswer: (log: boolean) => void }) {
+  const one = titles.length === 1;
+  return (
+    <div className="log-ask" role="dialog" aria-label="Log what was done">
+      <div className="log-ask-text">
+        <b>{one ? `${titles[0]} is done` : `${titles.length} things are done`}</b>
+        {!one && (
+          <ul>
+            {titles.slice(0, 4).map((t) => <li key={t}>{t}</li>)}
+            {titles.length > 4 && <li className="faint">and {titles.length - 4} more</li>}
+          </ul>
+        )}
+        <span className="muted">Log it as delivered? It goes into the Log and the weekly update.</span>
+      </div>
+      <div className="log-ask-actions">
+        <button className="small" onClick={() => onAnswer(false)}>Don’t log</button>
+        <button className="small primary" onClick={() => onAnswer(true)}>Log it…</button>
       </div>
     </div>
   );

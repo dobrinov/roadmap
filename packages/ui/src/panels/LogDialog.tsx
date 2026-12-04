@@ -19,7 +19,7 @@ const MAX_NEED = 140;
  * Log something: what kind, what happened, which initiative (or not on the roadmap), when, and who. Every field is
  * needed, and the text is written for people outside the team, who read it in the weekly update.
  */
-export function LogDialog({ doc, team, me, today, topics, sentWeeks, onLog, onClose }: {
+export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, onLog, onClose }: {
   doc: Doc; team: Team;
   /** The person using the app, when they're in the team: suggested first, never chosen for them. */
   me?: { id: string };
@@ -28,13 +28,15 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, onLog, onCl
   topics: string[];
   /** Weeks (their Mondays) whose update has been sent. */
   sentWeeks: Set<Day>;
+  /** Filled in to start with (a phase just marked done): what kind, what to say, and the initiative (`ini:<id>`). */
+  initial?: { kind?: NoteKind; text?: string; about?: string };
   onLog: (note: Omit<Note, 'line'>) => void;
   onClose: () => void;
 }) {
-  const [kind, setKind] = useState<NoteKind>('delivered');
-  const [text, setText] = useState('');
+  const [kind, setKind] = useState<NoteKind>(initial?.kind ?? 'delivered');
+  const [text, setText] = useState(initial?.text ?? '');
   const [need, setNeed] = useState('');
-  const [about, setAbout] = useState('');
+  const [about, setAbout] = useState(initial?.about ?? '');
   const [offRoadmap, setOffRoadmap] = useState(false);
   const [topic, setTopic] = useState(topics.includes('Other work') ? 'Other work' : topics[0] ?? 'Other work');
   const [when, setWhen] = useState<'today' | 'yesterday' | 'earlier'>('today');

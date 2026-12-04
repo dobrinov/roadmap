@@ -6,6 +6,7 @@ import type { Platform, Settings } from '../platform';
 import { Icon } from '../icons';
 import { Combobox, type ComboOption } from '../Combobox';
 import { LogDialog } from '../panels/LogDialog';
+import type { NoteKind } from '@gantt/core';
 import { Avatar, meIn, nameOf, usePhotos } from './people';
 import { WeeklyUpdates, updateWeeks } from './WeeklyUpdates';
 
@@ -22,6 +23,22 @@ const FILTERS: Array<{ id: string; label: string; kinds: string[] | null }> = [
 ];
 
 const STARTER_TOPICS = ['Incidents', 'Team', 'Operations', 'Other work'];
+
+/** The log dialog away from the Log page (a phase just marked done): it saves the note itself. */
+export function QuickLog({ doc, path, settings, initial, commit, onClose }: {
+  doc: Doc; path: string; settings: Settings | null;
+  initial: { kind?: NoteKind; text?: string; about?: string };
+  commit: (text: string, message: string) => void;
+  onClose: () => void;
+}) {
+  const team = useMemo(() => readTeam(doc), [doc]);
+  const topics = useMemo(() => [...new Set([...readNotes(doc).map((n) => n.topic).filter((t): t is string => !!t), ...STARTER_TOPICS])], [doc]);
+  const sentWeeks = useMemo(() => new Set(updateWeeks(doc, path).filter((w) => w.state === 'sent').map((w) => w.week)), [doc, path]);
+  return (
+    <LogDialog doc={doc} team={team} me={meIn(team, settings?.yourName)} today={docToday(doc)} topics={topics} sentWeeks={sentWeeks} initial={initial} onClose={onClose}
+      onLog={(n) => { commit(addNote(doc, n), `Logged: ${n.text.length > 60 ? `${n.text.slice(0, 59)}…` : n.text}`); onClose(); }} />
+  );
+}
 /** Weeks shown before "Show earlier weeks". */
 const FIRST_WEEKS = 4;
 

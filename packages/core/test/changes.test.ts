@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  dateChangeText, dateChangesText, describeDateChange, findDateMoves, findNewItems, logDateChanges, mergeDateMoves, parse, removeDateChange, setItemDates,
+  dateChangeText, dateChangesText, describeDateChange, findDateMoves, findNewItems, findNewlyDone, logDateChanges, mergeDateMoves, parse, removeDateChange, setItemDates,
+  setDone, setDoneWithBefore,
 } from '../src';
 
 const PLAN = 'plan "Cards"\nrange Nov 2026 .. Mar 2027\ntoday Nov 28 2026\n\n# Cards\n## Push provisioning\nbuild Nov 30 .. Dec 18  push-build\nwait Dec 21 .. Jan 8  apple  "Apple Pay approval"  after push-build\nga Jan 15  launch  after apple\n';
@@ -169,5 +170,18 @@ describe('logging date changes', () => {
     const d = parse(`${PLAN}\nmoved launch  Jan 15 2027  to  Jan 29 2027  on Nov 28 2026  because\n`);
     expect(d.dateChanges).toEqual([]);
     expect(d.diagnostics[0]!.message).toContain('didn\'t understand "because"');
+  });
+});
+
+describe('finding what was just marked done', () => {
+  it('lists phases that were open and are done now, not ones reopened', () => {
+    const done = setDone(parse(PLAN), 'push-build', true);
+    expect(findNewlyDone(PLAN, done)).toEqual(['push-build']);
+    expect(findNewlyDone(done, setDone(parse(done), 'push-build', false))).toEqual([]);
+    expect(findNewlyDone(PLAN, PLAN)).toEqual([]);
+  });
+
+  it('lists everything marked done with what came before it', () => {
+    expect(findNewlyDone(PLAN, setDoneWithBefore(parse(PLAN), 'apple')).sort()).toEqual(['apple', 'push-build']);
   });
 });

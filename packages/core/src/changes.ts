@@ -89,6 +89,12 @@ export function findDateMoves(beforeText: string, afterText: string): DateMove[]
   return out;
 }
 
+/** The phases an edit marked done (they were open before). */
+export function findNewlyDone(beforeText: string, afterText: string): string[] {
+  if (beforeText === afterText) return [];
+  return [...matchItems(parse(beforeText), parse(afterText))].filter(([it, was]) => it.done && was && !was.done).map(([it]) => it.id);
+}
+
 /** The phases an edit added, so a phase made moments ago isn't asked about while its dates are being set. */
 export function findNewItems(beforeText: string, afterText: string): string[] {
   if (beforeText === afterText) return [];
