@@ -6,6 +6,18 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.41 — 2026-12-04
+
+- **Clicking a phase no longer zooms in.** It's selected where it is, with its card beside it.
+- **Timelines that meet are linked.** Drag or stretch a phase until it meets the next one on its line, and the later one now waits on the earlier.
+- **Move the seam between linked phases.** Drag the line where one ends and the next starts to move both at once. Hover it and choose Disconnect to unlink them.
+- **Log what you finish.** Marking something done asks whether to log it as delivered. Log it… opens the log with the details filled in; Don't log leaves it out.
+- **Date changes you log show in the Log.** They go into the Log and the weekly update, and the prompt now says so.
+- **Show opens the goal.** Show in Plan health and the company panel opens the folded goal the work is in.
+- **Taller bars when zoomed in.** Bars and milestones grow with the detail: bigger in Days and Weeks, a little smaller in Quarters.
+- **Lines from one place share a trunk.** Dependency lines from or into the same work run together instead of a few pixels apart.
+- **The Leadership slides follow the Management range.** They look as far back and ahead as the Management slider (a month by default).
+
 ## 0.2.40 — 2026-12-03
 
 - **Snooze what you can't solve yet.** Every problem in Plan health has a Snooze button. Say why, pick how long, and it moves to a greyed Snoozed list that isn't counted in "to look at". When the time is up it counts again and still shows why you snoozed it. Wake it up early whenever you like.
