@@ -189,6 +189,8 @@ export interface Layout {
 export const ROW_H = { vision: 44, initiative: 36, task: 30 };
 /** Distance between lines inside an initiative's row. */
 export const LANE_H = 28;
+/** The closer the zoom, the taller timelines and milestones (and the rows that hold them). */
+export const DETAIL: Record<Zoom, number> = { day: 1.4, week: 1.2, month: 1, quarter: 0.9 };
 /**
  * How much to scale the chart for a window this size: 1 on a laptop, growing on big monitors (up to 1.4 at 2560×1440)
  * so timelines don't look tiny there. Smaller windows keep the normal size, which is already compact.
@@ -440,9 +442,11 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const end = view.window ? Math.min(range.end, view.window.end) : range.end;
   const k = view.scale ?? 1;
   const sz = (n: number) => Math.round(n * k);
-  const RH = { vision: sz(ROW_H.vision), initiative: sz(ROW_H.initiative), task: sz(ROW_H.task) };
+  /** Sizes that grow with the zoom: the more detailed the view, the taller bars, milestones and their rows. */
+  const zh = (n: number) => Math.round(n * k * DETAIL[view.zoom]);
+  const RH = { vision: sz(ROW_H.vision), initiative: zh(ROW_H.initiative), task: zh(ROW_H.task) };
   /** Bars are a little taller in the taller rows. */
-  const barH = (rowH: number) => sz(rowH >= RH.initiative ? 22 : 18);
+  const barH = (rowH: number) => zh(rowH > RH.task ? 22 : 18);
   const fit = (text: string, width: number) => fitLabel(text, width, 11 * k);
   const ppd = view.fitWidth ? view.fitWidth / (end + 1 - start) : Math.max(PX_PER_DAY[view.zoom] * k, (view.minWidth ?? 0) / (end + 1 - start));
   const X = (d: Day) => Math.round((Math.max(start, Math.min(end + 1, d)) - start) * ppd);
@@ -523,7 +527,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
   const feeds = new Set(doc.items.flatMap((i) => i.after));
   const msFor = (it: Item, rowH: number, compact: boolean, named: 'none' | 'short' | 'full'): MsSeg => {
     const ph = phaseOf(it);
-    const size = sz(compact ? 8 : 12);
+    const size = compact ? sz(8) : zh(12);
     const ini = doc.initiatives.find((i) => i.id === it.initiativeId);
     const name = ownLabel(doc, it) ?? (named === 'full' ? `${ini?.title ?? ''} ${ph.name}`.trim() : ph.name);
     const date = `${formatShort(it.start)}${it.tentative ? '?' : ''}`;
@@ -578,7 +582,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     const x = X(s0);
     const w = Math.max(10, X(e0 + 1) - x);
     const n = inis.length;
-    return [{ kind: 'band', x, w, top: Math.round((rowH - sz(22)) / 2), h: sz(22), label: '', tip: `${n} undecided idea${n === 1 ? '' : 's'} · maybe ${formatShort(s0)} – ${formatShort(e0)}${dated.length < n ? ` · ${n - dated.length} with no date` : ''}` }];
+    return [{ kind: 'band', x, w, top: Math.round((rowH - zh(22)) / 2), h: zh(22), label: '', tip: `${n} undecided idea${n === 1 ? '' : 's'} · maybe ${formatShort(s0)} – ${formatShort(e0)}${dated.length < n ? ` · ${n - dated.length} with no date` : ''}` }];
   };
 
   /** An initiative's planned timeframe from its heading: a plain bar, or a faint track behind its phases. */
@@ -632,7 +636,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
    * Phases that run at the same time get their own lanes inside the row, instead of
    * being drawn over each other. Returns the row's new height and each item's lane.
    */
-  const LANE = sz(LANE_H);
+  const LANE = zh(LANE_H);
   const stack = (segs: Seg[], baseH: number, fixedLane?: (ids: string[]) => number | undefined): { segs: Seg[]; h: number; laneOf: Map<string, number> } => {
     type El = { start: number; end: number; ids: string[]; segs: Seg[] };
     const els: El[] = [];
@@ -818,7 +822,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
       let lanesInfo: Row['lanes'];
       let isegs: Seg[];
       if (ini.maybe) {
-        const b = band(ini, ih, sz(7), sz(22), true);
+        const b = band(ini, ih, Math.round((ih - zh(22)) / 2), zh(22), true);
         isegs = b ? [b] : [{ kind: 'note', x: (X(today) + 12), y: ih / 2 + 4 * k, text: 'No date yet' }];
       } else if (view.editable && !company && !ini.items.length && !ini.window) {
         isegs = [{ kind: 'note', x: (X(today) + 12), y: ih / 2 + 4 * k, text: 'Double-click in this row to add a phase' }];

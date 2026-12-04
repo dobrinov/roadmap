@@ -9,7 +9,7 @@ import { computeLayout, isUndecidedVision, setZoom, toggleGroup, type ViewState,
 import type { Platform, Revision } from './platform';
 import type { Theme } from './theme';
 import { Icon } from './icons';
-import { type BoardCard, COLUMNS, NOTES_SHOWN, SOON_DAYS, buildBoard, missingWords, shareable } from './overview';
+import { type BoardCard, COLUMNS, DEFAULT_REACH, NOTES_SHOWN, buildBoard, missingWords, shareable } from './overview';
 import { PAGE_ROWS, RISK_ROWS, baselineRows, delivered, goalCount, keyDates, netMoves, paginate, pageTitle, rankRisks, spanText, teamOf } from './slides';
 
 interface Slide {
@@ -127,7 +127,7 @@ const head = (title: ReactNode, meta?: ReactNode) => (
 export function Presentation(props: {
   doc: Doc; issues: Issue[]; theme: Theme; logo: string | null; platform: Platform; path: string; onExit: () => void; company?: boolean;
   /** What the roadmap shows right now: the slides show the same (hidden phases stay hidden, finished work as on the roadmap). */
-  view?: Pick<ViewState, 'hiddenPhases' | 'showDone'>;
+  view?: Pick<ViewState, 'hiddenPhases' | 'showDone' | 'reach'>;
 }) {
   const { platform, path } = props;
   const [options, setOptions] = useState<PresentOptions | null>(null);
@@ -161,7 +161,7 @@ function PresentSetup({ doc, hasBaseline, last, onStart, onCancel }: {
   const set = (patch: Partial<PresentOptions>) => setO((x) => ({ ...x, ...patch }));
   const hasUndecided = doc.initiatives.some((i) => i.maybe);
   const customers = o.audience === 'customers';
-  // Dates only matter to the charts and lists; the boards always look three months back and ahead.
+  // Dates only matter to the charts and lists; the boards look as far as the Management view (customers: three months).
   const dated = o.audience === 'team' || o.audience === 'rnd';
   const missing = useMemo(() => (customers ? missingWords(buildBoard(doc, [], 'external', today)).length : 0), [customers, doc, today]);
 
@@ -319,7 +319,7 @@ function SlideChart({ doc, issues, theme, start, fitHeight }: { doc: Doc; issues
 
 function Deck({ doc: fullDoc, issues, theme, logo, platform, path, onExit, company, options, baseline, view, last }: {
   doc: Doc; issues: Issue[]; theme: Theme; logo: string | null; platform: Platform; path: string; onExit: () => void; company?: boolean;
-  options: PresentOptions; baseline: Revision | null; view?: Pick<ViewState, 'hiddenPhases' | 'showDone'>; last: Day | null;
+  options: PresentOptions; baseline: Revision | null; view?: Pick<ViewState, 'hiddenPhases' | 'showDone' | 'reach'>; last: Day | null;
 }) {
   // The team slide: the plan's people, with their photos.
   const team = useMemo(() => readTeam(fullDoc), [fullDoc]);
@@ -378,9 +378,10 @@ function Deck({ doc: fullDoc, issues, theme, logo, platform, path, onExit, compa
   const span = spanText(Math.max(from, range.start), Math.min(to, range.end));
   // Company overview: one folded row per team, so every team fits on the slide.
   const teams = company && doc.sections?.length ? doc.sections.map((x, k) => ({ id: `team-${k + 1}`, title: x.title, visionIds: x.visionIds })) : undefined;
-  // Customers see only what's ready for them; leadership sees the same board with risks, teams and freezes.
+  // Customers see only what's ready for them (always three months); leadership sees the same board with risks, teams
+  // and freezes, looking as far back and ahead as the Management view.
   const external = options.audience === 'customers';
-  const board = useMemo(() => (options.board || external ? buildBoard(fullDoc, issues, external ? 'external' : 'high', today, SOON_DAYS) : null), [fullDoc, issues, options.board, external, today]);
+  const board = useMemo(() => (options.board || external ? buildBoard(fullDoc, issues, external ? 'external' : 'high', today, view?.reach ?? DEFAULT_REACH) : null), [fullDoc, issues, options.board, external, today, view?.reach]);
   /** The team gets every phase, week by week; everyone else one line per initiative. */
   const goalZoom: Zoom = options.audience === 'team' ? 'week' : 'month';
 

@@ -176,12 +176,26 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
   }
 
   const lanes = [...new Set(ctx.lanes ?? [])];
-  const drawn = (ctx.drawn ?? []).filter((x) => !(ctx.from !== undefined && x.from === ctx.from) && !(ctx.to !== undefined && x.to === ctx.to)).map((x) => [x.a, x.b] as [Pt, Pt]);
+  const isKin = (x: Drawn) => (ctx.from !== undefined && x.from === ctx.from) || (ctx.to !== undefined && x.to === ctx.to);
+  const drawn = (ctx.drawn ?? []).filter((x) => !isKin(x)).map((x) => [x.a, x.b] as [Pt, Pt]);
+  /** Lines from the same work, or into the same work: this one may run on top of them (one trunk that branches), never just beside. */
+  const kin = (ctx.drawn ?? []).filter(isKin).map((x) => [x.a, x.b] as [Pt, Pt]);
   // Other lines already drawn: running along one (on top of it, or right beside it) makes both impossible to follow,
   // so it costs a lot; crossing one costs a little. The stretches that meet the shapes don't count.
   const tangle = (pts: Pt[]) => {
-    if (!drawn.length) return 0;
+    if (!drawn.length && !kin.length) return 0;
     let cost = 0;
+    // Beside a kin line (not on it): two lines a few pixels apart read as a smudge, not one trunk.
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1]!, pts[i]!];
+      const horiz = Math.abs(a[1] - b[1]) < 0.5;
+      for (const [c, d] of kin) {
+        const dHoriz = Math.abs(c[1] - d[1]) < 0.5;
+        if (horiz !== dHoriz) continue;
+        const off = horiz ? Math.abs(a[1] - c[1]) : Math.abs(a[0] - c[0]);
+        if (off >= 0.5 && off < 9) cost += 4 * (horiz ? span1(a[0], b[0], c[0], d[0]) : span1(a[1], b[1], c[1], d[1]));
+      }
+    }
     for (let i = 1; i < pts.length; i++) {
       let [a, b] = [pts[i - 1]!, pts[i]!];
       if (i === 1) a = toward(a, b, 10);
@@ -245,6 +259,11 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
         for (const ym of lanes) via([[A[0], ym], [B[0], ym]]);
         const cols = wide ? [...new Set(boxes.flatMap((o) => [o.x - 7, o.x + o.w + 7]))] : [(A[0] + B[0]) / 2];
         for (const xm of cols) via([[xm, A[1]], [xm, B[1]]]);
+        // Along a kin line already drawn, so the two share a trunk and branch.
+        for (const [c, d] of kin) {
+          if (Math.abs(c[0] - d[0]) < 0.5) { via([[c[0], A[1]], [c[0], B[1]]]); consider([E, [c[0], E[1]], [c[0], N[1]], N], e, n); }
+          else if (Math.abs(c[1] - d[1]) < 0.5) { via([[A[0], c[1]], [B[0], c[1]]]); consider([E, [E[0], c[1]], [N[0], c[1]], N], e, n); }
+        }
         if (wide) {
           // Round what's in the way: into the nearest lane, along to a clear column, down it, and in.
           const down = B[1] > A[1];

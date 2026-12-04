@@ -371,9 +371,14 @@ function Workspace({ platform }: { platform: Platform }) {
     const id = select(d);
     setSelected(id);
     // Whatever gets selected is shown: open the goal it sits in.
+    openGoalOf(d, id);
+  }, [commit]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Open the goal an item, initiative (`#id`) or goal (`@id`) sits in, so selecting it actually shows it. */
+  const openGoalOf = (d: Doc, id: string | null) => {
     const vision = id?.startsWith('#') ? d.initiatives.find((i) => i.id === id.slice(1))?.visionId : id?.startsWith('@') ? id.slice(1) : id ? d.itemById.get(id)?.visionId : undefined;
     if (vision) setView((v) => (v.collapsed[vision] === false ? v : { ...v, collapsed: { ...v.collapsed, [vision]: false } }));
-  }, [commit]);
+  };
 
   /** The text a file has right now (the open plan, or a team plan in the company view). */
   const currentText = useCallback((path: string): string | undefined => (path === fileRef.current?.path ? textRef.current : teamsRef.current.find((t) => t.file?.path === path)?.file?.text), []);
@@ -1014,11 +1019,11 @@ function Workspace({ platform }: { platform: Platform }) {
         )}
         {side === 'health' && !company && (
           <IssuesPanel doc={doc} issues={issues} platform={platform} path={file.path} text={text} connected={connected} focus={healthFocus}
-            onSelect={(id) => setSelected(id)} onApply={commit} onPropose={setProposal} onCustomise={() => openCustomise('rules')} onClose={() => setSide(null)} />
+            onSelect={(id) => { setSelected(id); openGoalOf(doc, id); }} onApply={commit} onPropose={setProposal} onCustomise={() => openCustomise('rules')} onClose={() => setSide(null)} />
         )}
         {side === 'company' && company && (
           <CompanyPanel company={company} issues={issues} teams={teams.map((t) => ({ ref: t.ref, name: teamName(t.ref.id), loaded: !!t.file, error: t.error }))}
-            onSelect={setSelected} onOpenTeam={openTeam} onAddTeams={addTeams} onRemoveTeam={removeTeam} onClose={() => setSide(null)}
+            onSelect={(id) => { setSelected(id); openGoalOf(doc, id); }} onOpenTeam={openTeam} onAddTeams={addTeams} onRemoveTeam={removeTeam} onClose={() => setSide(null)}
             dateLog={<DateLog doc={doc} theme={theme} platform={platform} commit={removeCompanyDateChange} onSelect={(id) => {
               setSelected(id);
               const v = doc.itemById.get(id)?.visionId;
