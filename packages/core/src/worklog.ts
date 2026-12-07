@@ -19,6 +19,7 @@ import type { Doc } from './types';
  * note problem  on Dec 2 2026  by alex  about electric-vans as "Electric vans"  "Vans arrive late Feb"  need "Lease approval"
  * note delivered  on Dec 2 2026  by sam  goal delivery as "Delivery"  "All depots on the new rota"
  * note happened  on Dec 1 2026  topic "Operations"  "Release freeze confirmed"
+ * note risk  on Dec 3 2026  about electric-vans as "Electric vans"  "Lease approval may slip past the freeze"  doing "Asked finance for an answer by Friday"  context "Finance meets monthly."  source "https://example.com/thread" "Lease thread"
  * sent  on Dec 4 2026  "Driver app is live everywhere"  status electric-vans at-risk  status slot-engine-rebuild watch
  * ```
  *
@@ -27,8 +28,17 @@ import type { Doc } from './types';
  * never look like these.
  */
 
-export type NoteKind = 'delivered' | 'problem' | 'happened' | 'decided';
-export const NOTE_KINDS: NoteKind[] = ['delivered', 'problem', 'happened', 'decided'];
+export type NoteKind = 'delivered' | 'problem' | 'risk' | 'happened' | 'decided';
+export const NOTE_KINDS: NoteKind[] = ['delivered', 'problem', 'risk', 'happened', 'decided'];
+
+/** Problems and risks stay open until marked resolved, whenever they were logged. */
+export const isConcern = (kind: string): boolean => kind === 'problem' || kind === 'risk';
+
+/** A link to where a note came from: a Slack thread, a pull request, a ticket. */
+export interface NoteSource {
+  url: string;
+  label?: string;
+}
 
 export type UpdateStatus = 'on-track' | 'watch' | 'at-risk' | 'done';
 export const STATUSES: UpdateStatus[] = ['on-track', 'watch', 'at-risk', 'done'];
@@ -66,10 +76,16 @@ export interface Note {
   /** Not on the roadmap: a free topic such as "Incidents". */
   topic?: string;
   text: string;
-  /** For a problem: what would help, and from whom. */
+  /** For a problem or risk: what would help, and from whom. */
   need?: string;
-  /** For a problem: it's sorted. */
+  /** For a problem or risk: what we are doing about it. */
+  doing?: string;
+  /** For a problem or risk: it's sorted. */
   resolved?: boolean;
+  /** Background for someone who wasn't there: why it matters, how it came about. Often written by Claude. */
+  context?: string;
+  /** Where it came from. */
+  sources?: NoteSource[];
   line: number;
 }
 
@@ -173,6 +189,14 @@ export function readNotes(doc: Doc): Note[] {
       else if (t.text === 'as' && val !== undefined) { n.aboutName = val; k++; }
       else if (t.text === 'topic' && val !== undefined) { if (val) n.topic = val; k++; }
       else if (t.text === 'need' && val !== undefined) { if (val) n.need = val; k++; }
+      else if (t.text === 'doing' && val !== undefined) { if (val) n.doing = val; k++; }
+      else if (t.text === 'context' && val !== undefined) { if (val) n.context = val; k++; }
+      else if (t.text === 'source' && val !== undefined) {
+        // `source "url"`, or `source "url" "label"`.
+        const label = toks[k + 2]?.quoted ? toks[k + 2]!.text.trim() : undefined;
+        if (val) (n.sources ??= []).push(label ? { url: val, label } : { url: val });
+        k += label !== undefined ? 2 : 1;
+      }
       else if (t.text === 'resolved') n.resolved = true;
     }
     if (on === undefined || !n.text) return;
@@ -221,7 +245,10 @@ export function noteLine(n: Omit<Note, 'line'>): string {
     !n.about && !n.goal && n.topic?.trim() ? `topic ${q(n.topic)}` : '',
     q(n.text),
     n.need?.trim() ? `need ${q(n.need)}` : '',
+    n.doing?.trim() ? `doing ${q(n.doing)}` : '',
     n.resolved ? 'resolved' : '',
+    n.context?.trim() ? `context ${q(n.context)}` : '',
+    ...(n.sources ?? []).filter((x) => x.url.trim()).map((x) => `source ${q(x.url)}${x.label?.trim() ? ` ${q(x.label)}` : ''}`),
   ].filter(Boolean).join('  ');
 }
 

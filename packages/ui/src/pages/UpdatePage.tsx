@@ -11,7 +11,7 @@ import { Icon } from '../icons';
 import { nameOf } from './people';
 
 const KIND_LABEL: Record<string, string> = {
-  delivered: 'Delivered', problem: 'Problem', happened: 'Happened', decided: 'Decision', moved: 'Date moved', reached: 'Milestone reached',
+  delivered: 'Delivered', problem: 'Problem', risk: 'Risk', happened: 'Happened', decided: 'Decision', moved: 'Date moved', reached: 'Milestone reached',
 };
 
 /** The draft of a week's update is kept on this computer until it's sent (the plan only records what was sent). */

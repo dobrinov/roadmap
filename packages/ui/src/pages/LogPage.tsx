@@ -12,12 +12,12 @@ import { WeeklyUpdates, updateWeeks } from './WeeklyUpdates';
 
 export type LogTab = 'updates' | 'log';
 
-const VERBS: Record<string, string> = { delivered: 'delivered', problem: 'has a problem', happened: 'noted', decided: 'recorded a decision' };
+const VERBS: Record<string, string> = { delivered: 'delivered', problem: 'has a problem', risk: 'flagged a risk', happened: 'noted', decided: 'recorded a decision' };
 
 const FILTERS: Array<{ id: string; label: string; kinds: string[] | null }> = [
   { id: 'all', label: 'All', kinds: null },
   { id: 'delivered', label: 'Delivered', kinds: ['delivered'] },
-  { id: 'problem', label: 'Problems', kinds: ['problem'] },
+  { id: 'problem', label: 'Problems & risks', kinds: ['problem', 'risk'] },
   { id: 'timeline', label: 'Dates & milestones', kinds: ['moved', 'reached'] },
   { id: 'decided', label: 'Decisions', kinds: ['decided'] },
 ];
@@ -46,9 +46,10 @@ const FIRST_WEEKS = 4;
 function tally(entries: WeekEntry[]): string {
   const d = entries.filter((e) => e.kind === 'delivered').length;
   const p = entries.filter((e) => e.kind === 'problem').length;
+  const r = entries.filter((e) => e.kind === 'risk').length;
   const m = entries.filter((e) => e.kind === 'moved' || e.kind === 'reached').length;
-  const o = entries.length - d - p - m;
-  return [d && `${d} delivered`, p && `${p} problem${p === 1 ? '' : 's'}`, m && `${m} date change${m === 1 ? '' : 's'}`, o && `${o} other`].filter(Boolean).join(' · ');
+  const o = entries.length - d - p - r - m;
+  return [d && `${d} delivered`, p && `${p} problem${p === 1 ? '' : 's'}`, r && `${r} risk${r === 1 ? '' : 's'}`, m && `${m} date change${m === 1 ? '' : 's'}`, o && `${o} other`].filter(Boolean).join(' · ');
 }
 
 /**
@@ -76,7 +77,7 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
   const [filter, setFilter] = useState('all');
   const [aboutFilter, setAboutFilter] = useState('');
   const [allWeeks, setAllWeeks] = useState(false);
-  const [editing, setEditing] = useState<{ line: number; text: string; need: string } | null>(null);
+  const [editing, setEditing] = useState<{ line: number; text: string; need: string; doing: string } | null>(null);
 
   const notes = useMemo(() => readNotes(doc), [doc]);
   const topics = useMemo(() => {
@@ -120,12 +121,12 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
             <span className={`log-verb ${e.kind}`}>{e.kind === 'moved' ? 'a date moved' : e.kind === 'reached' ? 'milestone reached' : VERBS[e.kind]}</span>
             {note && !isEditing && (
               <span className="log-acts">
-                {note.kind === 'problem' && (
-                  <button className="link small" onClick={() => commit(setNote(doc, note.line, { ...note, resolved: !note.resolved }), note.resolved ? 'Reopened a problem' : 'Marked a problem resolved')}>
+                {(note.kind === 'problem' || note.kind === 'risk') && (
+                  <button className="link small" onClick={() => commit(setNote(doc, note.line, { ...note, resolved: !note.resolved }), note.resolved ? `Reopened a ${note.kind}` : `Marked a ${note.kind} resolved`)}>
                     {note.resolved ? 'Reopen' : 'Mark resolved'}
                   </button>
                 )}
-                <button className="icon-btn small" aria-label="Edit" data-tip="Edit" onClick={() => setEditing({ line: note.line, text: note.text, need: note.need ?? '' })}><Icon name="pencil" size={13} /></button>
+                <button className="icon-btn small" aria-label="Edit" data-tip="Edit" onClick={() => setEditing({ line: note.line, text: note.text, need: note.need ?? '', doing: note.doing ?? '' })}><Icon name="pencil" size={13} /></button>
                 <button className="icon-btn small" aria-label="Delete" data-tip="Delete" onClick={() => commit(removeNote(doc, note.line), 'Deleted a log entry')}><Icon name="trash" size={13} /></button>
               </span>
             )}
@@ -141,10 +142,11 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
           {isEditing ? (
             <div className="log-edit">
               <textarea aria-label="Text" rows={2} maxLength={280} value={editing.text} onChange={(ev) => setEditing({ ...editing, text: ev.target.value })} />
+              {(note.kind === 'problem' || note.kind === 'risk') && <input aria-label="What we're doing about it" placeholder="What are we doing about it?" maxLength={140} value={editing.doing} onChange={(ev) => setEditing({ ...editing, doing: ev.target.value })} />}
               {note.kind === 'problem' && <input aria-label="What would help" placeholder="What would help?" maxLength={140} value={editing.need} onChange={(ev) => setEditing({ ...editing, need: ev.target.value })} />}
               <div className="row gap">
                 <button className="small primary" disabled={!editing.text.trim()} onClick={() => {
-                  commit(setNote(doc, note.line, { ...note, text: editing.text.trim(), need: editing.need.trim() || undefined }), 'Edited a log entry');
+                  commit(setNote(doc, note.line, { ...note, text: editing.text.trim(), need: editing.need.trim() || undefined, doing: editing.doing.trim() || undefined }), 'Edited a log entry');
                   setEditing(null);
                 }}>Save</button>
                 <button className="small" onClick={() => setEditing(null)}>Cancel</button>
@@ -153,12 +155,13 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
           ) : (
             e.text && <p className={move ? 'log-why' : 'log-text-shown'}>{move && <span className="faint">Why: </span>}{e.text}</p>
           )}
+          {e.doing && !isEditing && <p className="log-need"><b className="muted">Doing:</b> {e.doing}</p>}
           {e.need && !isEditing && <p className="log-need"><b>Would help:</b> {e.need}</p>}
           <div className="log-meta">
             {e.initiativeName
-              ? <><span>{e.kind === 'delivered' ? 'Moves forward' : e.kind === 'problem' ? 'Affects' : move ? 'On' : 'About'}</span><span className="about-chip">{e.initiativeName}</span></>
+              ? <><span>{e.kind === 'delivered' ? 'Moves forward' : e.kind === 'problem' || e.kind === 'risk' ? 'Affects' : move ? 'On' : 'About'}</span><span className="about-chip">{e.initiativeName}</span></>
               : <><span>Not on the roadmap</span><span className="about-chip off">{e.topic ?? 'Other'}</span></>}
-            {e.kind === 'problem' && <span className={e.resolved ? 'ok-text' : 'risk-text'}>{e.resolved ? 'Resolved' : 'Open'}</span>}
+            {(e.kind === 'problem' || e.kind === 'risk') && <span className={e.resolved ? 'ok-text' : 'risk-text'}>{e.resolved ? 'Resolved' : 'Open'}</span>}
           </div>
         </div>
       </article>

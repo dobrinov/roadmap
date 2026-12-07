@@ -16,8 +16,10 @@ export interface SavedView {
   attention?: boolean;
   allDeps?: boolean;
   compare?: boolean;
-  /** The plan's page: chart, log, update or team. */
+  /** The plan's page: chart, report, log, update or team. */
   page?: string;
+  /** On the report page: the Monday of the week it shows (a shared link opens that report). */
+  week?: number;
 }
 
 const KEY = 'roadmap.view:';
@@ -41,6 +43,7 @@ function clean(x: unknown): SavedView {
     collapsed: flags(v.collapsed), collapseByDefault: bool(v.collapseByDefault), foldSections: bool(v.foldSections), hiddenPhases: flags(v.hiddenPhases),
     showDone: bool(v.showDone), attention: bool(v.attention), allDeps: bool(v.allDeps), compare: bool(v.compare),
     page: typeof v.page === 'string' ? v.page : undefined,
+    week: typeof v.week === 'number' && Number.isInteger(v.week) ? v.week : undefined,
   };
   for (const k of Object.keys(out) as Array<keyof SavedView>) if (out[k] === undefined) delete out[k];
   return out;

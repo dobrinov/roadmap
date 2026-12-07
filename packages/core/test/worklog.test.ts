@@ -164,7 +164,7 @@ describe('the weekly update', () => {
     const draft = draftUpdate(d, WEEK, entries);
     draft.sections[0]!.items.push({ key: 'own:1', text: 'Written by hand' });
     const items = draft.sections.flatMap((s) => s.items);
-    expect(groupItems(d, items, entries, 'kind', draft.sections).map((s) => s.title)).toEqual(['Timeline and milestones', 'Delivered this week', 'Problems', 'Also worth knowing']);
+    expect(groupItems(d, items, entries, 'kind', draft.sections).map((s) => s.title)).toEqual(['Timeline and milestones', 'Delivered this week', 'Problems and risks', 'Also worth knowing']);
     const tl = groupItems(d, items, entries, 'timeline', draft.sections);
     expect(tl[0]!.title).toBe('Timeline changes');
     expect(tl[0]!.items).toHaveLength(2);

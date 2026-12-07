@@ -236,7 +236,8 @@ build  Oct 5 .. Jan 22  slot-build
 
 // Work log. Delete a line to take it out.
 note delivered  on Dec 2 2026  by maya   about slot-engine-rebuild as "Slot engine rebuild"  "Capacity model live in the pilot stores"
-note problem    on Dec 2 2026  by chris  about electric-vans as "Electric vans"  "Vans arrive late Feb"  need "Approval to lease two vans"
+note problem    on Dec 2 2026  by chris  about electric-vans as "Electric vans"  "Vans arrive late Feb"  need "Approval to lease two vans"  doing "Asked two other suppliers for quotes"
+note risk       on Dec 3 2026  about slot-engine-rebuild as "Slot engine rebuild"  "Load tests may not finish before the freeze"  context "The test rig is shared with the web team until Dec 14."  source "https://example.slack.com/archives/C1/p1" "#slots thread"
 note happened   on Dec 1 2026  topic "Operations"  "Release freeze confirmed"
 note problem    on Nov 30 2026  topic "Incidents"  "Booking page down 40 minutes"  resolved
 sent  on Dec 4 2026  "Slot engine slips two weeks"  status slot-engine-rebuild watch  status electric-vans at-risk
@@ -246,10 +247,10 @@ sent  on Dec 4 2026  "Slot engine slips two weeks"  status slot-engine-rebuild w
 |---|---|
 | `person <id> "Name"` | Someone on the project. `title "…"` is their job title (free text) and `photo "…"` an image next to the plan or a URL. The order of these lines is the order on the Team page and the team slide. The id is what `by` and `lead` refer to. Older plans may also have `role "…"` and `update` on these lines, and `role "Name"` lines: they're no longer used, and go the next time the team is changed. |
 | `lead "<person id>"` | Under a goal's heading (above its first initiative): who leads the whole goal. Under an initiative's heading: who leads that initiative. |
-| `note <kind> on <date> …` | The work log. Kinds: `delivered`, `problem`, `happened`, `decided`. `by` is who logged it; `about <initiative id> as "Title"` ties it to an initiative (the title as it was, so a rename still reads), `goal <goal id> as "Title"` to a whole goal, or `topic "…"` for something not on the roadmap. Then the text in quotes. A problem can say `need "…"` (what would help, and from whom) and `resolved` once it's sorted. |
+| `note <kind> on <date> …` | The work log. Kinds: `delivered`, `problem`, `risk` (might go wrong but hasn't yet), `happened`, `decided`. `by` is who logged it; `about <initiative id> as "Title"` ties it to an initiative (the title as it was, so a rename still reads), `goal <goal id> as "Title"` to a whole goal, or `topic "…"` for something not on the roadmap. Then the text in quotes. A problem can say `need "…"` (what would help, and from whom); a problem or a risk can say `doing "…"` (what we're doing about it) and `resolved` once it's sorted. Any note can carry `context "…"` (background for someone who wants to know more) and one or more `source "url" "label"` (the Slack thread, pull request or document it came from). |
 | `sent on <date> "Headline" status <initiative id> <on-track\|watch\|at-risk\|done> …` | A weekly update that was sent: its headline and each initiative's status, so the next update can say what changed. |
 
-`note` and `sent` lines live at the end of the file with the log of date changes. The weekly update is built from a week's notes, the date changes logged that week and the milestones marked done that fell in it; its draft stays on the computer it's written on until it's marked as sent. A plan can still have phases called `note`, `person` or `role`: those lines have dates after the word, so they're read as phases.
+`note` and `sent` lines live at the end of the file with the log of date changes. The weekly report (the Report page) shows each goal with a traffic light, from its initiatives' status and open problems and risks (hover the light for why), and under it the week's notes by initiative, with "Other" for notes about the whole goal and topics off the roadmap last; problems and risks stay in it until they're `resolved`. The weekly update is built from a week's notes, the date changes logged that week and the milestones marked done that fell in it; its draft stays on the computer it's written on until it's marked as sent. A plan can still have phases called `note`, `person` or `role`: those lines have dates after the word, so they're read as phases.
 
 ## What the app checks
 

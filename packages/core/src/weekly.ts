@@ -1,7 +1,7 @@
 import { type Day, MONTHS, ymd } from './dates';
 import { describeDateChange } from './changes';
 import { type Issue, initiativeStatus, isEvent, itemTitle } from './checks';
-import { type NoteKind, type SentUpdate, type UpdateStatus, STATUS_NAMES, readNotes, readSent } from './worklog';
+import { type NoteKind, type NoteSource, type SentUpdate, type UpdateStatus, STATUS_NAMES, isConcern, readNotes, readSent } from './worklog';
 import type { Doc } from './types';
 
 /**
@@ -29,7 +29,11 @@ export interface WeekEntry {
   /** What was logged; for a date move, why it moved. */
   text: string;
   need?: string;
+  /** For a problem or risk: what we are doing about it. */
+  doing?: string;
   resolved?: boolean;
+  context?: string;
+  sources?: NoteSource[];
   /** A date move or a milestone reached. */
   move?: { what: string; from: string; to: string; shift: string; tone: 'later' | 'earlier' | 'same' | 'reached' };
   /** The `note` line, for notes. */
@@ -88,9 +92,9 @@ export function dayLabel(day: Day): string {
 
 const short = (day: Day) => { const d = ymd(day); return `${d.date} ${MONTHS[d.month0]}`; };
 
-/** Everything logged from Monday to Sunday of a week, newest first. */
-export function weekEntries(doc: Doc, week: Day): WeekEntry[] {
-  const inWeek = (d: Day) => d >= week && d <= week + 6;
+/** Everything logged from Monday to Sunday of a week (or to `end`), newest first. */
+export function weekEntries(doc: Doc, week: Day, end: Day = week + 6): WeekEntry[] {
+  const inWeek = (d: Day) => d >= week && d <= end;
   const iniName = (id?: string) => (id ? doc.initiatives.find((i) => i.id === id)?.title : undefined);
   const out: WeekEntry[] = [];
   for (const n of readNotes(doc)) {
@@ -100,7 +104,7 @@ export function weekEntries(doc: Doc, week: Day): WeekEntry[] {
       key: `note:${n.on}:${n.kind}:${n.text.slice(0, 48)}`, kind: n.kind, on: n.on,
       initiativeId: there ? n.about : undefined, initiativeName: iniName(n.about) ?? n.aboutName,
       topic: n.about ? undefined : n.goal ? (doc.visions.find((v) => v.id === n.goal)?.title ?? n.aboutName ?? n.goal) : n.topic,
-      ...(n.goal && !n.about ? { goalId: n.goal } : {}), by: n.by, text: n.text, need: n.need, resolved: n.resolved, noteLine: n.line,
+      ...(n.goal && !n.about ? { goalId: n.goal } : {}), by: n.by, text: n.text, need: n.need, doing: n.doing, resolved: n.resolved, context: n.context, sources: n.sources, noteLine: n.line,
     });
   }
   for (const c of doc.dateChanges) {
@@ -141,7 +145,7 @@ export function itemLine(item: UpdateItem, e: WeekEntry | undefined): string {
 const KIND_GROUPS: Array<{ id: string; title: string; kinds: EntryKind[] }> = [
   { id: 'k-timeline', title: 'Timeline and milestones', kinds: ['moved', 'reached'] },
   { id: 'k-delivered', title: 'Delivered this week', kinds: ['delivered'] },
-  { id: 'k-problem', title: 'Problems', kinds: ['problem'] },
+  { id: 'k-problem', title: 'Problems and risks', kinds: ['problem', 'risk'] },
   { id: 'k-decided', title: 'Decisions', kinds: ['decided'] },
   { id: 'k-happened', title: 'Also worth knowing', kinds: ['happened'] },
 ];
@@ -195,25 +199,49 @@ export function lastSentBefore(doc: Doc, week: Day): SentUpdate | undefined {
   return readSent(doc).filter((s) => s.on < week).sort((a, b) => b.on - a.on)[0];
 }
 
+/** An initiative's status, and in a few words why. */
+export interface Assessment {
+  status: UpdateStatus;
+  reason: string;
+}
+
 /**
- * A first guess at an initiative's status, for the person to confirm: done when all its work is done; at risk with an
- * open problem that needs help or a slip of three weeks or more; watch with any open problem or slip; otherwise what
- * it was last time, or on track.
+ * A first guess at an initiative's status, for the person to confirm, with the reason: done when all its work is
+ * done; at risk when plan health says so, with an open problem that needs help, or a slip of three weeks or more;
+ * watch with any open problem or risk, a slip, or a plan-health warning; otherwise what it was last time, or on track.
  */
-export function suggestStatus(doc: Doc, initiativeId: string, entries: WeekEntry[], week: Day, issues: Issue[] = []): UpdateStatus {
+export function assessInitiative(doc: Doc, initiativeId: string, entries: WeekEntry[], week: Day, issues: Issue[] = [], end: Day = week + 6): Assessment {
   const ini = doc.initiatives.find((i) => i.id === initiativeId);
-  if (ini && ini.items.length && ini.items.every((i) => i.done)) return 'done';
+  if (ini && ini.items.length && ini.items.every((i) => i.done)) return { status: 'done', reason: 'all its work is done' };
   // What plan health says about it (blocked, late, a clash) counts as much as what was logged.
-  const health = ini && issues.length ? initiativeStatus(doc, ini, issues).tone : undefined;
-  if (health === 'risk') return 'at-risk';
+  const health = ini && issues.length ? initiativeStatus(doc, ini, issues) : undefined;
+  if (health?.tone === 'risk') return { status: 'at-risk', reason: lower(health.text) };
   const mine = entries.filter((e) => e.initiativeId === initiativeId);
-  // Problems stay open until marked resolved, whenever they were logged.
-  const open = readNotes(doc).filter((n) => n.kind === 'problem' && !n.resolved && n.about === initiativeId);
+  // Problems and risks stay open until marked resolved, whenever they were logged.
+  const open = readNotes(doc).filter((n) => isConcern(n.kind) && !n.resolved && n.about === initiativeId);
   const slips = mine.filter((e) => e.kind === 'moved' && e.move?.tone === 'later');
-  const bigSlip = doc.dateChanges.some((c) => c.on >= week && c.on <= week + 6 && doc.itemById.get(c.id)?.initiativeId === initiativeId && c.to.end - c.from.end >= 21);
-  if (open.some((n) => n.need) || bigSlip) return 'at-risk';
-  if (open.length || slips.length || health === 'watch') return 'watch';
-  return lastSentBefore(doc, week)?.statuses[initiativeId] ?? 'on-track';
+  const big = doc.dateChanges.find((c) => c.on >= week && c.on <= end && doc.itemById.get(c.id)?.initiativeId === initiativeId && c.to.end - c.from.end >= 21);
+  const needy = open.find((n) => n.kind === 'problem' && n.need);
+  if (needy) return { status: 'at-risk', reason: `a problem needs help: ${bare(needy.text)}` };
+  if (big) return { status: 'at-risk', reason: `a date moved ${Math.round((big.to.end - big.from.end) / 7)} weeks later` };
+  const problem = open.find((n) => n.kind === 'problem');
+  if (problem) return { status: 'watch', reason: `an open problem: ${bare(problem.text)}` };
+  const risk = open.find((n) => n.kind === 'risk');
+  if (risk) return { status: 'watch', reason: `a risk: ${bare(risk.text)}` };
+  if (slips.length) return { status: 'watch', reason: `${slips.length === 1 ? 'a date' : `${slips.length} dates`} moved later this week` };
+  if (health?.tone === 'watch') return { status: 'watch', reason: lower(health.text) };
+  const was = lastSentBefore(doc, week)?.statuses[initiativeId];
+  return was ? { status: was, reason: `no change since the last update (${STATUS_NAMES[was].toLowerCase()})` } : { status: 'on-track', reason: 'no open problems or risks' };
+}
+
+/** Its first sentence, without the full stop, to sit inside another sentence. */
+export const bare = (s: string) => (s.trim().split(/(?<=[.!?])\s+/)[0] ?? '').replace(/[.\s]+$/, '');
+/** A status line from plan health ("Blocked: …") inside a sentence. */
+const lower = (s: string) => bare(s ? s[0]!.toLowerCase() + s.slice(1) : s);
+
+/** The status alone: see `assessInitiative`. */
+export function suggestStatus(doc: Doc, initiativeId: string, entries: WeekEntry[], week: Day, issues: Issue[] = []): UpdateStatus {
+  return assessInitiative(doc, initiativeId, entries, week, issues).status;
 }
 
 /**
@@ -227,7 +255,7 @@ export function draftUpdate(doc: Doc, week: Day, entries = weekEntries(doc, week
   const statuses: Record<string, UpdateStatus> = {};
   for (const s of sections) if (s.initiativeId) statuses[s.initiativeId] = suggestStatus(doc, s.initiativeId, entries, week, issues);
   const asks = readNotes(doc)
-    .filter((n) => n.kind === 'problem' && !n.resolved && n.need)
+    .filter((n) => isConcern(n.kind) && !n.resolved && n.need)
     .map((n) => {
       const e = entries.find((x) => x.noteLine === n.line);
       const name = (n.about && doc.initiatives.find((i) => i.id === n.about)?.title)

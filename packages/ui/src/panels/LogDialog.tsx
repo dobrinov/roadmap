@@ -7,6 +7,7 @@ import { Icon } from '../icons';
 export const LOG_KINDS: Array<{ kind: NoteKind; label: string; question: string; placeholder: string }> = [
   { kind: 'delivered', label: 'Delivered', question: 'What did you get done?', placeholder: 'e.g. Customers can now pay by bank transfer at checkout, so the January launch can go ahead.' },
   { kind: 'problem', label: 'Problem', question: 'What’s in the way?', placeholder: 'e.g. The supplier pushed delivery to late February, so the pilot can’t start on time.' },
+  { kind: 'risk', label: 'Risk', question: 'What might go wrong?', placeholder: 'e.g. Certification takes ten days and would run into the December freeze, so the January beta may slip.' },
   { kind: 'decided', label: 'Decision', question: 'What was decided, and why?', placeholder: 'e.g. We’ll pause the store-picker redesign until Q2 so the team can finish checkout first.' },
   { kind: 'happened', label: 'Note', question: 'What should people know?', placeholder: 'e.g. A new partner signed, which lets us launch in two more countries.' },
 ];
@@ -36,6 +37,8 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
   const [kind, setKind] = useState<NoteKind>(initial?.kind ?? 'delivered');
   const [text, setText] = useState(initial?.text ?? '');
   const [need, setNeed] = useState('');
+  const [doing, setDoing] = useState('');
+  const concern = kind === 'problem' || kind === 'risk';
   const [about, setAbout] = useState(initial?.about ?? '');
   const [offRoadmap, setOffRoadmap] = useState(false);
   const [topic, setTopic] = useState(topics.includes('Other work') ? 'Other work' : topics[0] ?? 'Other work');
@@ -79,6 +82,7 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
       kind, on, text: text.trim(), ...(by ? { by } : {}),
       ...(ini ? { about: ini.id, aboutName: ini.title } : goal ? { goal: goal.id, aboutName: goal.title } : { topic }),
       ...(kind === 'problem' ? { need: need.trim() } : {}),
+      ...(concern && doing.trim() ? { doing: doing.trim() } : {}),
     });
   };
 
@@ -114,6 +118,12 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
           </div>
         </div>
 
+        {concern && (
+          <div className="log-field">
+            <label htmlFor="log-doing">What are we doing about it? <span className="faint">(optional)</span></label>
+            <input id="log-doing" maxLength={MAX_NEED} value={doing} onChange={(e) => setDoing(e.target.value)} placeholder="e.g. Asked the supplier for a date; back to finance on Thursday" />
+          </div>
+        )}
         {kind === 'problem' && (
           <div className="log-field">
             <label htmlFor="log-need">What would help?</label>

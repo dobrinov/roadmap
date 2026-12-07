@@ -20,10 +20,10 @@ const STATUS_COLORS = {
   'on-track': [C.ok, C.okSoft, C.okLine], done: [C.ok, C.okSoft, C.okLine], watch: [C.watch, C.watchSoft, C.watchLine], 'at-risk': [C.risk, C.riskSoft, C.riskLine],
 } as const;
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 /** Rough text width for Inter-like fonts: good enough to wrap lines without measuring. */
-function width(s: string, size: number, bold = false): number {
+export function width(s: string, size: number, bold = false): number {
   let w = 0;
   for (const ch of s) w += /[A-Z0-9MW@%]/.test(ch) ? 0.66 : /[il.,'’:;|! ]/.test(ch) ? 0.3 : 0.53;
   return w * size * (bold ? 1.05 : 1);

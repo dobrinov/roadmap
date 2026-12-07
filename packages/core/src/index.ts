@@ -11,3 +11,4 @@ export * from './authoring';
 export * from './changes';
 export * from './worklog';
 export * from './weekly';
+export * from './report';
