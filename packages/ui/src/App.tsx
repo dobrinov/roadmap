@@ -808,17 +808,19 @@ function Workspace({ platform }: { platform: Platform }) {
     change(removeDependency(doc, to, from), `${itemTitle(doc, b)} no longer waits on ${itemTitle(doc, a)}`);
   };
 
-  /** Clicked an empty part of an initiative's row: its next phase goes there. */
-  const onAddAt = (initiativeId: string, day: Day, phaseId: string) => {
+  /** Clicked an empty part of an initiative's row: its next phase goes there, on the line that was chosen. */
+  const onAddAt = (initiativeId: string, day: Day, phaseId: string, lane?: number) => {
     const ini = doc.initiatives.find((i) => i.id === initiativeId);
     const ph = doc.phaseById.get(phaseId);
     if (!ini || !ph) return;
     const end = ph.style === 'milestone' ? day : day + 20;
-    const work = ini.items.filter((x) => !doc.phaseById.get(x.phase)?.anywhere);
+    // On a line below the first, it follows only what was put on that line.
+    const onLine = (x: { lane?: number }) => !lane || lane <= 1 || x.lane === lane;
+    const work = ini.items.filter((x) => !doc.phaseById.get(x.phase)?.anywhere && onLine(x));
     // Added alongside existing work: it runs in parallel (its own lane), not after anything.
     const parallel = work.some((x) => x.start <= end && x.end >= day);
     const prev = work.filter((x) => x.end < day).sort((a, b) => b.end - a.end)[0];
-    const r = insertItem(doc, ini.id, { phase: ph.id, start: day, end, after: prev && !ph.anywhere && !parallel ? [prev.id] : [] });
+    const r = insertItem(doc, ini.id, { phase: ph.id, start: day, end, lane, after: prev && !ph.anywhere && !parallel ? [prev.id] : [] });
     change(r.text, `Added ${ph.name} to ${ini.title}`, () => r.id);
   };
   const onAddRow = (visionId: string | null) => {

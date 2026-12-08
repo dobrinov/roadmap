@@ -658,6 +658,9 @@ input.invalid { border-color: var(--risk); }
 .add-here-h { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px 4px; font-size: 13px; }
 .add-here-h span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .add-here .menu-item:focus-visible { outline-offset: -2px; }
+.add-here-lines { display: flex; align-items: center; gap: 8px; padding: 2px 8px 8px; }
+.add-here-lines .segmented { flex-wrap: wrap; }
+.add-here-lines .segmented button { padding: 2px 8px; }
 
 /* While a phase's links can be edited, the timeframe track behind it lets the pointer through to the handles and lines. */
 .chart-svg.linking .track { pointer-events: none; }

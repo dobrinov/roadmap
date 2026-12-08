@@ -68,7 +68,7 @@ export interface ChartProps {
   /** The × on a hovered link: `to` stops waiting on `from`. */
   onUnlink?: (from: string, to: string) => void;
   /** Double-clicking an empty part of an initiative's row: add its next phase there. */
-  onAddAt?: (initiativeId: string, day: Day, phaseId: string) => void;
+  onAddAt?: (initiativeId: string, day: Day, phaseId: string, lane?: number) => void;
   /** Adding, answering or removing a question on a phase's card: the plan's new text, what changed, and the phase's id after. Without it questions are read-only. */
   onQuestions?: (text: string, message: string, id: string) => void;
   /** Phases and launches picked with Cmd/Ctrl+click, and changing that selection. */
@@ -192,7 +192,7 @@ export function Chart(props: ChartProps) {
   const busyRef = useRef(false);
   busyRef.current = busy;
   useEffect(() => { if (busy) { setPeek(null); setBarTip(null); setLaneHover(null); if (!link && !drag) setHover(null); setHoverDep(null); } }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [adder, setAdder] = useState<{ iniId: string; day: Day; x: number; y: number } | null>(null);
+  const [adder, setAdder] = useState<{ iniId: string; day: Day; x: number; y: number; lane: number; lanes: number } | null>(null);
   /** A phase being renamed in place: the box sits over its bar (or just after its diamond). */
   const [renaming, setRenaming] = useState<{ id: string; x: number; y: number; w: number; value: string; placeholder: string } | null>(null);
   const startRename = (id: string) => {
@@ -552,7 +552,10 @@ export function Chart(props: ChartProps) {
     e.preventDefault(); // a right-click shows this menu instead of the browser's
     const raw = layout.start + Math.floor(x / layout.ppd);
     const day = layout.zoom === 'month' ? raw - ((ymd(raw).weekday + 6) % 7) : raw;
-    setAdder({ iniId: row.initiativeId!, day, x: e.clientX, y: e.clientY });
+    // The line of the swimlane that was clicked (1 = top), so what's added goes there.
+    const lanes = row.kind === 'initiative' ? row.lanes?.count ?? 1 : 1;
+    const lane = Math.min(lanes, Math.max(1, Math.floor((y - row.y) / (row.h / lanes)) + 1));
+    setAdder({ iniId: row.initiativeId!, day, x: e.clientX, y: e.clientY, lane, lanes });
   };
 
   const onSvgMove = (e: React.MouseEvent<SVGSVGElement>) => {
@@ -951,7 +954,7 @@ export function Chart(props: ChartProps) {
     <div className={`chart${busy ? ' busy' : ''}${reorder ? ' busy-reorder' : ''}`} ref={scroller} style={{ '--k': layout.scale } as CSSProperties}>
       {adder && props.onAddAt && (
         <AddHere doc={doc} theme={theme} at={adder} onClose={() => setAdder(null)}
-          onPick={(phaseId) => { setAdder(null); props.onAddAt!(adder.iniId, adder.day, phaseId); }} />
+          onPick={(phaseId, lane) => { setAdder(null); props.onAddAt!(adder.iniId, adder.day, phaseId, lane); }} />
       )}
       <div className={`chart-labels${reorder ? ' reordering' : ''}`} ref={labels}>
         <div className="chart-labels-head" style={{ height: HEADER_H, position: 'sticky', top: 0, background: 'var(--bg)', zIndex: 3 }}>
@@ -1319,9 +1322,11 @@ function LanesMenu({ row, defaultMode, onLanes }: { row: Row; defaultMode: LaneM
 
 /** "Add here": every kind of phase, timelines first, then milestones. */
 function AddHere({ doc, theme, at, onPick, onClose }: {
-  doc: Doc; theme: Theme; at: { iniId: string; day: Day; x: number; y: number }; onPick: (phaseId: string) => void; onClose: () => void;
+  doc: Doc; theme: Theme; at: { iniId: string; day: Day; x: number; y: number; lane: number; lanes: number }; onPick: (phaseId: string, lane: number) => void; onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  /** The line it goes on: the one clicked, another, or a new one under the rest. */
+  const [line, setLine] = useState(at.lane);
   useEffect(() => {
     const out = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } };
@@ -1334,11 +1339,11 @@ function AddHere({ doc, theme, at, onPick, onClose }: {
   const suggested = nextPhase(doc, at.iniId, at.day)?.id;
   const bars = doc.phases.filter((p) => p.style !== 'milestone');
   const events = doc.phases.filter((p) => p.style === 'milestone');
-  const h = 72 + bars.length * 33 + (events.length ? 40 + events.length * 33 : 0);
+  const h = 72 + 40 + bars.length * 33 + (events.length ? 40 + events.length * 33 : 0);
   const item = (p: (typeof doc.phases)[number]) => {
     const c = themedColors(phaseColors(p.color), theme);
     return (
-      <button key={p.id} role="menuitem" className="menu-item" autoFocus={p.id === suggested} onClick={() => onPick(p.id)}>
+      <button key={p.id} role="menuitem" className="menu-item" autoFocus={p.id === suggested} onClick={() => onPick(p.id, line)}>
         {p.style === 'milestone'
           ? <span className="sw-ms" style={{ background: c.border, borderColor: c.border }} />
           : <span className={`sw-bar ${p.style}`} style={{ background: c.fill, borderColor: c.border }} />}
@@ -1351,6 +1356,15 @@ function AddHere({ doc, theme, at, onPick, onClose }: {
     <div ref={ref} className="menu add-here" role="menu" aria-label="Add here"
       style={{ position: 'fixed', left: Math.max(8, Math.min(at.x, window.innerWidth - 268)), top: Math.max(8, Math.min(at.y + 8, window.innerHeight - h - 8)), right: 'auto', width: 260 }}>
       <div className="add-here-h"><b>Add from {formatShort(at.day)}</b><span>{ini?.title ?? 'this initiative'}</span></div>
+      <div className="add-here-lines" role="group" aria-label="Line">
+        <span className="faint small">Line</span>
+        <div className="segmented">
+          {Array.from({ length: at.lanes }, (_, i) => i + 1).map((n) => (
+            <button key={n} className="small" aria-pressed={line === n} onClick={() => setLine(n)}>{n}</button>
+          ))}
+          <button className="small" aria-pressed={line === at.lanes + 1} onClick={() => setLine(at.lanes + 1)} title="Under the others, on a line of its own">+ New line</button>
+        </div>
+      </div>
       {bars.length > 0 && <div className="menu-h sub">Timeline</div>}
       {bars.map(item)}
       {events.length > 0 && <><div className="menu-sep" /><div className="menu-h sub">Milestone</div>{events.map(item)}</>}

@@ -292,6 +292,8 @@ export interface NewItem {
   label?: string;
   /** Ids it waits on. Items without an id in the file get one. */
   after?: string[];
+  /** The line of its initiative it's drawn on (1 = top); left out, it goes where it fits. */
+  lane?: number;
 }
 
 /** Adds a phase to an initiative, in date order among its phases (before the first that starts later). Returns the new item's id. */
@@ -314,6 +316,7 @@ export function insertItem(doc: Doc, initiativeId: string, spec: NewItem): { tex
   const when = formatWhen(d, { phase: ph.id, form: single ? 'single' : 'range', softEnd: false, tentative: false }, spec.start, single ? spec.start : spec.end);
   const parts = [pad(ph.id, 10) + pad(when, 20) + id];
   if (spec.label) parts.push(`"${spec.label.replace(/"/g, "'")}"`);
+  if (spec.lane && spec.lane > 1) parts.push(`lane ${Math.round(spec.lane)}`);
   if (after.length) parts.push(`after ${after.join(' ')}`);
   const whenAt = pad(ph.id, 10).length;
   // Without columns to follow, the padding above is the layout; otherwise it lines up with its initiative.

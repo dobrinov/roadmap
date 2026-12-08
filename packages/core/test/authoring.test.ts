@@ -172,6 +172,16 @@ describe('authoring', () => {
     expect(parse(moveInitiative(d, id('c'), d.visions[0]!.id, id('a'))).items).toHaveLength(4);
   });
 
+  it('adds a phase on the line that was chosen', () => {
+    const d = parse('plan "A"\n\n# G\n## Push\nbuild Jan 4 .. Feb 1  pb\n');
+    const r = insertItem(d, 'push', { phase: 'build', start: dayFromYMD(2027, 0, 11), end: dayFromYMD(2027, 0, 25), lane: 2 });
+    const added = parse(r.text).itemById.get(r.id)!;
+    expect(added.lane).toBe(2);
+    expect(parse(r.text).diagnostics ?? []).toEqual([]);
+    // The top line is where things go anyway, so it isn't written.
+    const top = insertItem(d, 'push', { phase: 'build', start: dayFromYMD(2027, 1, 8), end: dayFromYMD(2027, 1, 20), lane: 1 });
+    expect(parse(top.text).itemById.get(top.id)!.lane).toBeUndefined();
+  });
   it('pins a phase to a line, and moves it into another initiative', () => {
     const d = parse('plan "A"\n\n# G\n## Push\nbuild Jan 4 .. Feb 1  pb\nwait Feb 2 .. Feb 12  apple  "Apple Pay approval"  by Apple  after pb\n## Employee\nbeta Mar 1 .. Mar 20  eb  after apple\n');
     const pinned = parse(setItemLane(d, 'apple', 2));
