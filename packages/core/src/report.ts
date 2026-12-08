@@ -214,6 +214,9 @@ export function goalSummary(g: ReportGoal): string {
   return pick ? `${bare(pick.text)}.` : 'Nothing logged this week.';
 }
 
+/** A goal's light as a Slack emoji. */
+const SLACK_LIGHT: Record<Light, string> = { red: ':red_circle:', amber: ':large_yellow_circle:', green: ':large_green_circle:', none: ':white_circle:' };
+
 /** A sentence: trimmed, with a full stop unless it already ends in punctuation. */
 function sentence(t: string): string {
   const s = t.trim();
@@ -244,7 +247,7 @@ function itemProse(it: ReportItem): string {
 
 /**
  * The report for Slack, written like an update a person would post: a short opening on where the week went, then a
- * section per goal (a warning on the ones that need attention) with a bullet per initiative, then the
+ * section per goal (its light as an emoji, its name in capitals) with a line per initiative, then the
  * smaller things off the roadmap. Goals with nothing logged get one line at the end. The context stays behind the link.
  */
 export function reportText(doc: Doc, report: GoalReport, opts: { link?: string } = {}): string {
@@ -268,15 +271,14 @@ export function reportText(doc: Doc, report: GoalReport, opts: { link?: string }
     out.push(open);
   }
 
-  // A section per goal: its initiatives' lines as bullets that start with the initiative's name.
+  // A section per goal: its light and name, then a line per initiative that starts with the initiative's name.
   const section = (g: ReportGoal) => {
-    const warn = g.light === 'red' || g.light === 'amber';
-    out.push('', `${warn ? ':warning: ' : ''}*${g.name}*`);
+    out.push('', `${SLACK_LIGHT[g.light ?? 'none']} *${g.name.toUpperCase()}*`);
     for (const grp of g.groups) {
       const lines = grp.items.map(itemProse).filter(Boolean);
       if (!lines.length) continue;
-      if (grp.name && grp.id !== 'other') out.push(`• *${grp.name}*: ${lines.join(' ')}`);
-      else for (const l of lines) out.push(`• ${l}`);
+      if (grp.name && grp.id !== 'other') out.push(`*${grp.name}*: ${lines.join(' ')}`);
+      else for (const l of lines) out.push(l);
     }
   };
   logged.forEach(section);
