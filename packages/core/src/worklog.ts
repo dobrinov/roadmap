@@ -90,7 +90,10 @@ export interface Note {
 }
 
 export interface SentUpdate {
+  /** The day it was marked as sent. */
   on: Day;
+  /** The week it reported on (its Monday): `week <day>`. Older lines don't say: theirs is the week before they were sent. */
+  week?: Day;
   headline?: string;
   /** Each initiative's status (by id) as sent. */
   statuses: Record<string, UpdateStatus>;
@@ -218,6 +221,7 @@ export function readSent(doc: Doc): SentUpdate[] {
     for (let k = d.next; k < toks.length; k++) {
       const t = toks[k]!;
       if (t.quoted) { if (s.headline === undefined && t.text.trim()) s.headline = t.text.trim(); continue; }
+      if (t.text === 'week') { const w = dateAt(toks, k + 1); if (w) { s.week = w.day; k = w.next - 1; continue; } }
       const id = toks[k + 1]?.text;
       const st = toks[k + 2]?.text as UpdateStatus | undefined;
       if (t.text === 'status' && id && st && STATUSES.includes(st)) { s.statuses[id] = st; k += 2; }
@@ -257,6 +261,7 @@ export function noteLine(n: Omit<Note, 'line'>): string {
 export function sentLine(s: Omit<SentUpdate, 'line'>): string {
   return [
     `sent  on ${fullDate(s.on)}`,
+    s.week !== undefined ? `week ${fullDate(s.week)}` : '',
     s.headline?.trim() ? q(s.headline) : '',
     ...Object.entries(s.statuses).map(([id, st]) => `status ${id} ${st}`),
   ].filter(Boolean).join('  ');
@@ -344,6 +349,18 @@ export function removeNote(doc: Doc, line: number): string {
 /** Records a sent update: the day, the headline and each initiative's status, so the next update can say what changed. */
 export function addSent(doc: Doc, s: Omit<SentUpdate, 'line'>): string {
   return appendToLog(doc.text, sentLine(s));
+}
+
+/** The week (its Monday) a sent report was for: the one it names, else the week before it was sent. */
+export function sentWeekOf(s: Pick<SentUpdate, 'on' | 'week'>): Day {
+  if (s.week !== undefined) return s.week;
+  const monday = s.on - ((ymd(s.on).weekday + 6) % 7);
+  return monday - 7;
+}
+
+/** The report sent for a week, if it was. */
+export function sentFor(doc: Doc, week: Day): SentUpdate | undefined {
+  return readSent(doc).filter((s) => sentWeekOf(s) === week).sort((a, b) => b.on - a.on)[0];
 }
 
 /** "MR" for Maya Rossi. */

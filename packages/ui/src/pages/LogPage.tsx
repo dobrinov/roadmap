@@ -193,7 +193,7 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
   };
 
   const updateLink = (week: Day, state: 'sent' | 'none') => (
-    <button className={`link small${state === 'sent' ? ' ok-text' : ' strong'}`} onClick={() => onOpenUpdate(week === thisWeek ? undefined : week)}>
+    <button className={`link small${state === 'sent' ? ' ok-text' : ' strong'}`} onClick={() => onOpenUpdate(week)}>
       {state === 'sent' ? <><Icon name="check" size={12} /> Report sent · open</> : 'Open the report →'}
     </button>
   );
@@ -245,7 +245,7 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
                   <section key={w.week} className="log-week" aria-label={`Week of ${weekLabel(w.week)}`}>
                     <header className="log-week-head">
                       <h2>{weekLabel(w.week)}</h2>
-                      {updateLink(w.week, w.state)}
+                      {w.week < thisWeek ? updateLink(w.week, w.state) : <span className="small faint">Report when the week is over</span>}
                     </header>
                     <div className="log-week-body">
                       {summary && <p className="small muted log-week-sum">{summary}</p>}

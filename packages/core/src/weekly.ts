@@ -1,7 +1,7 @@
 import { type Day, MONTHS, ymd } from './dates';
 import { describeDateChange } from './changes';
 import { type Issue, initiativeStatus, isEvent, itemTitle } from './checks';
-import { type NoteKind, type NoteSource, type SentUpdate, type UpdateStatus, STATUS_NAMES, isConcern, readNotes, readSent } from './worklog';
+import { type NoteKind, type NoteSource, type SentUpdate, type UpdateStatus, STATUS_NAMES, isConcern, readNotes, readSent, sentWeekOf } from './worklog';
 import type { Doc } from './types';
 
 /**
@@ -197,7 +197,7 @@ export function groupItems(doc: Doc, items: UpdateItem[], entries: WeekEntry[], 
 
 /** The update sent most recently before a week. */
 export function lastSentBefore(doc: Doc, week: Day): SentUpdate | undefined {
-  return readSent(doc).filter((s) => s.on < week).sort((a, b) => b.on - a.on)[0];
+  return readSent(doc).filter((s) => sentWeekOf(s) < week).sort((a, b) => sentWeekOf(b) - sentWeekOf(a) || b.on - a.on)[0];
 }
 
 /** An initiative's status, and in a few words why. */

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { type Doc, type Issue, dayLabel, docToday, goalReport, periodOf, rangeLabel, readNotes, readSent, reportPeriod, weekEntries, weekOf } from '@gantt/core';
+import { type Doc, type Issue, dayLabel, docToday, goalReport, periodOf, rangeLabel, readNotes, readSent, reportPeriod, sentWeekOf, weekEntries, weekOf } from '@gantt/core';
 import { reportSvg } from '../reportImage';
 
 /** How many weeks show before "Show all". */
@@ -17,11 +17,11 @@ export interface UpdateWeek {
 export function updateWeeks(doc: Doc, _path?: string): UpdateWeek[] {
   const now = weekOf(docToday(doc));
   const sent = readSent(doc);
-  const days = [...readNotes(doc).map((n) => n.on), ...sent.map((s) => s.on)];
+  const days = [...readNotes(doc).map((n) => n.on), ...sent.map(sentWeekOf)];
   const first = days.length ? Math.min(now, weekOf(Math.min(...days))) : now;
   const out: UpdateWeek[] = [];
   for (let week = now; week >= first; week -= 7) {
-    const s = sent.filter((x) => x.on >= week && x.on <= week + 6).sort((a, b) => b.on - a.on)[0];
+    const s = sent.filter((x) => sentWeekOf(x) === week).sort((a, b) => b.on - a.on)[0];
     const logged = weekEntries(doc, week).length;
     out.push({ week, state: s ? 'sent' : 'none', ...(s ? { sentOn: s.on } : {}), logged });
   }
@@ -29,9 +29,9 @@ export function updateWeeks(doc: Doc, _path?: string): UpdateWeek[] {
 }
 
 /**
- * The weekly reports: a card for every week with a picture of its report, made from the log. A card opens that
- * week's report to read, share or mark as sent. On a Monday the latest report runs on from last week, so this
- * week has no card of its own yet.
+ * The weekly reports: a card for every finished week (Monday to Sunday) with a picture of its report, made from
+ * the log. A card opens that week's report to read, share or mark as sent. The week under way gets its card when
+ * it's over.
  */
 export function WeeklyUpdates({ doc, issues, font, logo, weeks, onOpen }: {
   doc: Doc; path: string; issues: Issue[]; font: string; logo: string | null;
@@ -43,7 +43,7 @@ export function WeeklyUpdates({ doc, issues, font, logo, weeks, onOpen }: {
   const latest = reportPeriod(today).week;
   const cards = useMemo(() => weeks.filter((w) => w.week <= latest).map((w) => {
     const { end } = periodOf(w.week, today);
-    const sent = readSent(doc).filter((x) => x.on >= w.week && x.on <= end).sort((a, b) => b.on - a.on)[0];
+    const sent = readSent(doc).filter((x) => sentWeekOf(x) === w.week).sort((a, b) => b.on - a.on)[0];
     return { ...w, end, sentOn: sent?.on, state: sent ? 'sent' as const : 'none' as const, logged: weekEntries(doc, w.week, end).length };
   }), [doc, weeks, latest, today]);
   const shown = all ? cards : cards.slice(0, FIRST);

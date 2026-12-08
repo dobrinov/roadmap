@@ -179,17 +179,17 @@ function goalLight(groups: ReportGroup[]): { light: Light; why: string } {
 }
 
 /**
- * The report a day shows first: last week's on a Monday (reports go out on Mondays, so it runs on to that day),
- * otherwise this week's so far.
+ * The report a day shows first: the last full week, Monday to Sunday. A week gets its report once it's over, so
+ * there's never one for part of a week; reports go out the following week (usually the Monday).
  */
 export function reportPeriod(today: Day): { week: Day; end: Day } {
-  return { week: weekOf(today - 1), end: today };
+  const week = weekOf(today) - 7;
+  return { week, end: week + 6 };
 }
 
-/** The period that starts on a Monday: to its Sunday, unless it's the latest, which runs to today. */
-export function periodOf(week: Day, today: Day): { week: Day; end: Day } {
-  const latest = reportPeriod(today);
-  return week >= latest.week ? latest : { week, end: week + 6 };
+/** A report's week: Monday to Sunday, always the whole week. */
+export function periodOf(week: Day, _today?: Day): { week: Day; end: Day } {
+  return { week, end: week + 6 };
 }
 
 /** "30 Nov – 7 Dec 2026". */

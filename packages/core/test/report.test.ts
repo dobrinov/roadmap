@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addNote, assessInitiative, goalReport, noteLine, parse, periodOf, rangeLabel, readNotes, reportPeriod, reportText, weekEntries } from '../src';
+import { addNote, assessInitiative, goalReport, noteLine, parse, periodOf, rangeLabel, readNotes, reportPeriod, reportText, sentFor, weekEntries } from '../src';
 
 const PLAN = `plan "Delivery"
 range Aug 2026 .. Jul 2027
@@ -89,15 +89,17 @@ describe('the goal report', () => {
 });
 
 describe('the report period', () => {
-  it('on a Monday is last week, run on to that Monday', () => {
-    const p = reportPeriod(day('2026-12-07'));
-    expect(p).toEqual({ week: WEEK, end: day('2026-12-07') });
-    expect(rangeLabel(p.week, p.end)).toBe('30 Nov – 7 Dec 2026');
-  });
-  it('later in the week is this week so far, and earlier weeks run Monday to Sunday', () => {
-    expect(reportPeriod(day('2026-12-09'))).toEqual({ week: day('2026-12-07'), end: day('2026-12-09') });
+  it('is always a whole finished week, Monday to Sunday', () => {
+    // On the Monday after, and all through that week: last week.
+    for (const d of ['2026-12-07', '2026-12-09', '2026-12-13']) expect(reportPeriod(day(d))).toEqual({ week: WEEK, end: day('2026-12-06') });
+    expect(rangeLabel(WEEK, day('2026-12-06'))).toBe('30 Nov – 6 Dec 2026');
     expect(periodOf(day('2026-11-23'), day('2026-12-07'))).toEqual({ week: day('2026-11-23'), end: day('2026-11-29') });
-    expect(periodOf(WEEK, day('2026-12-07')).end).toBe(day('2026-12-07'));
+  });
+  it('files a sent report under the week it reported on', () => {
+    const d = parse(`${PLAN}\nsent  on Dec 7 2026\nsent  on Dec 15 2026  week Nov 23 2026\n`);
+    expect(sentFor(d, WEEK)?.on).toBe(day('2026-12-07'));
+    expect(sentFor(d, day('2026-11-23'))?.on).toBe(day('2026-12-15'));
+    expect(sentFor(d, day('2026-12-07'))).toBeUndefined();
   });
   it('takes in what was logged up to its end', () => {
     expect(goalReport(parse(PLAN), WEEK, [], WEEK + 10).goals[2]!.groups[0]!.items[0]!.text).toBe("Next week's news");

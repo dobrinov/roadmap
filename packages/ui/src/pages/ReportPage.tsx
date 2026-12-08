@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   type Day, type Doc, type Issue, type ReportGoal, type ReportItem, type ReportKind, type UpdateStatus, LIGHT_NAMES, REPORT_KIND_NAMES, addSent, docToday,
-  formatLong, goalReport, goalSummary, periodOf, rangeLabel, readSent, reportPeriod, reportText,
+  formatLong, goalReport, goalSummary, periodOf, rangeLabel, reportPeriod, reportText, sentFor,
 } from '@gantt/core';
 import { Icon } from '../icons';
 import type { Platform } from '../platform';
@@ -129,12 +129,12 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
     try { await navigator.clipboard.writeText(s); flash(done); } catch { flash('Couldn’t copy'); }
   };
 
-  const sent = readSent(doc).filter((x) => x.on >= week && x.on <= end).sort((a, b) => b.on - a.on)[0];
+  const sent = sentFor(doc, week);
   const markSent = () => {
     const statuses: Record<string, UpdateStatus> = {};
     for (const g of report.goals) for (const grp of g.groups) if (grp.initiativeId && grp.assessment) statuses[grp.initiativeId] = grp.assessment.status;
-    // An earlier week's report is filed under that week (its Friday), so the weeks show which were sent.
-    commit(addSent(doc, { on: end >= today ? today : week + 4, statuses }), `Sent the weekly report for ${rangeLabel(week, end)}`);
+    // Sent today, for the week it reports on.
+    commit(addSent(doc, { on: today, week, statuses }), `Sent the weekly report for ${rangeLabel(week, end)}`);
     flash('Marked as sent');
   };
 
