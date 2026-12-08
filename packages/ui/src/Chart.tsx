@@ -2,10 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import type { Day, Doc, Issue, Item } from '@gantt/core';
 import { type LaneMode, blockedItems, earliestAfter, isEvent, dependentsOf, formatLong, formatShort, initiativeStatus, itemTitle, phaseColors, todayDay, ymd } from '@gantt/core';
 import { type Box, drawnDay, fillLayout, overview, phaseRows, msRight, pathPoints, placeCard, relatedTo, segBoxes, todayLabelLeft, upstreamOf, type Layout, type Row, type Spot } from './layout';
-import { type DragState, DepLines, Grid, MarkDefs, RowMarks, depTone, slackText, FreezeLabels } from './Marks';
+import { type DragState, DepLines, Grid, MarkDefs, RowMarks, depTone, FreezeLabels } from './Marks';
 import { type Theme, themedColors, toneColor } from './theme';
 import { Icon } from './icons';
-import { Questions } from './Questions';
+import { PhaseCard } from './PhaseCard';
 
 export interface ChartProps {
   doc: Doc;
@@ -22,8 +22,12 @@ export interface ChartProps {
   onFreeze?: (line: number) => void;
   /** Rendered inside the popover for the selected item, or "#<initiative id>" (comment box, actions). */
   renderPopoverActions?: (id: string) => ReactNode;
-  /** The phase card's Edit tab (name, dates, who, links). Without it the card has no tabs. */
-  renderPhaseEdit?: (id: string) => ReactNode;
+  /** The updates on the selected phase's card: post one, and the latest. */
+  renderPhaseUpdates?: (id: string) => ReactNode;
+  /** A change made in the phase card (its name, its dates and what moves with them). Without it the card only shows. */
+  onPhaseCommit?: (text: string, message: string, id: string) => void;
+  /** While dates are changed in the phase card: the plan as it would be (null when nothing would change). */
+  onPreview?: (text: string | null) => void;
   /** "Find options" on a problem in the phase card. */
   onIssueOptions?: (issue: Issue) => void;
   /** Shows an "open" button on vision rows (company view: open the team's plan). */
@@ -140,13 +144,7 @@ export function Chart(props: ChartProps) {
   const labels = useRef<HTMLDivElement>(null);
   /** The phase under the pointer: its links show (nothing fades). Kept a moment after leaving, to reach its handle or a line. */
   const [hover, setHover] = useState<string | null>(null);
-  /** The phase card's open tab; back to Overview whenever another phase is picked. */
-  const [cardTab, setCardTab] = useState<'overview' | 'edit'>('overview');
-  useEffect(() => setCardTab('overview'), [selected]);
   const [hoverDep, setHoverDep] = useState<string | null>(null);
-  /** The phase card's search for a phase to link: what this one depends on (after), or what needs it (before). */
-  const [adding, setAdding] = useState<'after' | 'before' | null>(null);
-  useEffect(() => setAdding(null), [selected]);
   /** Picking on the chart what the selected phase depends on (after) or what needs it (before): a click links it. */
   const [picking, setPicking] = useState<'after' | 'before' | null>(null);
   useEffect(() => setPicking(null), [selected]);
@@ -243,8 +241,8 @@ export function Chart(props: ChartProps) {
     const x = (it.start - layout.start) * layout.ppd;
     const labels = el.querySelector('.chart-labels')?.clientWidth ?? 0;
     const view = el.clientWidth - labels;
-    // Leave room on the right for the phase's card (288px wide).
-    if (x < el.scrollLeft || x > el.scrollLeft + view - 320) el.scrollTo({ left: Math.max(0, x - view * 0.3), behavior: 'smooth' });
+    // Leave room on the right for the phase's card (340px wide).
+    if (x < el.scrollLeft || x > el.scrollLeft + view - 372) el.scrollTo({ left: Math.max(0, x - view * 0.3), behavior: 'smooth' });
     if (y + HEADER_H < el.scrollTop + 40 || y + HEADER_H > el.scrollTop + el.clientHeight - 140) el.scrollTo({ top: Math.max(0, y - 160), behavior: 'smooth' });
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -939,7 +937,7 @@ export function Chart(props: ChartProps) {
     const start = { x: e.clientX, y: e.clientY, px: placed.x, py: placed.y };
     const el = cardEl.current;
     const move = (ev: PointerEvent) => {
-      const w = el?.offsetWidth ?? 288;
+      const w = el?.offsetWidth ?? 340;
       const x = Math.max(0, Math.min(start.px + ev.clientX - start.x, layout.width - Math.min(w, 80)));
       const y = Math.max(-HEADER_H, start.py + ev.clientY - start.y);
       setMoved({ x, y, for: id });
@@ -1172,94 +1170,12 @@ export function Chart(props: ChartProps) {
             // The selected phase's card: name and dates, a problem if there is one, what it waits on, and its actions.
             <div className="popover phase-card" role="dialog" aria-label={itemTitle(doc, popover.item)} onPointerDown={(e) => e.stopPropagation()}
               ref={cardEl}
-              style={placed ? { left: placed.x, top: HEADER_H + placed.y } : { left: Math.max(8, Math.min(cardAt.x, layout.width - 296)), top: HEADER_H + (cardAt.y + 8 + 300 < layout.height + 120 ? cardAt.y + 8 : Math.max(0, cardAt.top - 300)), visibility: 'hidden' }}>
-              <div className="pc-head card-grip" onPointerDown={grabCard}>
-                <div className="pc-name">
-                  <span className="pc-type" style={{ background: popover.c.soft, color: popover.c.text, borderColor: popover.c.border }}>
-                    {isEvent(doc, popover.item)
-                      ? <span className="sw-ms" style={{ background: popover.c.border, borderColor: popover.c.border }} />
-                      : <span className={`sw-bar ${popover.ph.style}`} style={{ background: popover.c.fill, borderColor: popover.c.border }} />}
-                    {popover.ph.name}
-                  </span>
-                  <div className="pc-title">{itemTitle(doc, popover.item)}</div>
-                  <div className="pc-when">{popover.when}{popover.weeks > 1 && !isEvent(doc, popover.item) ? ` · ${popover.weeks} weeks` : ''}</div>
-                </div>
-                <button className="icon-btn close-btn" aria-label="Close" onClick={() => props.onSelect(null)}><Icon name="close" size={16} strokeWidth={1.75} /></button>
-              </div>
-              {props.renderPhaseEdit && (
-                <div className="segmented pc-tabs" role="tablist" aria-label="Phase">
-                  {([['overview', 'Overview'], ['edit', 'Edit']] as const).map(([k, l]) => (
-                    <button key={k} role="tab" aria-selected={cardTab === k} aria-pressed={cardTab === k} onClick={() => setCardTab(k)}>{l}</button>
-                  ))}
-                </div>
-              )}
-              {props.renderPhaseEdit && cardTab === 'edit' ? <div className="pc-body" role="tabpanel">{props.renderPhaseEdit(popover.item.id)}</div> : (<>
-              {popover.facts.filter((f) => f.tone).map((f) => (
-                <div key={`${f.k}:${f.v}`} className={`pc-problem ${f.tone}`}>
-                  <span>{f.k === 'Problem' ? '' : `${f.k}: `}{f.v}</span>
-                  {f.issue && props.onIssueOptions && f.issue.kind !== 'diagnostic' && f.issue.kind !== 'stale' && (
-                    <button className="link small" onClick={() => props.onIssueOptions!(f.issue!)}><Icon name="sparkle" size={11} /> Find options</button>
-                  )}
-                </div>
-              ))}
-              {([['Depends on', popover.after], ['Required for', popover.before]] as const).map(([head, list]) => {
-                const canAdd = !!props.onLink && !props.readOnly;
-                if (!list.length && !canAdd) return null;
-                const dir = head === 'Depends on' ? 'after' : 'before';
-                return (
-                  <div key={head} className={`pc-deps${adding === dir ? ' adding' : ''}`}>
-                    <div className="pc-deps-head">
-                      <span>{head}{list.length > 0 ? ` · ${list.length}` : ''}</span>
-                      {canAdd && (
-                        <span className="pc-deps-actions">
-                          <button className={`link small pc-deps-pick${picking === dir ? ' on' : ''}`} aria-pressed={picking === dir}
-                            onClick={() => { setAdding(null); setPicking(picking === dir ? null : dir); }}
-                            title={head === 'Depends on' ? 'Click what it depends on, on the chart' : 'Click what needs it, on the chart'}>
-                            <Icon name="target" size={12} /> {picking === dir ? 'Picking…' : 'Pick on chart'}
-                          </button>
-                          {adding !== dir && (
-                            <button className="link small pc-deps-add" onClick={() => { setPicking(null); setAdding(dir); }} aria-label={head === 'Depends on' ? 'Add a phase this one depends on' : 'Add a phase that needs this one'}>
-                              <Icon name="plus" size={12} /> Add
-                            </button>
-                          )}
-                        </span>
-                      )}
-                    </div>
-                    {canAdd && adding === dir && (
-                      <DepPicker doc={doc} item={popover.item} dir={dir} theme={theme} onClose={() => setAdding(null)}
-                        onPick={(id) => { if (dir === 'after') props.onLink!(id, popover.item.id); else props.onLink!(popover.item.id, id); }} />
-                    )}
-                    {list.map((a) => {
-                      // Depends on: `a` comes first. Required for: this phase does.
-                      const [from, to] = head === 'Depends on' ? [a.id, popover.item.id] : [popover.item.id, a.id];
-                      const me = itemTitle(doc, popover.item);
-                      const tone = depTone({ blocked: false, slack: a.slack, done: a.done });
-                      return (
-                        <div key={a.id} className={`pc-dep${a.done ? ' done' : ''}`}>
-                          <button className="pc-dep-open" onClick={() => selectItem(a.id)} title={`Open ${a.title}`}>
-                            <span className={a.ev ? 'sw-ms' : 'sw-bar'} style={{ background: a.color, borderColor: a.border }} />
-                            <span className="pc-dep-title">{a.title}</span>
-                            <span className="pc-dep-when">{a.done ? 'Done' : a.when}</span>
-                            {!a.done && (
-                              <span className={`pc-dep-slack ${tone}`} title={a.slack < 0 ? `${-a.slack} days late` : `${a.slack} days to spare`}>{slackText({ slack: a.slack })}</span>
-                            )}
-                          </button>
-                          {props.onUnlink && !props.readOnly && (
-                            <button className="icon-btn small pc-dep-x" onClick={() => props.onUnlink!(from, to)}
-                              aria-label={head === 'Depends on' ? `${me} no longer depends on ${a.title}` : `${a.title} no longer depends on ${me}`}
-                              title="Remove this dependency">
-                              <Icon name="close" size={14} strokeWidth={2} />
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-              <Questions key={`questions:${popover.item.id}`} doc={doc} it={popover.item} commit={props.readOnly ? undefined : props.onQuestions} />
-              {props.renderPopoverActions?.(popover.item.id)}
-              </>)}
+              style={placed ? { left: placed.x, top: HEADER_H + placed.y } : { left: Math.max(8, Math.min(cardAt.x, layout.width - 348)), top: HEADER_H + (cardAt.y + 8 + 300 < layout.height + 120 ? cardAt.y + 8 : Math.max(0, cardAt.top - 300)), visibility: 'hidden' }}>
+              <PhaseCard key={popover.item.id} doc={doc} info={popover} theme={theme} grab={grabCard} onClose={() => props.onSelect(null)}
+                readOnly={props.readOnly} onCommit={props.onPhaseCommit ? (t, m) => props.onPhaseCommit!(t, m, popover.item.id) : undefined}
+                onLink={props.onLink} onUnlink={props.onUnlink} picking={picking} onPicking={setPicking} onSelectItem={selectItem}
+                onIssueOptions={props.onIssueOptions} onQuestions={props.onQuestions} onPreview={props.onPreview}
+                updates={props.renderPhaseUpdates?.(popover.item.id)} actions={props.renderPopoverActions?.(popover.item.id)} />
             </div>
           )}
           {picking && popover && (
@@ -1471,84 +1387,4 @@ function Overlays({ doc, layout, theme, ghost, baseline }: { doc: Doc; layout: L
     }
   }
   return <g style={{ pointerEvents: 'none' }}>{out}</g>;
-}
-
-/**
- * Search for a phase to link to `item`: one it depends on (`after`) or one that needs it (`before`). Each match shows
- * how much room the link would leave ("6d", or "3d late"); one that would make a loop is shown but can't be picked.
- */
-function DepPicker({ doc, item, dir, theme, onPick, onClose }: {
-  doc: Doc; item: Item; dir: 'after' | 'before'; theme: Theme; onPick: (id: string) => void; onClose: () => void;
-}) {
-  const [q, setQ] = useState('');
-  const [at, setAt] = useState(0);
-  /** Whether `from` waits on `target`, directly or further back. */
-  const waitsOn = (from: Item, target: string, seen = new Set<string>()): boolean => {
-    for (const id of from.after) {
-      if (id === target) return true;
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const x = doc.itemById.get(id);
-      if (x && waitsOn(x, target, seen)) return true;
-    }
-    return false;
-  };
-  const linked = new Set(dir === 'after' ? item.after : dependentsOf(doc, item.id).map((x) => x.id));
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = doc.items
-    .filter((x) => x.id !== item.id && !linked.has(x.id))
-    .map((x) => {
-      const ini = doc.initiatives.find((i) => i.id === x.initiativeId);
-      const ph = doc.phaseById.get(x.phase);
-      const title = itemTitle(doc, x);
-      const hay = `${title} ${ini?.title ?? ''} ${ph?.name ?? ''}`.toLowerCase();
-      // Linking it would make a loop: it already waits on this phase (or this one on it), however far back.
-      const loop = dir === 'after' ? waitsOn(x, item.id) : waitsOn(item, x.id);
-      const slack = dir === 'after' ? item.start - earliestAfter(doc, x, item) : x.start - earliestAfter(doc, item, x);
-      const ev = isEvent(doc, x);
-      const c = themedColors(phaseColors(ph?.color ?? 'gray'), theme);
-      return { x, title, hay, loop, slack, ev, c, sub: `${ini?.title ?? ''}${ph ? ` · ${ph.name}` : ''} · ${ev ? formatShort(x.start) : `ends ${formatShort(x.end)}`}` };
-    })
-    .filter((m) => words.every((w) => m.hay.includes(w)))
-    // Same initiative first, then by date: the likeliest links are near it.
-    .sort((a, b) => Number(a.loop) - Number(b.loop) || Number(b.x.initiativeId === item.initiativeId) - Number(a.x.initiativeId === item.initiativeId) || a.x.start - b.x.start)
-    .slice(0, 8);
-  const pickable = matches.filter((m) => !m.loop);
-  // It stays open after a pick, emptied and ready for the next one: add several in a row, Esc or Done when finished.
-  const input = useRef<HTMLInputElement>(null);
-  const pick = (id: string) => { onPick(id); setQ(''); setAt(0); input.current?.focus(); };
-  const cur = Math.min(at, Math.max(0, pickable.length - 1));
-  return (
-    <div className="dep-picker">
-      <input ref={input} autoFocus value={q} placeholder={dir === 'after' ? 'Find what this depends on…' : 'Find what needs this…'}
-        aria-label={dir === 'after' ? 'Find a phase this one depends on' : 'Find a phase that needs this one'}
-        onChange={(e) => { setQ(e.target.value); setAt(0); }}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.key === 'Escape') onClose();
-          else if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(cur + 1, pickable.length - 1)); }
-          else if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(cur - 1, 0)); }
-          else if (e.key === 'Enter' && pickable[cur]) pick(pickable[cur]!.x.id);
-        }} />
-      <div className="dep-picker-list" role="listbox">
-        {matches.length === 0 && <div className="dep-picker-empty">No phases match</div>}
-        {matches.map((m) => {
-          const tone = depTone({ blocked: false, slack: m.slack, done: m.x.done });
-          return (
-            <button key={m.x.id} role="option" aria-selected={!m.loop && pickable[cur] === m} disabled={m.loop}
-              className={`dep-picker-opt${!m.loop && pickable[cur] === m ? ' on' : ''}`}
-              onMouseEnter={() => { if (!m.loop) setAt(pickable.indexOf(m)); }} onClick={() => pick(m.x.id)}>
-              <span className={m.ev ? 'sw-ms' : 'sw-bar'} style={{ background: m.ev ? m.c.border : m.c.fill, borderColor: m.c.border }} />
-              <span className="dep-picker-text">
-                <span className="dep-picker-title">{m.title}</span>
-                <span className="dep-picker-sub">{m.loop ? (dir === 'after' ? 'Would make a loop: it already waits for this' : 'Would make a loop: this already waits for it') : m.sub}</span>
-              </span>
-              {!m.loop && !m.x.done && <span className={`pc-dep-slack ${tone}`}>{slackText({ slack: m.slack })}</span>}
-            </button>
-          );
-        })}
-      </div>
-      <button className="link small" onClick={onClose}>Done</button>
-    </div>
-  );
 }

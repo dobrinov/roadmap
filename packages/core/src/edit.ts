@@ -1,6 +1,6 @@
 import { type Day, MONTHS, resolveYear, ymd } from './dates';
 import { headingFlags, parse as parseDoc, rangeYears, tokenize } from './parse';
-import { dependentsOf, isEvent } from './checks';
+import { dependentsOf, earliestAfter, isEvent } from './checks';
 import type { Doc, Item, LaneMode } from './types';
 import { alignItemLine } from './align';
 
@@ -166,6 +166,63 @@ export function shiftItem(doc: Doc, id: string, startDelta: number, endDelta: nu
     repl.set(it.line, rewriteWhen(doc, it, m.to.start, m.to.end));
   }
   return { text: replaceLines(doc.text, repl), moves: [...moves.values()], blocked: [...blocked] };
+}
+
+/** Something that waits on a phase whose dates are changing, and where it would have to go so it doesn't start too early. */
+export interface Ripple {
+  id: string;
+  from: { start: Day; end: Day };
+  to: { start: Day; end: Day };
+  /** What it waits on that pushes it. */
+  because: string;
+  /** An agreed date: it can't move, so it would clash instead. */
+  fixed?: boolean;
+  /** A "when ready" milestone: it moves by itself, nothing to write. */
+  auto?: boolean;
+}
+
+/**
+ * Giving `id` the dates `start`..`end`: what waits on it, all the way down, would start before what it waits on is
+ * finished, and the dates each would need (moved just far enough, keeping its length). Work already done stays.
+ * `keep` is work to leave where it is: it isn't moved, and nothing is moved because of it. A clash that is
+ * already there shows too, so this also answers "what starts too early now?".
+ */
+export function rippleDates(doc: Doc, id: string, start: Day, end: Day, keep: ReadonlySet<string> = new Set()): Ripple[] {
+  const root = doc.itemById.get(id);
+  if (!root) return [];
+  const at = new Map<string, { start: Day; end: Day }>([[id, { start, end }]]);
+  const out = new Map<string, Ripple>();
+  const queue: Item[] = [root];
+  // Links never loop in a valid plan; the cap only keeps a broken one from hanging.
+  for (let guard = 0; queue.length && guard < 10_000; guard++) {
+    const cur = queue.shift()!;
+    const c = at.get(cur.id)!;
+    for (const dep of dependentsOf(doc, cur.id)) {
+      if (dep.done || dep.id === id || keep.has(dep.id)) continue;
+      const now = at.get(dep.id) ?? { start: dep.start, end: dep.end };
+      const need = earliestAfter(doc, cur, dep, c.start, c.end) - now.start;
+      if (need <= 0) continue;
+      const from = { start: dep.start, end: dep.end };
+      if (dep.fixed) { out.set(dep.id, { id: dep.id, from, to: from, because: cur.id, fixed: true }); continue; }
+      const to = { start: now.start + need, end: now.end + need };
+      at.set(dep.id, to);
+      out.set(dep.id, { id: dep.id, from, to, because: cur.id, ...(dep.ready ? { auto: true } : {}) });
+      queue.push(dep);
+    }
+  }
+  return [...out.values()].sort((a, b) => a.from.start - b.from.start || a.id.localeCompare(b.id));
+}
+
+/** New dates for several items at once (one change in the history, so one question about logging them). */
+export function setDatesOf(doc: Doc, moves: Array<{ id: string; start: Day; end: Day }>): string {
+  let d = doc;
+  for (const m of moves) {
+    const it = d.itemById.get(m.id);
+    // A "when ready" milestone takes its date from what it waits on: its line stays as it is.
+    if (!it || (it.ready && moves[0]?.id !== m.id) || (it.start === m.start && it.end === m.end)) continue;
+    d = parseDoc(setItemDates(d, m.id, m.start, m.end), { today: doc.today });
+  }
+  return d.text;
 }
 
 export function setDone(doc: Doc, id: string, done: boolean): string {

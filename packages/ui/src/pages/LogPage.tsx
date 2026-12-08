@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  type Day, type Doc, type Issue, type WeekEntry, addNote, dayLabel, docToday, readNotes, readTeam, removeNote, setDateChangeNote, setNote, weekEntries, weekLabel, weekOf,
+  type Day, type Doc, type Issue, type LogItem, type WeekEntry, addNote, groupDateMoves, parse, dayLabel, docToday, readNotes, readTeam, removeNote, setDateChangeNote, setNote, weekEntries, weekLabel, weekOf,
 } from '@gantt/core';
 import type { Platform, Settings } from '../platform';
 import { Icon } from '../icons';
@@ -106,9 +106,26 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
   });
   const nothingYet = shownWeeks.every((w) => w.entries.length === 0) && weeks.length <= 1;
 
-  const entry = (e: WeekEntry) => {
+  const entry = (g: LogItem) => {
+    const e = g.entry;
     const person = team.people.find((p) => p.id === e.by);
     const move = e.move;
+    const many = g.moves.length > 1;
+    // A why for the moves logged together: each that had the shared one (or none) gets the new one; its own stays.
+    const saveWhy = (reason: string, rescope: boolean) => {
+      let t = doc.text;
+      for (const m of g.moves) {
+        if (m.noteLine === undefined) continue;
+        const own = !!m.text && m.text !== g.reason;
+        t = setDateChangeNote(parse(t), m.noteLine, { reason: own ? m.text : reason, rescope });
+      }
+      commit(t, many ? `Said why ${g.moves.length} dates moved` : 'Said why a date moved');
+    };
+    const removeAll = () => {
+      let t = doc.text;
+      for (const l of g.moves.map((m) => m.noteLine).filter((l): l is number => l !== undefined).sort((a, b) => b - a)) t = removeNote(parse(t), l);
+      commit(t, many ? `Deleted ${g.moves.length} date changes from the log` : 'Deleted a date change from the log');
+    };
     const note = e.noteLine !== undefined ? notes.find((n) => n.line === e.noteLine) : undefined;
     // A date change logged in the work log: its why and re-scope can be added or changed any time.
     const change = e.kind === 'moved' && e.noteLine !== undefined ? doc.dateChanges.find((c) => c.line === e.noteLine) : undefined;
@@ -121,7 +138,7 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
         <div className="log-entry-body">
           <div className="log-entry-head">
             <b>{nameOf(team, e.by) ?? (move ? 'Date log' : 'Someone')}</b>
-            <span className={`log-verb ${e.kind}`}>{e.kind === 'moved' ? (e.by ? 'moved a date' : 'a date moved') : e.kind === 'reached' ? 'milestone reached' : VERBS[e.kind]}</span>
+            <span className={`log-verb ${e.kind}`}>{e.kind === 'moved' ? (many ? (e.by ? `moved ${g.moves.length} dates` : `${g.moves.length} dates moved`) : e.by ? 'moved a date' : 'a date moved') : e.kind === 'reached' ? 'milestone reached' : VERBS[e.kind]}</span>
             {line !== undefined && !isEditing && (
               <span className="log-acts">
                 {note && (note.kind === 'problem' || note.kind === 'risk') && (
@@ -129,35 +146,36 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
                     {note.resolved ? 'Reopen' : 'Mark resolved'}
                   </button>
                 )}
-                {change && !change.reason && (
+                {change && !g.reason && (
                   <button className="link small" onClick={() => setEditing({ line: change.line, text: '', need: '', doing: '', rescope: !!change.rescope })}>Add why</button>
                 )}
                 <button className="icon-btn small" aria-label="Edit" data-tip="Edit" onClick={() => setEditing(note
                   ? { line: note.line, text: note.text, need: note.need ?? '', doing: note.doing ?? '' }
-                  : { line: line!, text: change?.reason ?? '', need: '', doing: '', rescope: !!change?.rescope })}><Icon name="pencil" size={13} /></button>
-                <button className="icon-btn small" aria-label="Delete" data-tip="Delete" onClick={() => commit(removeNote(doc, line!), change ? 'Deleted a date change from the log' : 'Deleted a log entry')}><Icon name="trash" size={13} /></button>
+                  : { line: line!, text: g.reason, need: '', doing: '', rescope: !!change?.rescope })}><Icon name="pencil" size={13} /></button>
+                <button className="icon-btn small" aria-label="Delete" data-tip="Delete" onClick={() => (change ? removeAll() : commit(removeNote(doc, line!), 'Deleted a log entry'))}><Icon name="trash" size={13} /></button>
               </span>
             )}
           </div>
-          {move && (
-            <div className="move-line">
-              <b>{move.what}</b>
-              {move.from && <><s>{move.from}</s><span aria-hidden="true">→</span></>}
-              <b>{move.to}</b>
-              <span className={`shift ${move.tone}`}>{move.shift}</span>
+          {(g.moves.length ? g.moves : move ? [e] : []).map((m) => m.move && (
+            <div key={m.key} className="move-line">
+              <b>{m.move.what}</b>
+              {m.move.from && <><s>{m.move.from}</s><span aria-hidden="true">→</span></>}
+              <b>{m.move.to}</b>
+              <span className={`shift ${m.move.tone}`}>{m.move.shift}</span>
+              {many && m.text && m.text !== g.reason && <span className="muted">· {m.text}</span>}
             </div>
-          )}
+          ))}
           {isEditing && change ? (
             <div className="log-edit">
               <input aria-label="Why did it move?" placeholder="Why did it move?" maxLength={280} autoFocus value={editing.text}
                 onChange={(ev) => setEditing({ ...editing, text: ev.target.value })}
-                onKeyDown={(ev) => { if (ev.key === 'Enter') { commit(setDateChangeNote(doc, change.line, { reason: editing.text, rescope: editing.rescope }), 'Said why a date moved'); setEditing(null); } if (ev.key === 'Escape') setEditing(null); }} />
+                onKeyDown={(ev) => { if (ev.key === 'Enter') { saveWhy(editing.text, !!editing.rescope); setEditing(null); } if (ev.key === 'Escape') setEditing(null); }} />
               <label className="small muted row gap" title="The work itself changed, so an earlier or shorter phase isn’t shown as progress">
                 <input type="checkbox" checked={!!editing.rescope} onChange={(ev) => setEditing({ ...editing, rescope: ev.target.checked })} /> The scope changed (re-scope)
               </label>
               <div className="row gap">
                 <button className="small primary" onClick={() => {
-                  commit(setDateChangeNote(doc, change.line, { reason: editing.text, rescope: editing.rescope }), 'Said why a date moved');
+                  saveWhy(editing.text, !!editing.rescope);
                   setEditing(null);
                 }}>Save</button>
                 <button className="small" onClick={() => setEditing(null)}>Cancel</button>
@@ -177,7 +195,7 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
               </div>
             </div>
           ) : (
-            e.text && <p className={move ? 'log-why' : 'log-text-shown'}>{move && <span className="faint">Why: </span>}{e.text}</p>
+            g.reason && <p className={move ? 'log-why' : 'log-text-shown'}>{move && <span className="faint">Why: </span>}{g.reason}</p>
           )}
           {e.doing && !isEditing && <p className="log-need"><b className="muted">Doing:</b> {e.doing}</p>}
           {e.need && !isEditing && <p className="log-need"><b>Would help:</b> {e.need}</p>}
@@ -257,7 +275,7 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
                       {days.map((d) => (
                         <section key={d} className="log-day">
                           <h3>{d === today ? `Today · ${dayLabel(d)}` : dayLabel(d)}</h3>
-                          {w.shown.filter((e) => e.on === d).map(entry)}
+                          {groupDateMoves(w.shown.filter((e) => e.on === d)).map(entry)}
                         </section>
                       ))}
                     </div>

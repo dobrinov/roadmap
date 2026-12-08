@@ -294,3 +294,39 @@ export function updateText(doc: Doc, draft: UpdateDraft, entries: WeekEntry[], o
   if (opts.link) out.push('', opts.link);
   return out.join('\n');
 }
+
+/** An entry of the log as it is shown: one note, or the date changes that were logged together. */
+export interface LogItem {
+  entry: WeekEntry;
+  /** The date changes in it (several when they were logged together); empty for a note. */
+  moves: WeekEntry[];
+  /** Why they moved, said once for all of them: the reason most of them share. A move with another reason keeps its own. */
+  reason: string;
+}
+
+/**
+ * Date changes logged together are one entry: the same day, the same person (or nobody), and written next to each
+ * other in the file. Works on `weekEntries` order (newest first; on a day, lowest in the file first).
+ */
+export function groupDateMoves(entries: WeekEntry[]): LogItem[] {
+  const out: LogItem[] = [];
+  for (const e of entries) {
+    const last = out[out.length - 1];
+    const prev = last?.moves[last.moves.length - 1];
+    if (e.kind === 'moved' && prev && prev.on === e.on && prev.by === e.by && e.noteLine !== undefined && prev.noteLine !== undefined && Math.abs(prev.noteLine - e.noteLine) === 1) {
+      last!.moves.push(e);
+      continue;
+    }
+    out.push({ entry: e, moves: e.kind === 'moved' ? [e] : [], reason: e.text });
+  }
+  for (const g of out) {
+    if (g.moves.length < 2) continue;
+    // Shown oldest line first, the order they were logged in.
+    g.moves.sort((a, b) => (a.noteLine ?? 0) - (b.noteLine ?? 0));
+    const count = new Map<string, number>();
+    for (const m of g.moves) if (m.text) count.set(m.text, (count.get(m.text) ?? 0) + 1);
+    g.reason = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+    g.entry = g.moves[0]!;
+  }
+  return out;
+}

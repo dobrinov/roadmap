@@ -18,7 +18,8 @@ import { deleteNote } from './PhaseActions';
 import { ItemToolbar } from './ItemToolbar';
 import { PlanTitle } from './PlanTitle';
 import { AskBar, type Proposal } from './AskBar';
-import { Inspector, PhaseEdit } from './Inspector';
+import { Inspector } from './Inspector';
+import { PhaseUpdates } from './PhaseUpdates';
 import { MoreMenu, ViewMenu } from './ViewMenu';
 import { PhaseActions } from './PhaseActions';
 import { freshGroups, groupsConflict, loadView, saveView, snapshotView, withSaved } from './viewMemory';
@@ -175,7 +176,9 @@ function Workspace({ platform }: { platform: Platform }) {
   const sections = useMemo(() => company?.plans.map((p) => ({ id: p.team, title: p.name, visionIds: p.visionIds })), [company]);
   const layout = useMemo(() => (doc ? computeLayout(doc, { ...view, editable: !!view.editable && editing, scale, sections }, issues) : null), [doc, view, issues, scale, sections, editing]);
   const board = useMemo(() => (doc && view.board ? buildBoard(doc, issues, view.board, docToday(doc), view.reach) : null), [doc, view.board, view.reach, issues]);
-  const ghost = useMemo(() => (proposal ? parse(proposal.text) : null), [proposal]);
+  /** New dates being tried in a phase's card: outlined on the chart until they're saved or dropped. */
+  const [datePreview, setDatePreview] = useState<string | null>(null);
+  const ghost = useMemo(() => (proposal ? parse(proposal.text) : datePreview ? parse(datePreview) : null), [proposal, datePreview]);
   const connected = settings?.claude.state === 'ready';
   // The browser tab shows the plan's name, and follows a rename.
   useEffect(() => { if (doc?.title) document.title = doc.title; }, [doc?.title]);
@@ -996,12 +999,18 @@ function Workspace({ platform }: { platform: Platform }) {
             openGroupLabel="Open the plan"
             renderPopoverActions={company ? companyActions : (id: string) => {
               const it = doc.itemById.get(id);
-              return it && editing ? <PhaseActions key={it.id} doc={doc} it={it} waiting={waitersOf(it.id)} commit={(t, m) => change(t, m, () => it.id)} onDelete={() => { removeSelected(it.id); setSelected(null); }} /> : null;
+              return it && editing ? <PhaseActions key={it.id} doc={doc} it={it} waiting={waitersOf(it.id)} commit={(t, m) => change(t, m, () => it.id)}
+                onDelete={() => { removeSelected(it.id); setSelected(null); }} onOpenInitiative={() => select(`#${it.initiativeId}`)} /> : null;
             }}
             {...(company ? {} : {
               cards: false,
               phaseCard: true,
-              ...(editing ? { renderPhaseEdit: (id: string) => { const it = doc.itemById.get(id); return it ? <PhaseEdit key={id} doc={doc} it={it} commit={(t, m) => change(t, m, () => it.id)} select={select} /> : null; } } : {}),
+              renderPhaseUpdates: (id: string) => {
+                const it = doc.itemById.get(id);
+                return it ? <PhaseUpdates doc={doc} it={it} me={meIn(readTeam(doc), settings?.yourName)?.id}
+                  commit={editing ? (t, m) => change(t, m, () => it.id) : undefined} onOpenLog={() => { setLogTab('log'); setPage('log'); }} /> : null;
+              },
+              ...(editing ? { onPhaseCommit: (t: string, m: string, id: string) => change(t, m, () => id), onPreview: setDatePreview } : {}),
               onIssueOptions: (i: { id: string }) => { setHealthFocus(i.id); setSide('health'); },
               onSelectInitiative: (id: string) => select(`#${id}`),
               onSelectVision: (id: string) => select(`@${id}`),

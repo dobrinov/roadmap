@@ -137,7 +137,7 @@ p { margin: 0; }
 /* Status dots sit at the sidebar's right edge: a bigger hover target. */
 .status-dot { position: relative; cursor: help; outline-offset: 3px; }
 .status-dot::before { content: ''; position: absolute; inset: -6px; }
-.phase-card { width: 288px; padding: 12px 12px 8px 14px; gap: 10px; }
+.phase-card { width: 340px; max-height: calc(100vh - 140px); overflow-y: auto; padding: 14px 14px 8px 16px; gap: 10px; }
 .pc-head { display: flex; align-items: flex-start; gap: 8px; }
 .pc-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .pc-title { font-size: 14px; font-weight: 600; line-height: 20px; }
@@ -147,7 +147,6 @@ p { margin: 0; }
 .pc-problem.risk { color: var(--risk); }
 .pc-problem > span { flex: 1; min-width: 0; }
 .pc-problem .link { flex: none; white-space: nowrap; }
-.pc-tabs { align-self: stretch; } .pc-tabs button { flex: 1; justify-content: center; }
 .pc-body { display: flex; flex-direction: column; gap: 10px; max-height: 340px; overflow-y: auto; margin: 0 -6px; padding: 0 6px 6px; }
 .pc-body .field { gap: 4px; }
 .pc-body input, .pc-body select { width: 100%; }
@@ -206,7 +205,81 @@ button.link.pc-q-add { align-self: flex-start; gap: 4px; margin: 0 6px; font-siz
 .pc-after { font-size: 12px; line-height: 18px; color: var(--muted); }
 .pc-link { display: inline; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
 .pc-link:hover:not(:disabled) { background: transparent; text-decoration: underline; }
-.pc-actions { display: flex; align-items: center; gap: 2px; margin: 0 -4px; padding-top: 6px; border-top: 1px solid var(--grid); }
+.pc-actions { display: flex; align-items: center; gap: 2px; margin: 0 -4px; padding-top: 8px; border-top: 1px solid var(--grid); }
+/* The phase card (PhaseCard.tsx): status, dates, links, updates; everything else is in the foot's menu. */
+.pc-sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--muted); }
+.pc-sub .sw-bar { flex: none; width: 12px; height: 6px; } .pc-sub .sw-ms { flex: none; width: 6px; height: 6px; margin: 0 2px; }
+.pc-title-btn { display: block; min-height: 0; padding: 0 4px; margin: 0 -4px; border: 0; border-radius: 6px; background: transparent; text-align: left; font: inherit; font-size: 15px; font-weight: 600; line-height: 22px; color: var(--text); cursor: text; }
+.pc-title-btn:hover:not(:disabled) { background: var(--hover); }
+.pc-head .pc-title { font-size: 15px; line-height: 22px; }
+.pc-title-input { min-height: 28px; margin: -3px 0 -3px -6px; padding: 0 6px; font-size: 15px; font-weight: 600; }
+.pc-status { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; margin-top: -2px; }
+.pc-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 99px; background: var(--hover); color: var(--muted); font-weight: 600; }
+.pc-chip.risk { background: var(--risk-soft); color: var(--risk); } .pc-chip.risk .dot { background: var(--risk); }
+.pc-chip.ok { background: var(--ok-soft); color: var(--ok); } .pc-chip.ok .dot { background: var(--ok); }
+.pc-notes { display: flex; flex-direction: column; gap: 2px; }
+.pc-note { display: flex; align-items: flex-start; gap: 4px; font-size: 12px; line-height: 18px; color: var(--watch); }
+.pc-note.risk { color: var(--risk); }
+.pc-note-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.pc-note.risk .pc-note-text, .pc-note.watch .pc-note-text { color: inherit; }
+.pc-notes.open .pc-note-text { white-space: normal; overflow-wrap: anywhere; }
+.pc-note .icon-btn.small { width: 22px; height: 22px; min-height: 22px; margin: -2px 0; }
+.pc-more { align-self: flex-start; min-height: 20px; font-size: 12px; }
+.pc-sec { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--grid); }
+.pc-sec-head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.pc-sec-head .icon-btn.small { width: 26px; height: 26px; min-height: 26px; margin-right: -4px; }
+.pc-link-btn.on { background: var(--text); color: var(--bg); }
+.pc-dates-row { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.pc-when-btn { min-height: 26px; padding: 0 6px; margin-left: -2px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font-weight: 500; }
+.pc-when-btn:hover:not(:disabled) { background: var(--hover); }
+.pc-when-text { color: var(--text); font-weight: 500; }
+.pc-clash { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--watch); }
+.pc-clash .grow { color: var(--text); }
+.pc-date-edit { display: flex; flex-direction: column; gap: 8px; padding: 10px; margin: 0 -6px; border-radius: 10px; background: var(--raised); }
+.pc-date-edit .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pc-date-edit .field { display: flex; flex-direction: column; gap: 3px; } .pc-date-edit .lab { font-size: 12px; color: var(--muted); }
+.pc-date-edit .field input { width: 100%; }
+.pc-ripple-row input[type="checkbox"] { flex: none; width: 15px; height: 15px; min-height: 0; padding: 0; }
+.pc-ripple { display: flex; flex-direction: column; gap: 6px; }
+.pc-ripple-head { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; line-height: 17px; color: var(--watch); }
+.pc-ripple-head > span { color: var(--text); }
+.pc-ripple-row { display: flex; gap: 8px; align-items: flex-start; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); cursor: pointer; }
+.pc-ripple-row.fixed { cursor: default; opacity: 0.8; }
+.pc-ripple-row input { margin-top: 2px; }
+.pc-ripple-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pc-ripple-title { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-linker { display: flex; flex-direction: column; gap: 6px; padding: 8px; margin: 0 -6px 4px; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08); }
+.pc-linker .dep-picker { margin: 0; padding: 0; border: 0; box-shadow: none; }
+.pc-dir { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pc-pick { align-self: flex-start; gap: 5px; font-size: 12px; } .pc-pick.on { color: var(--text); font-weight: 600; }
+.pc-link-row { display: flex; align-items: center; gap: 6px; min-height: 28px; border-radius: 6px; }
+.pc-link-row:hover { background: var(--hover); }
+.pc-link-side { flex: none; width: 58px; font-size: 12px; color: var(--muted); padding-left: 2px; }
+.pc-link-row .pc-dep-open { padding: 3px 2px; gap: 6px; }
+.pc-link-row .sw-bar { flex: none; width: 12px; } .pc-link-row .sw-ms { flex: none; margin: 0 3px; }
+.pc-link-row.done .pc-dep-title { color: var(--muted); }
+.pc-link-row .pc-dep-x { opacity: 0; } .pc-link-row:hover .pc-dep-x, .pc-link-row .pc-dep-x:focus-visible { opacity: 1; }
+.pc-post { display: flex; flex-direction: column; gap: 6px; }
+.pc-post-row { display: flex; gap: 6px; } .pc-post-row input { flex: 1; min-width: 0; min-height: 32px; }
+.pc-kinds { display: flex; flex-wrap: wrap; gap: 4px; }
+.pc-kinds button { min-height: 24px; padding: 0 9px; border: 0; border-radius: 99px; background: transparent; color: var(--muted); font-size: 12px; }
+.pc-kinds button[aria-pressed="true"] { background: var(--hover); color: var(--text); font-weight: 600; }
+.pc-update { display: flex; gap: 8px; padding: 4px 0; min-width: 0; }
+.pc-update-icon { flex: none; display: inline-flex; margin-top: 2px; color: var(--muted); }
+.pc-update.problem .pc-update-icon { color: var(--risk); } .pc-update.risk .pc-update-icon { color: var(--watch); } .pc-update.delivered .pc-update-icon { color: var(--ok); }
+.pc-update.resolved .pc-update-icon { color: var(--faint); }
+.pc-update-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 12px; line-height: 17px; }
+.pc-update-text, .pc-update-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-update-text b { font-weight: 600; }
+.pc-update-sub { color: var(--muted); }
+.pc-update-meta { font-size: 11px; color: var(--faint); }
+.pc-all { align-self: flex-start; gap: 4px; font-size: 12px; }
+.pc-done { gap: 6px; } .pc-done.on { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
+.pc-menu-wrap { position: relative; }
+.pc-menu { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 6; min-width: 220px; max-width: 300px; padding: 4px; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+.pc-menu button { justify-content: flex-start; gap: 8px; min-height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; font-size: 13px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-menu button svg { flex: none; color: var(--muted); }
+.pc-menu .danger-text, .pc-menu .danger-text svg { color: var(--risk); }
 .pc-icon { width: 34px; height: 34px; min-height: 34px; padding: 0; border: 0; border-radius: 8px; justify-content: center; background: transparent; color: var(--muted); }
 .pc-icon:hover:not(:disabled) { color: var(--text); }
 .pc-icon[aria-pressed="true"] { background: var(--hover); color: var(--text); }
@@ -760,6 +833,9 @@ button.link.dl-copy { min-height: 20px; font-size: 12px; }
 .log-ask-moves s { color: var(--muted); }
 .log-ask-moves .rv-shift { margin-left: 4px; font-size: 12px; }
 .log-ask-why { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.log-ask-move { display: flex; align-items: baseline; gap: 8px; } .log-ask-move .link.small { flex: none; font-size: 12px; min-height: 20px; }
+.log-ask-moves .log-ask-reason { margin-top: 4px; font-size: 12px; min-height: 30px; }
+.log-ask-scope { display: flex; align-items: center; gap: 5px; margin-right: auto; }
 .log-ask-why .log-ask-reason { flex: 1; min-width: 0; }
 .log-ask-why label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 

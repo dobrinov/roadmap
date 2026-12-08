@@ -1,42 +1,55 @@
 import { useState } from 'react';
-import type { DateChangeView, DateLogNotes, DateMove, DateMoveNote } from '@gantt/core';
+import type { DateChangeView, DateLogNotes, DateMove } from '@gantt/core';
 
 /**
- * "Log it?": asked when dates move. Each change can have its own why (the part stakeholders ask about) and be marked
- * a re-scope, so a phase cut short isn't shown as good news. Both are optional: they can be added in the Log later.
+ * "Log it?": asked when dates move. Moves made together are logged together, as one entry in the Log: one why for
+ * all of them (the part stakeholders ask about), and any of them can have a why of its own. A re-scope says the work
+ * itself changed, so a phase cut short isn't shown as good news. All of it is optional: it can be added in the Log later.
  */
 export function LogAsk({ moves, onAnswer }: {
   moves: Array<DateChangeView<DateMove>>;
   onAnswer: (log: boolean, note?: DateLogNotes) => void;
 }) {
-  const [each, setEach] = useState<Record<string, DateMoveNote>>({});
+  const [reason, setReason] = useState('');
+  const [rescope, setRescope] = useState(false);
+  /** Moves given a why of their own (open, maybe still empty). */
+  const [own, setOwn] = useState<Record<string, string>>({});
   const one = moves.length === 1;
-  const set = (id: string, patch: DateMoveNote) => setEach((e) => ({ ...e, [id]: { ...e[id], ...patch } }));
-  const log = () => onAnswer(true, { each: Object.fromEntries(Object.entries(each).map(([id, n]) => [id, { reason: n.reason?.trim() || undefined, rescope: !!n.rescope }])) });
+  const log = () => {
+    const shared = reason.trim() || undefined;
+    const each = Object.fromEntries(Object.entries(own).filter(([, r]) => r.trim()).map(([id, r]) => [id, { reason: r.trim(), rescope }]));
+    onAnswer(true, { reason: shared, rescope, each });
+  };
+  const enter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') log(); };
   return (
     <div className="log-ask" role="dialog" aria-label="Log date change">
       <div className="log-ask-text">
-        <b>{one ? `${moves[0]!.title} moved` : `${moves.length} dates moved`}</b>
-        <span className="muted">Log {one ? 'it' : 'them'}? Logged changes go into the Log and the weekly report. Saying why is optional: you can add it in the Log later.</span>
+        <b>{one ? `${moves[0]!.title} moved` : `Log ${moves.length} date changes`}</b>
+        <span className="muted">{one ? 'Log it?' : 'One entry in the Log.'} Saying why is optional: you can add it in the Log later.</span>
       </div>
+      <input className="log-ask-reason" autoFocus aria-label={one ? `Why did ${moves[0]!.title} move? (optional)` : 'Why did they move? (optional)'}
+        placeholder={one ? 'Why did it move? (optional)' : 'Why did they move? (optional)'} value={reason} onChange={(e) => setReason(e.target.value)} onKeyDown={enter} />
       <ul className="log-ask-moves">
         {moves.map((v) => {
-          const n = each[v.change.id] ?? {};
+          const mine = own[v.change.id];
           return (
             <li key={v.change.id}>
-              <div>{!one && <b>{v.title}: </b>}<s>{v.from}</s> → {v.to} <span className={`rv-shift ${v.tone}`}>{v.shift}</span></div>
-              <div className="log-ask-why">
-                <input className="log-ask-reason" aria-label={`Why did ${v.title} move? (optional)`} placeholder="Why did it move? (optional)" value={n.reason ?? ''}
-                  onChange={(e) => set(v.change.id, { reason: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') log(); }} />
-                <label className="small muted" title="The work itself changed, so an earlier or shorter phase isn’t shown as progress">
-                  <input type="checkbox" checked={!!n.rescope} onChange={(e) => set(v.change.id, { rescope: e.target.checked })} /> Re-scope
-                </label>
+              <div className="log-ask-move">
+                <span className="grow">{!one && <b>{v.title}: </b>}<s>{v.from}</s> → {v.to} <span className={`rv-shift ${v.tone}`}>{v.shift}</span></span>
+                {!one && mine === undefined && <button className="link small" onClick={() => setOwn({ ...own, [v.change.id]: '' })}>Own reason</button>}
               </div>
+              {mine !== undefined && (
+                <input className="log-ask-reason" autoFocus aria-label={`Why did ${v.title} move? (optional)`} placeholder={`Why did ${v.title} move?`} value={mine}
+                  onChange={(e) => setOwn({ ...own, [v.change.id]: e.target.value })} onKeyDown={enter} />
+              )}
             </li>
           );
         })}
       </ul>
       <div className="log-ask-actions">
+        <label className="small muted log-ask-scope" title="The work itself changed, so an earlier or shorter phase isn’t shown as progress">
+          <input type="checkbox" checked={rescope} onChange={(e) => setRescope(e.target.checked)} /> Re-scope, not a slip
+        </label>
         <button className="small" onClick={() => onAnswer(false)}>Don’t log</button>
         <button className="small primary" onClick={log}>Log {one ? 'it' : 'them'}</button>
       </div>
