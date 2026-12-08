@@ -168,11 +168,9 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
     );
   };
 
-  const updateLink = (week: Day, state: 'sent' | 'draft' | 'none') => (
+  const updateLink = (week: Day, state: 'sent' | 'none') => (
     <button className={`link small${state === 'sent' ? ' ok-text' : ' strong'}`} onClick={() => onOpenUpdate(week === thisWeek ? undefined : week)}>
-      {state === 'sent' ? <><Icon name="check" size={12} /> Update sent · open</>
-        : state === 'draft' ? 'Update drafted · open →'
-        : week === thisWeek ? 'Write this week’s update →' : 'Write an update →'}
+      {state === 'sent' ? <><Icon name="check" size={12} /> Report sent · open</> : 'Open the report →'}
     </button>
   );
 

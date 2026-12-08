@@ -1,117 +1,97 @@
 import { useMemo, useState } from 'react';
-import { type Doc, type Issue, dayLabel, docToday, draftUpdate, readNotes, readSent, weekEntries, weekLabel, weekOf } from '@gantt/core';
-import { updateSvg } from '../updateImage';
-import { loadDraft } from './UpdatePage';
+import { type Doc, type Issue, dayLabel, docToday, goalReport, periodOf, rangeLabel, readNotes, readSent, reportPeriod, weekEntries, weekOf } from '@gantt/core';
+import { reportSvg } from '../reportImage';
 
 /** How many weeks show before "Show all". */
 const FIRST = 8;
 
 export interface UpdateWeek {
   week: number;
-  /** Sent (recorded in the plan), a draft kept on this computer, or nothing yet. */
-  state: 'sent' | 'draft' | 'none';
+  /** Sent (recorded in the plan), or not yet. */
+  state: 'sent' | 'none';
   sentOn?: number;
   logged: number;
 }
 
-/** The weeks with a draft kept on this computer. */
-function draftWeeks(path: string): number[] {
-  const out: number[] = [];
-  try {
-    const prefix = `roadmap:update:${path}:`;
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k?.startsWith(prefix)) { const w = Number(k.slice(prefix.length)); if (Number.isFinite(w)) out.push(w); }
-    }
-  } catch { /* storage blocked: no drafts */ }
-  return out;
-}
-
-/** Every week from the plan's first log entry, sent update or draft to this one, newest first, and whether it has an update. */
-export function updateWeeks(doc: Doc, path: string): UpdateWeek[] {
+/** Every week from the plan's first log entry or sent report to this one, newest first, and whether its report was sent. */
+export function updateWeeks(doc: Doc, _path?: string): UpdateWeek[] {
   const now = weekOf(docToday(doc));
   const sent = readSent(doc);
-  const days = [...readNotes(doc).map((n) => n.on), ...sent.map((s) => s.on), ...draftWeeks(path)];
+  const days = [...readNotes(doc).map((n) => n.on), ...sent.map((s) => s.on)];
   const first = days.length ? Math.min(now, weekOf(Math.min(...days))) : now;
   const out: UpdateWeek[] = [];
   for (let week = now; week >= first; week -= 7) {
     const s = sent.filter((x) => x.on >= week && x.on <= week + 6).sort((a, b) => b.on - a.on)[0];
     const logged = weekEntries(doc, week).length;
-    out.push({ week, state: s ? 'sent' : loadDraft(path, week) ? 'draft' : 'none', ...(s ? { sentOn: s.on } : {}), logged });
+    out.push({ week, state: s ? 'sent' : 'none', ...(s ? { sentOn: s.on } : {}), logged });
   }
   return out;
 }
 
 /**
- * The weekly updates: a card for every week with a picture of its update, and a gap for the weeks without one. A card
- * opens that week's update to edit, copy or send.
+ * The weekly reports: a card for every week with a picture of its report, made from the log. A card opens that
+ * week's report to read, share or mark as sent. On a Monday the latest report runs on from last week, so this
+ * week has no card of its own yet.
  */
-export function WeeklyUpdates({ doc, path, issues, font, logo, weeks, onOpen }: {
+export function WeeklyUpdates({ doc, issues, font, logo, weeks, onOpen }: {
   doc: Doc; path: string; issues: Issue[]; font: string; logo: string | null;
   weeks: UpdateWeek[];
   onOpen: (week: number) => void;
 }) {
   const [all, setAll] = useState(false);
-  const shown = all ? weeks : weeks.slice(0, FIRST);
-  const recent = weeks.slice(0, FIRST);
-  const had = recent.filter((w) => w.state !== 'none').length;
-  const now = weekOf(docToday(doc));
+  const today = docToday(doc);
+  const latest = reportPeriod(today).week;
+  const cards = useMemo(() => weeks.filter((w) => w.week <= latest).map((w) => {
+    const { end } = periodOf(w.week, today);
+    const sent = readSent(doc).filter((x) => x.on >= w.week && x.on <= end).sort((a, b) => b.on - a.on)[0];
+    return { ...w, end, sentOn: sent?.on, state: sent ? 'sent' as const : 'none' as const, logged: weekEntries(doc, w.week, end).length };
+  }), [doc, weeks, latest, today]);
+  const shown = all ? cards : cards.slice(0, FIRST);
 
-  // The pictures: the update as it would be sent, cut to its top.
+  // The pictures: the report as it would be shared, cut to its top.
   const pictures = useMemo(() => {
     const out = new Map<number, string>();
-    const sent = readSent(doc);
     for (const w of shown) {
-      if (w.state === 'none') continue;
-      const entries = weekEntries(doc, w.week);
-      const draft = loadDraft(path, w.week) ?? draftUpdate(doc, w.week, entries, issues);
-      const headline = sent.find((s) => s.on === w.sentOn)?.headline;
-      const svg = updateSvg(doc, headline && !draft.headline ? { ...draft, headline } : draft, entries, { font, brand: doc.brand.name, logo });
+      if (!w.logged) continue;
+      const svg = reportSvg(doc, goalReport(doc, w.week, issues, w.end), { font, brand: doc.brand.name, logo });
       out.set(w.week, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
     }
     return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, path, issues, font, logo, weeks, all]);
+  }, [doc, issues, font, logo, shown]);
 
-  const meta = (w: UpdateWeek) => w.state === 'sent' ? `Sent ${dayLabel(w.sentOn!)}`
+  const meta = (w: (typeof cards)[number]) => w.state === 'sent' ? `Sent ${dayLabel(w.sentOn!)}`
     : w.logged ? `${w.logged} thing${w.logged === 1 ? '' : 's'} logged` : 'Nothing logged';
+  const name = (w: (typeof cards)[number]) => (w.week === latest ? 'Latest' : rangeLabel(w.week, w.end));
 
   return (
     <section className="wu" aria-labelledby="wu-title">
       <div className="wu-head">
         <div className="grow">
-          <h1 id="wu-title">Weekly updates</h1>
-          <p className="muted">
-            Written from the log.{' '}
-            {!had ? 'None written yet.' : recent.length === 1 ? 'This week has one.' : `${had} of the last ${recent.length} weeks ${had === 1 ? 'has' : 'have'} one.`}
-          </p>
+          <h1 id="wu-title">Weekly reports</h1>
+          <p className="muted">Made from the log: every goal with a traffic light, and what was delivered, the problems, risks and decisions.</p>
         </div>
       </div>
 
       <div className="wu-grid">
-        {shown.map((w) => w.state === 'none' ? (
+        {shown.map((w) => !w.logged ? (
           <div key={w.week} className="wu-card none">
-            <div className="wu-empty">
-              <span className="muted small">No update {w.week === now ? 'yet' : 'this week'}</span>
-              <button className="small" onClick={() => onOpen(w.week)} aria-label={`Write the update for ${weekLabel(w.week)}`}>Write it now</button>
-            </div>
+            <div className="wu-empty"><span className="muted small">Nothing logged</span></div>
             <div className="wu-foot">
-              <div className="grow"><b>{w.week === now ? 'This week' : weekLabel(w.week)}</b><span className="small muted">{meta(w)}</span></div>
+              <div className="grow"><b>{name(w)}</b><span className="small muted">{rangeLabel(w.week, w.end)}</span></div>
             </div>
           </div>
         ) : (
-          <button key={w.week} className="wu-card" onClick={() => onOpen(w.week)}
-            aria-label={`${w.state === 'sent' ? 'Sent' : 'Draft'} update for ${weekLabel(w.week)}: open it`}>
+          <button key={w.week} className="wu-card" onClick={() => onOpen(w.week)} aria-label={`Report for ${rangeLabel(w.week, w.end)}: open it`}>
             <div className="wu-pic"><div className="wu-sheet"><img src={pictures.get(w.week)} alt="" /></div></div>
             <div className="wu-foot">
-              <div className="grow"><b>{w.week === now ? 'This week' : weekLabel(w.week)}</b><span className="small muted">{meta(w)}</span></div>
-              <span className={`wu-chip ${w.state}`}>{w.state === 'sent' ? 'Sent' : 'Draft'}</span>
+              <div className="grow"><b>{name(w)}</b><span className="small muted">{w.week === latest ? `${rangeLabel(w.week, w.end)} · ` : ''}{meta(w)}</span></div>
+              {w.state === 'sent' && <span className="wu-chip sent">Sent</span>}
             </div>
           </button>
         ))}
       </div>
-      {weeks.length > FIRST && (
-        <div><button className="link strong small" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${weeks.length} weeks`}</button></div>
+      {cards.length > FIRST && (
+        <div><button className="link strong small" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${cards.length} weeks`}</button></div>
       )}
     </section>
   );

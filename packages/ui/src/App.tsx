@@ -36,19 +36,16 @@ import { Updates } from './Updates';
 import { AgentButton, ClaudeChip, ClaudeSetupDialog } from './ClaudeSetup';
 import { type LogTab, LogPage, QuickLog } from './pages/LogPage';
 import { installTips } from './tips';
-import { UpdatePage } from './pages/UpdatePage';
 import { TeamPage } from './pages/TeamPage';
 import { ReportPage } from './pages/ReportPage';
 import { meIn } from './pages/people';
 import { readTeam } from '@gantt/core';
 
-/** The plan's pages: the chart, the weekly report, the work log (with the weekly updates, each opening over it), and the team. */
-type Page = 'chart' | 'report' | 'log' | 'team';
+/** The plan's pages: the chart, the work log (with the weekly reports, each opening over it), and the team. */
+type Page = 'chart' | 'log' | 'team';
 const PAGES: Array<{ key: Page; name: string }> = [
-  { key: 'chart', name: 'Chart' }, { key: 'report', name: 'Report' }, { key: 'log', name: 'Log' }, { key: 'team', name: 'Team' },
+  { key: 'chart', name: 'Chart' }, { key: 'log', name: 'Log' }, { key: 'team', name: 'Team' },
 ];
-/** Pages for reading: open in read only too. Log and Team are for working on the plan. */
-const READ_PAGES: Page[] = ['chart', 'report'];
 
 /** Side panels beside the chart. Details for the selection open there too, when nothing else is open. */
 type Side = null | 'health' | 'history' | 'company';
@@ -120,10 +117,8 @@ function Workspace({ platform }: { platform: Platform }) {
   const [menu, setMenu] = useState<null | 'more' | 'show'>(null);
   /** Plans open read only (unless editing was left on last time): dragging, adding and renaming wait until editing is on. */
   const [editing, setEditing] = useState(false);
-  /** The report's week a shared link asked for. */
-  const [reportWeek, setReportWeek] = useState<number | null>(null);
-  // Read only is the chart and the report: Log and Team are for when you're working on the plan.
-  useEffect(() => { if (!editing) setPage((p) => (READ_PAGES.includes(p) ? p : 'chart')); }, [editing, page]);
+  // Read only is just the chart: Log and Team are for when you're working on the plan.
+  useEffect(() => { if (!editing) setPage((p) => (p === 'chart' ? p : 'chart')); }, [editing, page]);
   const [allDeps, setAllDeps] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   /** Dates that just moved: the person is asked whether to log them to share. */
@@ -251,7 +246,6 @@ function Workspace({ platform }: { platform: Platform }) {
     setAllDeps(!!saved.allDeps);
     setCompare(!spaceFile && !!saved.compare);
     // Back on the page it was left on (chart, log, update or team); the company view only has the chart.
-    setReportWeek(null);
     setPage(!spaceFile && !opts.focusInitiative && PAGES.some((p) => p.key === saved.page) ? (saved.page as Page) : saved.page === 'update' ? 'log' : 'chart');
     // Goals open and closed as they were left; with nothing remembered, they start collapsed.
     groupsChecked.current = null;
@@ -277,7 +271,8 @@ function Workspace({ platform }: { platform: Platform }) {
       if (!spaceFile && linked.compare !== undefined) setCompare(linked.compare);
       // Log and Team are pages for working on the plan: a link to one opens it ready to edit.
       if (!spaceFile && (linked.page === 'log' || linked.page === 'team')) { setPage(linked.page); setEditing(true); }
-      else if (!spaceFile && linked.page === 'report') { setPage('report'); setReportWeek(linked.week ?? null); }
+      // A link to a week's report opens it over Log › Reports.
+      else if (!spaceFile && linked.page === 'report') { setUpdateWeek(linked.week); setLogTab('updates'); setPage('log'); setEditing(true); }
       else if (linked.page) setPage('chart');
     }
     setSelected(null);
@@ -884,9 +879,9 @@ function Workspace({ platform }: { platform: Platform }) {
             void commit(next, { author: 'you', source: 'chart', message: `Renamed the plan to ${name}` });
           }} />
           {company && <span className="file-name hide-s">{teams.length} team plan{teams.length === 1 ? '' : 's'}</span>}
-          {!company && (
+          {!company && editing && (
             <nav className="segmented pages-nav" aria-label="Pages">
-              {PAGES.filter((p) => editing || READ_PAGES.includes(p.key)).map((p) => (
+              {PAGES.map((p) => (
                 <button key={p.key} aria-pressed={page === p.key} onClick={() => { setPage(p.key); closeUpdate(); }} title={p.name}>
                   {p.name}
                 </button>
@@ -957,9 +952,7 @@ function Workspace({ platform }: { platform: Platform }) {
 
       <div className="body">
         <main className="main">
-          {!onChart && page === 'report' ? (
-            <ReportPage key={`${file.path}:${reportWeek ?? ''}`} doc={doc} issues={issues} path={file.path} platform={platform} font={theme.font} logo={logo} startWeek={reportWeek ?? undefined} />
-          ) : !onChart && page === 'log' ? (
+          {!onChart && page === 'log' ? (
             <LogPage doc={doc} path={file.path} platform={platform} settings={settings} issues={issues} font={theme.font} logo={logo}
               tab={logTab} onTab={setLogTab} onOpenUpdate={openUpdate} draftsSeen={updatesSeen}
               commit={(t, m) => void commit(t, { author: 'you', source: 'log', message: m })} />
@@ -1020,10 +1013,10 @@ function Workspace({ platform }: { platform: Platform }) {
           {!onChart && page === 'log' && updateWeek !== false && (
             // A week's update, brought forward over the weekly updates: Esc, the close button or a click outside puts it back.
             <div className="focus-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) closeUpdate(); }}>
-              <div className="focus-modal update-modal" role="dialog" aria-modal="true" aria-label="Weekly update"
+              <div className="focus-modal update-modal" role="dialog" aria-modal="true" aria-label="Weekly report"
                 onKeyDown={(e) => { if (e.key === 'Escape' && !modal) { e.stopPropagation(); closeUpdate(); } }}>
-                <UpdatePage key={`${file.path}:${updateWeek ?? ''}`} startWeek={updateWeek} onClose={closeUpdate} doc={doc} path={file.path} platform={platform} issues={issues} connected={connected} font={theme.font} logo={logo}
-                  commit={(t, m) => void commit(t, { author: 'you', source: 'update', message: m })} onOpenLog={() => { closeUpdate(); setLogTab('log'); }} onConnectClaude={() => setModal('claude')} />
+                <ReportPage key={`${file.path}:${updateWeek ?? ''}`} startWeek={updateWeek} onClose={closeUpdate} doc={doc} path={file.path} platform={platform} issues={issues} font={theme.font} logo={logo}
+                  commit={(t, m) => void commit(t, { author: 'you', source: 'update', message: m })} />
               </div>
             </div>
           )}

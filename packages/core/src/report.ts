@@ -214,32 +214,81 @@ export function goalSummary(g: ReportGoal): string {
   return pick ? `${bare(pick.text)}.` : 'Nothing logged this week.';
 }
 
-const DOT: Record<Light | 'off', string> = { green: '🟢', amber: '🟡', red: '🔴', none: '⚪', off: '▫️' };
+/** A sentence: trimmed, with a full stop unless it already ends in punctuation. */
+function sentence(t: string): string {
+  const s = t.trim();
+  return !s ? '' : /[.!?…:)]$/.test(s) ? s : `${s}.`;
+}
 
-/** A line of the report as text: "Problem: … → what we're doing". */
-function itemText(it: ReportItem): string {
-  const text = it.move ? `${it.move.what} ${it.move.from ? `${it.move.from} → ` : ''}${it.move.to}${it.text ? `: ${it.text}` : ''}` : it.text.trim();
-  return `${REPORT_KIND_NAMES[it.kind]}: ${text}${it.carried ? ' (still open)' : ''}${it.doing ? ` → _${it.doing.trim()}_` : ''}${it.need ? ` *Needs:* ${it.need.trim()}` : ''}`;
+/** "A", "A and B", "A, B and C". */
+function list(names: string[]): string {
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
+}
+
+/** A line of the report as prose: what happened, then what we're doing about it and what we need. */
+function itemProse(it: ReportItem): string {
+  const text = it.text.trim();
+  let head: string;
+  if (it.move) {
+    const m = it.move;
+    head = m.tone === 'reached' ? `${m.what} reached ${m.to}.` : `${m.what} moved ${m.from ? `from ${m.from} ` : ''}to ${m.to}${m.shift ? ` (${m.shift.toLowerCase()})` : ''}.`;
+    if (text) head += ` ${sentence(text)}`;
+  } else if (it.kind === 'problem') head = `:warning: ${sentence(text)}${it.carried ? ' Still open.' : ''}`;
+  else if (it.kind === 'risk') head = `Risk: ${sentence(text)}${it.carried ? ' Still open.' : ''}`;
+  else if (it.kind === 'decided') head = `Decided: ${sentence(text)}`;
+  else head = sentence(text);
+  const doing = it.doing ? ` ${sentence(it.doing)}` : '';
+  const need = it.need ? ` *We need:* ${sentence(it.need)}` : '';
+  return `${head}${doing}${need}`;
 }
 
 /**
- * The report for Slack (its own bold and italics): each goal with its light and why, then its initiatives' lines;
- * topics off the roadmap last. The context stays behind the link.
+ * The report for Slack, written like an update a person would post: a short opening on where the week went, then a
+ * section per goal (a warning on the ones that need attention) with a bullet per initiative, then the
+ * smaller things off the roadmap. Goals with nothing logged get one line at the end. The context stays behind the link.
  */
 export function reportText(doc: Doc, report: GoalReport, opts: { link?: string } = {}): string {
-  const out: string[] = [`*${doc.title ?? 'Plan'} · Weekly report · ${rangeLabel(report.week, report.end)}*`];
-  const goal = (g: ReportGoal) => {
-    const light = g.light ?? 'off';
-    out.push('', `${DOT[light]} *${g.name}*${g.light && g.light !== 'none' ? ` — ${LIGHT_NAMES[light]}` : ''}`);
-    if (!g.groups.length) { out.push('_Nothing logged this week._'); return; }
-    if (g.light && g.light !== 'green') out.push(`_${g.why}_`);
+  const size = (g: ReportGoal) => g.groups.reduce((n, x) => n + x.items.length, 0);
+  const logged = report.goals.filter((g) => g.groups.length);
+  const quiet = report.goals.filter((g) => !g.groups.length);
+  const all = [...logged, ...report.offRoadmap];
+  const out: string[] = [];
+
+  // The opening: where most of the week went, and what needs attention.
+  const busiest = [...all].sort((a, b) => size(b) - size(a)).filter((g) => size(g) > 0);
+  const top = busiest.slice(0, 2).map((g) => `*${g.name}*`);
+  const rest = busiest.slice(2, 4).map((g) => g.name);
+  const when = rangeLabel(report.week, report.end);
+  if (!top.length) out.push(`Nothing was logged for ${when}.`);
+  else {
+    let open = `This week (${when}) was mostly ${list(top)}`;
+    open += rest.length ? `. ${list(rest)} took most of what was left.` : '.';
+    const hot = logged.filter((g) => g.light === 'red' || g.light === 'amber');
+    if (hot.length) open += ` Needs attention: ${list(hot.map((g) => `*${g.name}*`))}.`;
+    out.push(open);
+  }
+
+  // A section per goal: its initiatives' lines as bullets that start with the initiative's name.
+  const section = (g: ReportGoal) => {
+    const warn = g.light === 'red' || g.light === 'amber';
+    out.push('', `${warn ? ':warning: ' : ''}*${g.name}*`);
     for (const grp of g.groups) {
-      if (grp.name) out.push(`*${grp.name}*`);
-      for (const it of grp.items) out.push(`• ${itemText(it)}`);
+      const lines = grp.items.map(itemProse).filter(Boolean);
+      if (!lines.length) continue;
+      if (grp.name && grp.id !== 'other') out.push(`• *${grp.name}*: ${lines.join(' ')}`);
+      else for (const l of lines) out.push(`• ${l}`);
     }
   };
-  if (report.goals.length) { out.push('', '*ROADMAP GOALS*'); report.goals.forEach(goal); }
-  if (report.offRoadmap.length) { out.push('', '*NOT ON THE ROADMAP*'); report.offRoadmap.forEach(goal); }
+  logged.forEach(section);
+
+  if (report.offRoadmap.length) {
+    out.push('', 'Other smaller things:');
+    for (const t of report.offRoadmap) {
+      const lines = t.groups.flatMap((x) => x.items).map(itemProse).filter(Boolean);
+      if (lines.length) out.push(`• *${t.name}*: ${lines.join(' ')}`);
+    }
+  }
+  if (quiet.length) out.push('', `_No update this week on ${list(quiet.map((g) => g.name))}._`);
   if (opts.link) out.push('', `Details and context: ${opts.link}`);
   return out.join('\n');
 }

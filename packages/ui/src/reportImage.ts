@@ -1,85 +1,118 @@
-import { type Doc, type GoalReport, type Light, type ReportGoal, type ReportKind, LIGHT_NAMES, REPORT_KIND_NAMES, rangeLabel } from '@gantt/core';
-import { esc, width, wrap } from './updateImage';
+import { type Doc, type GoalReport, type Light, type ReportKind, goalSummary, rangeLabel } from '@gantt/core';
 
 /**
- * The weekly report as a picture, to paste into Slack or a slide: every goal with its light and why, opened up to its
- * initiatives' lines, and the topics off the roadmap last. Light, whatever the app's theme.
+ * The weekly report as a picture, to paste into Slack: just the overview, quietly. The week and its totals; a row a
+ * goal of the roadmap with its light, its name and one line on how it's going; what else happened in a sentence.
+ * The details stay in the app. White, whatever the app's theme.
  */
 
-const W = 1080;
-const PAD = 64;
-const INNER = W - PAD * 2;
-const KIND_W = 96;
+const W = 1200;
+const PX = 80;
+const PY = 72;
+const INNER = W - PX * 2;
+const NAME_X = PX + 40;
+const LINE_X = NAME_X + 280;
 
-const C = {
-  bg: '#FFFFFF', text: '#18181B', body: '#3F3F46', muted: '#52525B', faint: '#71717A', line: '#E4E4E7', soft: '#F4F4F5',
-  ok: '#15803D', watch: '#B45309', risk: '#B91C1C', riskSoft: '#FEF2F2', watchSoft: '#FFFBEB',
+const C = { bg: '#FFFFFF', text: '#15171A', body: '#4B5260', label: '#6B7280', line: '#ECEDEF' };
+const LIGHT: Record<Light, { fill: string; ring: string }> = {
+  red: { fill: '#D92D20', ring: '#D92D20' }, amber: { fill: '#E8A317', ring: '#E8A317' },
+  green: { fill: '#1E9E57', ring: '#1E9E57' }, none: { fill: '#FFFFFF', ring: '#B5BAC2' },
 };
-const LIGHT: Record<Light, string> = { green: '#16A34A', amber: '#D97706', red: '#DC2626', none: '#FFFFFF' };
-const KIND_COLOR: Partial<Record<ReportKind, string>> = { delivered: C.ok, reached: C.ok, problem: C.risk, risk: C.watch };
+const COUNTS: Array<{ kinds: ReportKind[]; one: string; many: string }> = [
+  { kinds: ['delivered', 'reached'], one: 'delivered', many: 'delivered' },
+  { kinds: ['problem'], one: 'problem', many: 'problems' },
+  { kinds: ['risk'], one: 'risk', many: 'risks' },
+  { kinds: ['decided'], one: 'decision', many: 'decisions' },
+];
+
+/** "3 delivered, 1 problem": what a goal or the whole week counts. */
+function counted(counts: Partial<Record<ReportKind, number>>, sep: string): string {
+  return COUNTS.map((c) => {
+    const n = c.kinds.reduce((s, k) => s + (counts[k] ?? 0), 0);
+    return n ? `${n} ${n === 1 ? c.one : c.many}` : '';
+  }).filter(Boolean).join(sep);
+}
+
+export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+
+/** Rough text width for Inter-like fonts: good enough to wrap lines without measuring. */
+export function width(s: string, size: number, bold = false): number {
+  let w = 0;
+  for (const ch of s) w += /[A-Z0-9MW@%]/.test(ch) ? 0.66 : /[il.,'’:;|! ]/.test(ch) ? 0.3 : 0.53;
+  return w * size * (bold ? 1.05 : 1);
+}
+
+export function wrap(text: string, max: number, size: number, bold = false): string[] {
+  const out: string[] = [];
+  for (const para of text.split(/\n+/)) {
+    let line = '';
+    for (const word of para.split(/\s+/).filter(Boolean)) {
+      const next = line ? `${line} ${word}` : word;
+      if (width(next, size, bold) <= max || !line) line = next;
+      else { out.push(line); line = word; }
+    }
+    if (line) out.push(line);
+  }
+  return out;
+}
+
+/** At most `max` lines, the last ending in "…" when there was more. */
+function clamp(lines: string[], max: number, maxWidth: number, size: number): string[] {
+  if (lines.length <= max) return lines;
+  const out = lines.slice(0, max);
+  let last = out[max - 1]!;
+  while (last && width(`${last}…`, size) > maxWidth) last = last.replace(/\s*\S+$/, '');
+  out[max - 1] = `${last.replace(/[,;:.\s]+$/, '')}…`;
+  return out;
+}
 
 export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; brand?: string; logo?: string | null }): string {
   const parts: string[] = [];
-  let y = PAD;
   const text = (x: number, yy: number, s: string, size: number, fill: string, weight = 400, extra = '') =>
     parts.push(`<text x="${x}" y="${yy}" font-size="${size}" font-weight="${weight}" fill="${fill}"${extra}>${esc(s)}</text>`);
+  const label = (yy: number, s: string) => text(PX, yy, s.toUpperCase(), 13, C.label, 600, ' letter-spacing="1"');
 
-  const from = (opts.brand ?? doc.brand.name ?? doc.title ?? 'Plan').toUpperCase();
-  const logoW = opts.logo ? 44 : 0;
-  if (opts.logo) parts.push(`<image href="${esc(opts.logo)}" x="${PAD}" y="${y}" width="36" height="36" preserveAspectRatio="xMinYMid meet"/>`);
-  text(PAD + logoW, y + 14, doc.title && from !== doc.title.toUpperCase() ? `${from} · ${doc.title.toUpperCase()} · WEEKLY REPORT` : `${from} · WEEKLY REPORT`, 14, C.muted, 600, ' letter-spacing="0.5"');
-  text(PAD + logoW, y + 52, rangeLabel(report.week, report.end), 36, C.text, 700);
-  y += 72;
-  parts.push(`<rect x="${PAD}" y="${y}" width="${INNER}" height="2" fill="${C.text}"/>`);
-  y += 12;
+  // The week, and its totals on the right.
+  let y = PY;
+  const logoW = opts.logo ? 40 : 0;
+  if (opts.logo) parts.push(`<image href="${esc(opts.logo)}" x="${PX}" y="${y - 4}" width="28" height="28" preserveAspectRatio="xMinYMid meet"/>`);
+  text(PX + logoW, y + 15, `${opts.brand ?? doc.brand.name ?? doc.title ?? 'Plan'} · weekly report`, 15, C.label);
+  text(PX, y + 66, rangeLabel(report.week, report.end), 40, C.text, 600, ' letter-spacing="-0.8"');
+  const all: Partial<Record<ReportKind, number>> = {};
+  for (const g of [...report.goals, ...report.offRoadmap]) for (const [k, n] of Object.entries(g.counts)) all[k as ReportKind] = (all[k as ReportKind] ?? 0) + (n ?? 0);
+  const totals = counted(all, ' · ');
+  if (totals) text(W - PX, y + 64, totals, 17, C.body, 400, ' text-anchor="end"');
+  y += 66 + 48;
 
-  const goal = (g: ReportGoal) => {
-    y += 40;
-    const light = g.light;
-    if (light) parts.push(`<circle cx="${PAD + 10}" cy="${y - 8}" r="9" fill="${LIGHT[light]}"${light === 'none' ? ` stroke="${C.faint}" stroke-width="2"` : ''}/>`);
-    else parts.push(`<circle cx="${PAD + 10}" cy="${y - 8}" r="8" fill="none" stroke="${C.faint}" stroke-width="2" stroke-dasharray="3 3"/>`);
-    text(PAD + 32, y, g.name, 22, C.text, 700);
-    if (light && light !== 'none') text(PAD + 32 + width(g.name, 22, true) + 14, y, LIGHT_NAMES[light], 15, LIGHT[light], 700);
-    if (!g.groups.length) { y += 26; text(PAD + 32, y, 'Nothing logged this week.', 16, C.faint); y += 6; return; }
-    if (light && light !== 'green') for (const l of wrap(g.why, INNER - 32, 15)) { y += 23; text(PAD + 32, y, l, 15, C.muted, 400, ' font-style="italic"'); }
-    y += 8;
-    for (const grp of g.groups) {
-      if (grp.name) { y += 30; text(PAD + 32, y, grp.name, 17, C.text, 600); }
-      for (const it of grp.items) {
-        const lines = wrap(it.text.trim() + (it.carried ? ' (still open)' : ''), INNER - 32 - KIND_W, 16);
-        const doing = it.doing ? wrap(`→ ${it.doing.trim()}`, INNER - 32 - KIND_W, 15) : [];
-        const need = it.need ? wrap(`Needs: ${it.need.trim()}`, INNER - 32 - KIND_W, 15) : [];
-        const h = 14 + lines.length * 23 + (doing.length + need.length) * 21;
-        const bg = it.kind === 'problem' ? C.riskSoft : it.kind === 'risk' ? C.watchSoft : '';
-        y += 8;
-        if (bg) parts.push(`<rect x="${PAD + 24}" y="${y}" width="${INNER - 24}" height="${h}" rx="8" fill="${bg}"/>`);
-        let yy = y + 2;
-        text(PAD + 34, yy + 21, REPORT_KIND_NAMES[it.kind].toUpperCase(), 12, KIND_COLOR[it.kind] ?? C.muted, 700, ' letter-spacing="0.4"');
-        for (const l of lines) { yy += 23; text(PAD + 32 + KIND_W, yy, l, 16, C.body); }
-        for (const l of doing) { yy += 21; text(PAD + 32 + KIND_W, yy, l, 15, C.muted); }
-        for (const l of need) { yy += 21; text(PAD + 32 + KIND_W, yy, l, 15, C.risk, 600); }
-        y += h;
-      }
+  // A row a goal of the roadmap.
+  if (report.goals.length) {
+    label(y + 13, 'Roadmap');
+    y += 21;
+    const lineW = W - PX - LINE_X;
+    for (const g of report.goals) {
+      const name = wrap(g.name, LINE_X - NAME_X - 20, 20, true);
+      const line = g.groups.length ? clamp(wrap(goalSummary(g).replace(/\.$/, ''), lineW, 17), 2, lineW, 17) : ['Nothing logged'];
+      const h = 36 + Math.max(name.length * 26, line.length * 25);
+      parts.push(`<rect x="${PX}" y="${y}" width="${INNER}" height="1" fill="${C.line}"/>`);
+      const base = y + 18 + 20;
+      const light = LIGHT[g.light ?? 'none'];
+      parts.push(`<circle cx="${PX + 6}" cy="${base - 7}" r="${g.light === 'none' ? 5.25 : 6}" fill="${light.fill}" stroke="${light.ring}" stroke-width="${g.light === 'none' ? 1.5 : 0}"/>`);
+      name.forEach((l, i) => text(NAME_X, base + i * 26, l, 20, C.text, 600));
+      line.forEach((l, i) => text(LINE_X, base + i * 25, l, 17, C.body));
+      y += h;
     }
-    y += 10;
-  };
-  const section = (title: string, goals: ReportGoal[]) => {
-    if (!goals.length) return;
-    y += 44;
-    text(PAD, y, title, 14, C.muted, 700, ' letter-spacing="0.6"');
-    y += 10;
-    parts.push(`<rect x="${PAD}" y="${y}" width="${INNER}" height="1" fill="${C.line}"/>`);
-    goals.forEach(goal);
-  };
-  section('ROADMAP GOALS', report.goals);
-  section('NOT ON THE ROADMAP', report.offRoadmap);
+  }
 
-  y += 40;
-  parts.push(`<rect x="${PAD}" y="${y}" width="${INNER}" height="1" fill="${C.line}"/>`);
-  y += 28;
-  text(PAD, y, `${doc.title ?? 'Plan'} · from the work log`, 13, C.faint);
-  text(W - PAD, y, 'Made with Roadmap', 13, C.faint, 400, ' text-anchor="end"');
-  const H = y + PAD - 20;
+  // What else happened, in a sentence.
+  if (report.offRoadmap.length) {
+    y += 48;
+    label(y + 13, 'Also this week');
+    y += 21;
+    const sentence = report.offRoadmap.map((g) => { const c = counted(g.counts, ', '); return c ? `${g.name} (${c})` : g.name; }).join(' · ');
+    for (const l of wrap(sentence, INNER, 17)) { y += 27; text(PX, y, l, 17, C.body); }
+  }
+
+  const H = y + PY;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="${esc(opts.font)}">`
     + `<rect width="${W}" height="${H}" fill="${C.bg}"/>${parts.join('')}</svg>`;
 }

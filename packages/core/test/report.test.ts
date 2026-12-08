@@ -115,15 +115,16 @@ describe('why a goal has its light', () => {
 });
 
 describe('the report as Slack text', () => {
-  it('has each goal with its light, why, and lines, and the link', () => {
+  it('reads like a posted update: an opening, a section per goal, smaller things last, and the link', () => {
     const d = parse(PLAN);
     const t = reportText(d, goalReport(d, WEEK), { link: 'https://x/r' });
-    expect(t.split('\n')[0]).toBe('*Delivery · Weekly report · 30 Nov – 6 Dec 2026*');
-    expect(t).toContain('*ROADMAP GOALS*');
-    expect(t).toContain('• Risk: Peak may overload it → _Load test on Friday_');
-    expect(t).toContain('• Problem: Lease approval stuck. Finance is away. (still open) → _Asked the CFO directly_ *Needs:* A yes from finance');
-    expect(t).toContain('🔴 *Cheaper last mile* — Red');
-    expect(t).toContain('▫️ *Hiring*');
+    expect(t.split('\n')[0]).toMatch(/^This week \(30 Nov – 6 Dec 2026\) was mostly \*/);
+    expect(t).toContain('Needs attention:');
+    expect(t).toContain(':warning: *Cheaper last mile*');
+    expect(t).toContain('• *Electric vans*: :warning: Lease approval stuck. Finance is away. Still open. Asked the CFO directly. *We need:* A yes from finance.');
+    expect(t).toContain('\n• Decided: Weekend slots stay.');
+    expect(t).toContain('Risk: Peak may overload it. Load test on Friday.');
+    expect(t).toContain('Other smaller things:\n• *Hiring*: ');
     expect(t.endsWith('Details and context: https://x/r')).toBe(true);
   });
 });

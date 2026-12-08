@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
-  type Day, type Doc, type Issue, type ReportGoal, type ReportItem, type ReportKind, LIGHT_NAMES, REPORT_KIND_NAMES, docToday, goalReport, goalSummary,
-  periodOf, rangeLabel, reportPeriod, reportText,
+  type Day, type Doc, type Issue, type ReportGoal, type ReportItem, type ReportKind, type UpdateStatus, LIGHT_NAMES, REPORT_KIND_NAMES, addSent, docToday,
+  formatLong, goalReport, goalSummary, periodOf, rangeLabel, readSent, reportPeriod, reportText,
 } from '@gantt/core';
 import { Icon } from '../icons';
 import type { Platform } from '../platform';
@@ -9,7 +9,7 @@ import { svgToPng } from '../export';
 import { reportSvg } from '../reportImage';
 
 /**
- * The weekly report for leaders: each goal of the roadmap with a traffic light (hover it for why), opening to its
+ * A week's report, opened from Log › Reports. The weekly report for leaders: each goal of the roadmap with a traffic light (hover it for why), opening to its
  * initiatives and what was delivered, the problems and risks with what we're doing about them, and the decisions.
  * Each line opens to its context and the threads it came from. Topics off the roadmap come last, without a light.
  */
@@ -25,10 +25,13 @@ const CHIPS: Array<{ kinds: ReportKind[]; one: string; many: string; tone: strin
 
 const summary = goalSummary;
 
-export function ReportPage({ doc, issues, path, platform, font, logo, startWeek }: {
+export function ReportPage({ doc, issues, path, platform, font, logo, startWeek, commit, onClose }: {
   doc: Doc; issues: Issue[]; path: string; platform: Platform; font: string; logo?: string | null;
-  /** The week a shared link opened (its Monday). */
+  /** The week to open (its Monday): the latest report when left out. */
   startWeek?: Day;
+  /** Records in the plan that the report was sent. */
+  commit: (text: string, message: string) => void;
+  onClose: () => void;
 }) {
   const today = docToday(doc);
   const latest = reportPeriod(today).week;
@@ -126,6 +129,15 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek 
     try { await navigator.clipboard.writeText(s); flash(done); } catch { flash('Couldn’t copy'); }
   };
 
+  const sent = readSent(doc).filter((x) => x.on >= week && x.on <= end).sort((a, b) => b.on - a.on)[0];
+  const markSent = () => {
+    const statuses: Record<string, UpdateStatus> = {};
+    for (const g of report.goals) for (const grp of g.groups) if (grp.initiativeId && grp.assessment) statuses[grp.initiativeId] = grp.assessment.status;
+    // An earlier week's report is filed under that week (its Friday), so the weeks show which were sent.
+    commit(addSent(doc, { on: end >= today ? today : week + 4, statuses }), `Sent the weekly report for ${rangeLabel(week, end)}`);
+    flash('Marked as sent');
+  };
+
   const onRoadmap = report.goals;
   const off = report.offRoadmap;
   return (
@@ -133,7 +145,7 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek 
       <div className="rp-col">
         <header className="rp-head">
           <div className="rp-title">
-            <span className="rp-eyebrow">Weekly report</span>
+            <span className="rp-eyebrow">{doc.title ? `${doc.title} · ` : ''}Weekly report</span>
             <h1>{rangeLabel(week, end)}</h1>
           </div>
           <div className="rp-head-actions">
@@ -145,12 +157,16 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek 
             <button disabled={!all.length} onClick={() => setOpen(allOpen ? {} : Object.fromEntries(all.map((g) => [g.id, true])))}>
               {allOpen ? 'Collapse all' : 'Expand all'}
             </button>
+            <button className="icon-btn rp-close" aria-label="Close" data-tip="Close (Esc)" onClick={onClose} autoFocus><Icon name="close" size={16} /></button>
           </div>
         </header>
         <div className="rp-share" role="group" aria-label="Share the report">
           <button className="small" onClick={() => void savePicture()}><Icon name="image" size={13} /> Download PNG</button>
           <button className="small" onClick={() => void copy(reportText(doc, report, link ? { link } : {}), 'Copied for Slack. Paste it into a message.')}><Icon name="copy" size={13} /> Copy for Slack</button>
           {link && <button className="small" onClick={() => void copy(link, 'Link copied. It opens this report.')}><Icon name="share" size={13} /> Copy link</button>}
+          <span className="grow" />
+          {sent ? <span className="rp-note"><Icon name="check" size={12} /> Sent {formatLong(sent.on)}</span>
+            : <button className="small" onClick={markSent} title="Records it in the plan, so the next report shows what changed"><Icon name="check" size={13} /> Mark as sent</button>}
           {note && <span className="rp-note" role="status">{note}</span>}
         </div>
         {onRoadmap.length > 0 && (
