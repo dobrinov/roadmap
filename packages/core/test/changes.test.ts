@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  dateChangeText, dateChangesText, describeDateChange, findDateMoves, findNewItems, findNewlyDone, logDateChanges, mergeDateMoves, parse, removeDateChange, setItemDates,
+  dateChangeText, dateChangesText, describeDateChange, findDateMoves, findNewItems, findNewlyDone, logDateChanges, mergeDateMoves, migrateDateLog, parse, readNotes, removeDateChange, setDateChangeNote, setItemDates,
   setDone, setDoneWithBefore,
 } from '../src';
 
@@ -16,7 +16,8 @@ describe('logging date changes', () => {
     const d2 = parse(moved);
     expect(d2.dateChanges).toHaveLength(1);
     expect(d2.dateChanges[0]).toMatchObject({ id: 'push-build', from: { start: day('Nov 30 2026'), end: day('Dec 18 2026') }, to: { start: day('Dec 7 2026'), end: day('Jan 4 2027') }, on: day('Nov 28 2026') });
-    expect(moved).toContain('moved push-build  Nov 30 2026 .. Dec 18 2026  to  Dec 7 2026 .. Jan 4 2027  on Nov 28 2026');
+    expect(moved).toMatch(/note moved  on Nov 28 2026  about \S+ as "[^"]+"  phase push-build named "[^"]+"  from Nov 30 2026 \.\. Dec 18 2026  to Dec 7 2026 \.\. Jan 4 2027/);
+    expect(moved).toContain('// Work log.');
     // Moved again later: a second entry, from where it was then.
     const again = trackDateChanges(moved, setItemDates(d2, 'push-build', day('Dec 14 2026'), day('Jan 8 2027')), day('Dec 2 2026'));
     expect(parse(again).dateChanges.map((c) => [c.from.start, c.to.start, c.on])).toEqual([
@@ -80,7 +81,7 @@ describe('logging date changes', () => {
 
   it('logs a reason and reads one from a trailing comment', () => {
     const t = logDateChanges(PLAN, findDateMoves(PLAN, setItemDates(parse(PLAN), 'launch', day('Jan 29 2027'), day('Jan 29 2027'))), day('Nov 28 2026'), { reason: 'Apple asked for "more" screenshots' });
-    expect(t).toContain(`moved launch  Jan 15 2027  to  Jan 29 2027  on Nov 28 2026  as "Push provisioning GA"  because "Apple asked for 'more' screenshots"`);
+    expect(t).toContain(`phase launch named "Push provisioning GA"  from Jan 15 2027  to Jan 29 2027  "Apple asked for 'more' screenshots"`);
     const d = parse(t);
     expect(d.diagnostics).toEqual([]);
     const v = describeDateChange(d, d.dateChanges[0]!);
@@ -112,9 +113,32 @@ describe('logging date changes', () => {
     expect(view('Nov 23 2026', 'Dec 11 2026', true)).toMatchObject({ shift: 'Re-scoped, 1 week earlier', tone: 'same', rescope: true });
   });
 
+  it('logs who logged it, a reason for each change, and takes a reason later', () => {
+    const after = setItemDates(parse(setItemDates(parse(PLAN), 'launch', day('Jan 29 2027'), day('Jan 29 2027'))), 'push-build', day('Dec 7 2026'), day('Jan 4 2027'));
+    const moves = findDateMoves(PLAN, after);
+    const logged = logDateChanges(after, moves, day('Nov 28 2026'), { by: 'maya', each: { launch: { reason: 'Apple review' } } });
+    const d = parse(logged);
+    expect(d.diagnostics).toEqual([]);
+    expect(d.dateChanges.map((c) => [c.id, c.by, c.reason]).sort()).toEqual([['launch', 'maya', 'Apple review'], ['push-build', 'maya', undefined]]);
+    // Not in the notes, so it isn't counted twice.
+    expect(readNotes(d)).toEqual([]);
+    const pb = d.dateChanges.find((c) => c.id === 'push-build')!;
+    const later = parse(setDateChangeNote(d, pb.line, { reason: 'Waiting on the bank', rescope: true }));
+    expect(later.dateChanges.find((c) => c.id === 'push-build')).toMatchObject({ reason: 'Waiting on the bank', rescope: true, by: 'maya' });
+  });
+  it('moves old date log lines into the work log', () => {
+    const old = `${PLAN}\n// Log of date changes. Delete a line to take it out.\nmoved launch  Jan 15 2027  to  Jan 29 2027  on Nov 28 2026  because "Vendor"\n`;
+    const t = migrateDateLog(old);
+    expect(t).not.toContain('Log of date changes');
+    expect(t).toContain('// Work log.');
+    const d = parse(t);
+    expect(d.diagnostics).toEqual([]);
+    expect(d.dateChanges).toMatchObject([{ id: 'launch', reason: 'Vendor', on: day('Nov 28 2026') }]);
+    expect(d.dateChanges[0]!.legacy).toBeUndefined();
+  });
   it('writes and reads the re-scope tag', () => {
     const t = logDateChanges(PLAN, findDateMoves(PLAN, setItemDates(parse(PLAN), 'push-build', day('Nov 30 2026'), day('Dec 11 2026'))), day('Nov 28 2026'), { rescope: true, reason: 'Dropped Wear OS' });
-    expect(t).toContain('on Nov 28 2026  rescope  as "Push provisioning Build"  because "Dropped Wear OS"');
+    expect(t).toContain('to Nov 30 2026 .. Dec 11 2026  rescope  "Dropped Wear OS"');
     const d = parse(t);
     expect(d.diagnostics).toEqual([]);
     expect(describeDateChange(d, d.dateChanges[0]!)).toMatchObject({ rescope: true, tone: 'same', shift: 'Re-scoped, same start, ends 1 week earlier' });
@@ -144,7 +168,7 @@ describe('logging date changes', () => {
   it('keeps soft ends and tentative dates in the log', () => {
     const plan = PLAN.replace('build Nov 30 .. Dec 18  push-build', 'build Nov 30 .. ~Dec 18?  push-build');
     const t = trackDateChanges(plan, setItemDates(parse(plan), 'push-build', day('Dec 7 2026'), day('Dec 25 2026')), day('Nov 28 2026'));
-    expect(t).toContain('moved push-build  Nov 30 2026 .. ~Dec 18 2026?  to  Dec 7 2026 .. ~Dec 25 2026?  on Nov 28 2026');
+    expect(t).toContain('from Nov 30 2026 .. ~Dec 18 2026?  to Dec 7 2026 .. ~Dec 25 2026?');
     const d = parse(t);
     expect(d.dateChanges[0]!.from).toMatchObject({ softEnd: true, tentative: true });
     expect(dateChangesText(d, d.dateChanges)).toContain('Nov 30 – ~Dec 18? → Dec 7 – ~Dec 25?');

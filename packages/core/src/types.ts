@@ -162,6 +162,12 @@ export interface DateChange {
   rescope?: boolean;
   /** `as "…"`: the phase's name when it was logged, so a later rename doesn't rewrite the log. */
   name?: string;
+  /** Who logged it (a person's id). */
+  by?: string;
+  /** The initiative it was in when logged (its id). */
+  about?: string;
+  /** An old `moved` line, from before date changes were notes in the work log. */
+  legacy?: boolean;
 }
 
 /** Logged dates, with the soft end (`~`) and tentative (`?`) marks they had. */

@@ -659,8 +659,39 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     // Teams wrote reasons as a comment at the end of the line before `because` existed: read those too.
     const comment = lines[ln]!.slice(toks[toks.length - 1]!.end).trim();
     if (!c.reason && comment.startsWith('//') && comment.slice(2).trim()) c.reason = comment.slice(2).trim();
-    dateChanges.push(c);
+    dateChanges.push({ ...c, legacy: true });
   });
+  // Date changes in the work log: `note moved  on <day>  by <who>  about <initiative> as "…"  phase <id> named "…"
+  //   from <dates>  to <dates>  [rescope]  ["why"]`.
+  tokenized.forEach((toks, ln) => {
+    if (toks[0]?.text !== 'note' || toks[0].quoted || toks[1]?.text !== 'moved' || toks[1].quoted) return;
+    const bad = (why: string) => diag(ln, `note moved: ${why}. Expected: note moved  on Dec 8 2026  phase <id>  from Nov 30 2026 .. Dec 18 2026  to Dec 7 2026 .. Jan 4 2027  "why"`, 'warning');
+    const c: Partial<DateChange> = { line: ln };
+    for (let i = 2; i < toks.length; i++) {
+      const t = toks[i]!;
+      const next = toks[i + 1];
+      const quoted = next?.quoted ? next.text : undefined;
+      if (t.quoted) { if (c.reason === undefined && t.text.trim()) c.reason = t.text.trim(); continue; }
+      if (t.text === 'on' || t.text === 'from' || t.text === 'to') {
+        const w = parseWhen(toks, i + 1, win);
+        if (typeof w === 'string') return bad(`"${t.text}": ${w}`);
+        if (t.text === 'on') c.on = w.start; else if (t.text === 'from') c.from = loggedSpan(w); else c.to = loggedSpan(w);
+        i = w.next - 1;
+      } else if ((t.text === 'by' || t.text === 'about' || t.text === 'phase') && next && !next.quoted) {
+        if (t.text === 'phase') c.id = next.text; else if (t.text === 'by') c.by = next.text; else c.about = next.text;
+        i++;
+      } else if (t.text === 'named' && quoted !== undefined) { if (quoted.trim()) c.name = quoted.trim(); i++; }
+      else if ((t.text === 'as' || t.text === 'context') && quoted !== undefined) i++;
+      else if (t.text === 'source' && quoted !== undefined) i += toks[i + 2]?.quoted ? 2 : 1;
+      else if (t.text === 'rescope') c.rescope = true;
+      else return bad(`didn't understand "${t.text}"`);
+    }
+    if (!c.id) return bad('needs the phase: phase <id>');
+    if (!c.from || !c.to) return bad('needs the dates: from <dates> to <dates>');
+    if (c.on === undefined) return bad('needs the day it was logged: on <day>');
+    dateChanges.push(c as DateChange);
+  });
+  dateChanges.sort((a, b) => a.line - b.line);
 
   return {
     text, lines, title, range, today: opts.today ?? today, yearStart, lanes, brand, rules, processName, usesProcess,

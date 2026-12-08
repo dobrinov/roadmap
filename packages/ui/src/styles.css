@@ -756,6 +756,12 @@ button.link.dl-copy { min-height: 20px; font-size: 12px; }
 .log-ask-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .log-ask-reason { width: 100%; font-size: 13px; }
 .log-ask-rescope { display: flex; align-items: center; gap: 6px; margin-top: -4px; }
+.log-ask-moves { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; max-height: min(52vh, 420px); overflow-y: auto; font-size: 13px; }
+.log-ask-moves s { color: var(--muted); }
+.log-ask-moves .rv-shift { margin-left: 4px; font-size: 12px; }
+.log-ask-why { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.log-ask-why .log-ask-reason { flex: 1; min-width: 0; }
+.log-ask-why label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 
 /* History: one quiet list, grouped by day. */
 .h-tabs { display: flex; gap: 16px; padding: 0 16px; border-bottom: 1px solid var(--line); position: sticky; top: 48px; z-index: 2; background: var(--bg); margin-bottom: 12px; }

@@ -105,7 +105,7 @@ export interface Team {
   ownRoles: boolean;
 }
 
-const LOG_HEADER = '// Work log. Delete a line to take it out.';
+export const LOG_HEADER = '// Work log. Delete a line to take it out.';
 
 /** Text inside `"…"` can't hold a straight quote or a line break. */
 const quotable = (s: string) => s.replace(/"/g, '\'').replace(/\s+/g, ' ').trim();
@@ -138,7 +138,8 @@ export function worklogLine(line: string): 'person' | 'role' | 'note' | 'sent' |
   if (!h || h.quoted) return null;
   if (h.text === 'person' && toks[1] && !toks[1].quoted && ID_RE.test(toks[1].text) && toks[2]?.quoted) return 'person';
   if (h.text === 'role' && toks[1]?.quoted && toks.length === 2) return 'role';
-  if (h.text === 'note' && toks[1] && !toks[1].quoted && (NOTE_KINDS as string[]).includes(toks[1].text)) return 'note';
+  // `note moved …` is a date change: a line of the log too, read by the parser into the plan's date changes.
+  if (h.text === 'note' && toks[1] && !toks[1].quoted && ((NOTE_KINDS as string[]).includes(toks[1].text) || toks[1].text === 'moved')) return 'note';
   if (h.text === 'sent' && toks[1]?.text === 'on' && !toks[1].quoted) return 'sent';
   return null;
 }
@@ -176,6 +177,7 @@ export function readNotes(doc: Doc): Note[] {
   doc.lines.forEach((l, line) => {
     if (worklogLine(l) !== 'note') return;
     const toks = tokenize(l);
+    if (toks[1]!.text === 'moved') return;
     let on: Day | undefined;
     const n: Partial<Note> = { kind: toks[1]!.text as NoteKind, line };
     for (let k = 2; k < toks.length; k++) {
@@ -322,7 +324,7 @@ export function setLead(doc: Doc, id: string, personId: string | null): string {
 }
 
 /** Appends lines to the log at the end of the file, under its header. */
-function appendToLog(text: string, line: string): string {
+export function appendToLog(text: string, line: string): string {
   const trimmed = text.replace(/\s+$/, '');
   return trimmed.includes(LOG_HEADER) ? `${trimmed}\n${line}\n` : `${trimmed}\n\n${LOG_HEADER}\n${line}\n`;
 }

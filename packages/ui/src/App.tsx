@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type Company, type Day, type Doc, type TeamRef, addInitiative, addVision, buildCompany, deleteInitiative, deleteItem, deleteVision, setItemLabel, renameVision, renameInitiative, moveVision, moveVisionBy, moveInitiative, moveInitiativeBy, moveItem, moveItemBy, setItemLane, setItemDates, addDependency, removeDependency, waitsOn, companyIssues, computeIssues, formatShort, insertItem,
   isSpacePath, itemTitle, parse, parseSpace, openBefore, replaceLines, setBlocked, setDone, setDoneWithBefore, setFixed, shiftItem,
-  setAudience, splitCompanyId, teamIdFor, docToday, type DateMove, type DateMoveNote, describeDateChange, findDateMoves, findNewItems, findNewlyDone, logDateChanges, mergeDateMoves, whatWaitsOn,
+  setAudience, splitCompanyId, teamIdFor, docToday, type DateMove, type DateLogNotes, describeDateChange, findDateMoves, findNewItems, findNewlyDone, logDateChanges, mergeDateMoves, whatWaitsOn,
 } from '@gantt/core';
 import { DoneAsk, LogAsk } from './LogAsk';
 import { Chart } from './Chart';
@@ -847,13 +847,15 @@ function Workspace({ platform }: { platform: Platform }) {
   /** The company view has only the chart. */
   const onChart = page === 'chart' || !!company;
   /** Answers the "log this?" question. */
-  const answerLog = async (log: boolean, note?: DateMoveNote) => {
+  const answerLog = async (log: boolean, note?: DateLogNotes) => {
     const ask = toLog;
     setToLog(null);
     if (!ask || !log) return;
     const cur = currentText(ask.path);
     if (cur === undefined) return;
-    const next = logDateChanges(cur, ask.moves, undefined, note);
+    // Logged by you, when you're in the team, like anything else in the log.
+    const by = meIn(readTeam(parse(cur)), settings?.yourName)?.id;
+    const next = logDateChanges(cur, ask.moves, undefined, { ...note, ...(by ? { by } : {}) });
     const n = ask.moves.length;
     if (next !== cur) await saveTo(ask.path, next, cur, { author: 'you', source: 'chart', message: `Logged ${n} date change${n === 1 ? '' : 's'}` });
   };

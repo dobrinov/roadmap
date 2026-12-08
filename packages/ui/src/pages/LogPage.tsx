@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  type Day, type Doc, type Issue, type WeekEntry, addNote, dayLabel, docToday, readNotes, readTeam, removeNote, setNote, weekEntries, weekLabel, weekOf,
+  type Day, type Doc, type Issue, type WeekEntry, addNote, dayLabel, docToday, readNotes, readTeam, removeNote, setDateChangeNote, setNote, weekEntries, weekLabel, weekOf,
 } from '@gantt/core';
 import type { Platform, Settings } from '../platform';
 import { Icon } from '../icons';
@@ -18,7 +18,7 @@ const FILTERS: Array<{ id: string; label: string; kinds: string[] | null }> = [
   { id: 'all', label: 'All', kinds: null },
   { id: 'delivered', label: 'Delivered', kinds: ['delivered'] },
   { id: 'problem', label: 'Problems & risks', kinds: ['problem', 'risk'] },
-  { id: 'timeline', label: 'Dates & milestones', kinds: ['moved', 'reached'] },
+  { id: 'timeline', label: 'Date changes', kinds: ['moved', 'reached'] },
   { id: 'decided', label: 'Decisions', kinds: ['decided'] },
 ];
 
@@ -77,7 +77,7 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
   const [filter, setFilter] = useState('all');
   const [aboutFilter, setAboutFilter] = useState('');
   const [allWeeks, setAllWeeks] = useState(false);
-  const [editing, setEditing] = useState<{ line: number; text: string; need: string; doing: string } | null>(null);
+  const [editing, setEditing] = useState<{ line: number; text: string; need: string; doing: string; rescope?: boolean } | null>(null);
 
   const notes = useMemo(() => readNotes(doc), [doc]);
   const topics = useMemo(() => {
@@ -110,24 +110,32 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
     const person = team.people.find((p) => p.id === e.by);
     const move = e.move;
     const note = e.noteLine !== undefined ? notes.find((n) => n.line === e.noteLine) : undefined;
-    const isEditing = note && editing?.line === note.line;
+    // A date change logged in the work log: its why and re-scope can be added or changed any time.
+    const change = e.kind === 'moved' && e.noteLine !== undefined ? doc.dateChanges.find((c) => c.line === e.noteLine) : undefined;
+    const line = note?.line ?? change?.line;
+    const isEditing = line !== undefined && editing?.line === line;
     return (
       <article key={e.key} className="log-entry">
-        {move ? <span className="avatar date-log" aria-hidden="true"><Icon name="calendar" size={15} /></span>
+        {move && !person ? <span className="avatar date-log" aria-hidden="true"><Icon name="calendar" size={15} /></span>
           : <Avatar person={person} name={nameOf(team, e.by) ?? '?'} photo={person ? photos[person.id] : undefined} />}
         <div className="log-entry-body">
           <div className="log-entry-head">
-            <b>{move ? 'Date log' : nameOf(team, e.by) ?? 'Someone'}</b>
-            <span className={`log-verb ${e.kind}`}>{e.kind === 'moved' ? 'a date moved' : e.kind === 'reached' ? 'milestone reached' : VERBS[e.kind]}</span>
-            {note && !isEditing && (
+            <b>{nameOf(team, e.by) ?? (move ? 'Date log' : 'Someone')}</b>
+            <span className={`log-verb ${e.kind}`}>{e.kind === 'moved' ? (e.by ? 'moved a date' : 'a date moved') : e.kind === 'reached' ? 'milestone reached' : VERBS[e.kind]}</span>
+            {line !== undefined && !isEditing && (
               <span className="log-acts">
-                {(note.kind === 'problem' || note.kind === 'risk') && (
+                {note && (note.kind === 'problem' || note.kind === 'risk') && (
                   <button className="link small" onClick={() => commit(setNote(doc, note.line, { ...note, resolved: !note.resolved }), note.resolved ? `Reopened a ${note.kind}` : `Marked a ${note.kind} resolved`)}>
                     {note.resolved ? 'Reopen' : 'Mark resolved'}
                   </button>
                 )}
-                <button className="icon-btn small" aria-label="Edit" data-tip="Edit" onClick={() => setEditing({ line: note.line, text: note.text, need: note.need ?? '', doing: note.doing ?? '' })}><Icon name="pencil" size={13} /></button>
-                <button className="icon-btn small" aria-label="Delete" data-tip="Delete" onClick={() => commit(removeNote(doc, note.line), 'Deleted a log entry')}><Icon name="trash" size={13} /></button>
+                {change && !change.reason && (
+                  <button className="link small" onClick={() => setEditing({ line: change.line, text: '', need: '', doing: '', rescope: !!change.rescope })}>Add why</button>
+                )}
+                <button className="icon-btn small" aria-label="Edit" data-tip="Edit" onClick={() => setEditing(note
+                  ? { line: note.line, text: note.text, need: note.need ?? '', doing: note.doing ?? '' }
+                  : { line: line!, text: change?.reason ?? '', need: '', doing: '', rescope: !!change?.rescope })}><Icon name="pencil" size={13} /></button>
+                <button className="icon-btn small" aria-label="Delete" data-tip="Delete" onClick={() => commit(removeNote(doc, line!), change ? 'Deleted a date change from the log' : 'Deleted a log entry')}><Icon name="trash" size={13} /></button>
               </span>
             )}
           </div>
@@ -139,7 +147,23 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
               <span className={`shift ${move.tone}`}>{move.shift}</span>
             </div>
           )}
-          {isEditing ? (
+          {isEditing && change ? (
+            <div className="log-edit">
+              <input aria-label="Why did it move?" placeholder="Why did it move?" maxLength={280} autoFocus value={editing.text}
+                onChange={(ev) => setEditing({ ...editing, text: ev.target.value })}
+                onKeyDown={(ev) => { if (ev.key === 'Enter') { commit(setDateChangeNote(doc, change.line, { reason: editing.text, rescope: editing.rescope }), 'Said why a date moved'); setEditing(null); } if (ev.key === 'Escape') setEditing(null); }} />
+              <label className="small muted row gap" title="The work itself changed, so an earlier or shorter phase isn’t shown as progress">
+                <input type="checkbox" checked={!!editing.rescope} onChange={(ev) => setEditing({ ...editing, rescope: ev.target.checked })} /> The scope changed (re-scope)
+              </label>
+              <div className="row gap">
+                <button className="small primary" onClick={() => {
+                  commit(setDateChangeNote(doc, change.line, { reason: editing.text, rescope: editing.rescope }), 'Said why a date moved');
+                  setEditing(null);
+                }}>Save</button>
+                <button className="small" onClick={() => setEditing(null)}>Cancel</button>
+              </div>
+            </div>
+          ) : isEditing && note ? (
             <div className="log-edit">
               <textarea aria-label="Text" rows={2} maxLength={280} value={editing.text} onChange={(ev) => setEditing({ ...editing, text: ev.target.value })} />
               {(note.kind === 'problem' || note.kind === 'risk') && <input aria-label="What we're doing about it" placeholder="What are we doing about it?" maxLength={140} value={editing.doing} onChange={(ev) => setEditing({ ...editing, doing: ev.target.value })} />}

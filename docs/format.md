@@ -199,21 +199,24 @@ The question names its item's id, so it stays with it wherever the line ends up 
 
 ### Logged date changes
 
-When a phase's dates change in the app (dragged, ±1w, or Claude moved it), you're asked whether to log the change, and you can say why it moved. A logged change is written at the end of the file, so a re-plan can be explained to stakeholders (goals, initiatives and phases you add in the app go above the log, so it stays last):
+When a phase's dates change in the app (dragged, ±1w, or Claude moved it), you're asked whether to log the changes. Each change can have its own reason and be marked a re-scope; both are optional, and you can add or change them later in the Log (**Add why**, or the pencil). A logged change is a `note moved` line in the work log, with the other notes, so a re-plan can be explained to stakeholders. In the Log it's a **Date change**, with who logged it:
 
 ```
-moved push-build  Nov 30 2026 .. Dec 18 2026  to  Dec 7 2026 .. ~Jan 4 2027  on Nov 28 2026  as "Push provisioning Build"  because "Apple asked for more screenshots"
-moved launch  Jan 15 2027  to  Jan 29 2027  on Dec 3 2026  // BaFin wants a second review
-moved beta  Jan 4 2027 .. Jan 29 2027  to  Jan 4 2027 .. Jan 15 2027  on Dec 3 2026  rescope  because "Dropped Wear OS"
+note moved  on Nov 28 2026  by maya  about push-provisioning as "Push provisioning"  phase push-build named "Push provisioning Build"  from Nov 30 2026 .. Dec 18 2026  to Dec 7 2026 .. ~Jan 4 2027  "Apple asked for more screenshots"
+note moved  on Dec 3 2026  phase beta  from Jan 4 2027 .. Jan 29 2027  to Jan 4 2027 .. Jan 15 2027  rescope  "Dropped Wear OS"
 ```
-
-After the day it was logged, a line can have:
 
 | Part | Meaning |
 |---|---|
-| `because "…"` | Why it moved. A `// comment` at the end of the line counts as the reason too, if there's no `because`. |
-| `as "…"` | The phase's name when it was logged, so renaming it later doesn't rewrite the log. The log then shows "Old name (now New name)". |
+| `on <day>` | The day it was logged. |
+| `by <id>` | Who logged it. |
+| `about <id> as "…"` | The initiative it was in, and its name then. |
+| `phase <id> named "…"` | The phase that moved, and its name when it was logged, so renaming it later doesn't rewrite the log. The log then shows "Old name (now New name)". |
+| `from <dates>  to <dates>` | Where it was, and where it moved to. |
 | `rescope` | The work itself changed (a scope cut or addition). The change is shown as a re-scope, never as good news. |
+| `"…"` | Why it moved. |
+
+Older plans kept these as `moved <id> <from> to <to> on <day>` lines under their own `// Log of date changes` header. They're still read, and the next time a change is logged they're moved into the work log as `note moved` lines.
 
 Dates keep their `~` (soft end) and `?` (tentative). A change is described by both ends: "1 week later", "Same start, ends 3 days earlier", "Starts 1 week later, ends 3 days later". Only a later end shows as a slip (red), and only a phase that moved earlier without getting shorter shows as good news (green).
 
@@ -250,7 +253,7 @@ sent  on Dec 4 2026  "Slot engine slips two weeks"  status slot-engine-rebuild w
 | `note <kind> on <date> …` | The work log. Kinds: `delivered`, `problem`, `risk` (might go wrong but hasn't yet), `happened`, `decided`. `by` is who logged it; `about <initiative id> as "Title"` ties it to an initiative (the title as it was, so a rename still reads), `goal <goal id> as "Title"` to a whole goal, or `topic "…"` for something not on the roadmap. Then the text in quotes. A problem can say `need "…"` (what would help, and from whom); a problem or a risk can say `doing "…"` (what we're doing about it) and `resolved` once it's sorted. Any note can carry `context "…"` (background for someone who wants to know more) and one or more `source "url" "label"` (the Slack thread, pull request or document it came from). |
 | `sent on <date> "Headline" status <initiative id> <on-track\|watch\|at-risk\|done> …` | A weekly update that was sent: its headline and each initiative's status, so the next update can say what changed. |
 
-`note` and `sent` lines live at the end of the file with the log of date changes. The weekly report (the Report page) shows each goal with a traffic light, from its initiatives' status and open problems and risks (hover the light for why), and under it the week's notes by initiative, with "Other" for notes about the whole goal and topics off the roadmap last; problems and risks stay in it until they're `resolved`. The weekly update is built from a week's notes, the date changes logged that week and the milestones marked done that fell in it; its draft stays on the computer it's written on until it's marked as sent. A plan can still have phases called `note`, `person` or `role`: those lines have dates after the word, so they're read as phases.
+`note` and `sent` lines (date changes included) live at the end of the file, in the work log. The weekly report (the Report page) shows each goal with a traffic light, from its initiatives' status and open problems and risks (hover the light for why), and under it the week's notes by initiative, with "Other" for notes about the whole goal and topics off the roadmap last; problems and risks stay in it until they're `resolved`. The weekly update is built from a week's notes, the date changes logged that week and the milestones marked done that fell in it; its draft stays on the computer it's written on until it's marked as sent. A plan can still have phases called `note`, `person` or `role`: those lines have dates after the word, so they're read as phases.
 
 ## What the app checks
 

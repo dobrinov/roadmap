@@ -111,10 +111,11 @@ export function weekEntries(doc: Doc, week: Day, end: Day = week + 6): WeekEntry
     if (!inWeek(c.on)) continue;
     const v = describeDateChange(doc, c);
     const it = doc.itemById.get(c.id);
+    const iniId = it?.initiativeId ?? (c.about && doc.initiatives.some((i) => i.id === c.about) ? c.about : undefined);
     out.push({
-      key: `moved:${c.on}:${c.id}`, kind: 'moved', on: c.on,
-      initiativeId: it?.initiativeId, initiativeName: iniName(it?.initiativeId),
-      text: c.reason ?? '', move: { what: v.title, from: v.from, to: v.to, shift: v.shift, tone: v.tone },
+      key: `moved:${c.on}:${c.id}:${c.line}`, kind: 'moved', on: c.on, by: c.by,
+      initiativeId: iniId, initiativeName: iniName(iniId),
+      text: c.reason ?? '', move: { what: v.title, from: v.from, to: v.to, shift: v.shift, tone: v.tone }, noteLine: c.line,
     });
   }
   // A milestone marked done whose date falls in the week.

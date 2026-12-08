@@ -327,7 +327,7 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
   for (const t of teams) {
     for (const c of t.doc?.dateChanges ?? []) {
       changeAt.set(out.length, { team: t.ref.id, line: c.line });
-      out.push(dateChangeLine({ ...c, id: `${t.ref.id}${SEP}${c.id}` }));
+      out.push(dateChangeLine({ ...c, about: undefined, id: `${t.ref.id}${SEP}${c.id}` }));
     }
   }
 

@@ -4,13 +4,16 @@ import { replaceLines } from './edit';
 import { ensureExplicitId } from './authoring';
 import { isEvent, itemTitle } from './checks';
 import type { DateChange, DateSpan, Doc, Item } from './types';
+import { LOG_HEADER, appendToLog } from './worklog';
 
 /**
- * The log of date changes.
+ * Date changes in the work log.
  *
- * When a phase's dates change, the app asks whether to log it. Each logged change is a `moved` line at the end of
- * the file: what moved, from when, to when, the day it was logged, the phase's name then and, optionally, why it
- * moved. Delete a line to take it out of the log.
+ * When a phase's dates change, the app asks whether to log it. Each logged change is a `note moved` line in the work
+ * log, with the other notes: the day it was logged, who logged it, the initiative, the phase and its name then, from
+ * when, to when and, optionally, why it moved (which can be added later). Delete a line to take it out of the log.
+ *
+ * Plans from before kept them as `moved` lines under their own header; logging a change moves those into the work log.
  */
 
 const HEADER = '// Log of date changes. Delete a line to take it out.';
@@ -31,13 +34,52 @@ function span(r: DateSpan): string {
 /** Text inside `"…"` can't hold a straight quote or a line break. */
 const quotable = (s: string) => s.replace(/"/g, '\'').replace(/\s+/g, ' ').trim();
 
-export function dateChangeLine(c: Pick<DateChange, 'id' | 'from' | 'to' | 'on' | 'reason' | 'rescope' | 'name'>): string {
-  const extra = [
+/** A date change as a line of the work log. */
+export function dateChangeLine(c: Pick<DateChange, 'id' | 'from' | 'to' | 'on' | 'reason' | 'rescope' | 'name' | 'by' | 'about'> & { aboutName?: string }): string {
+  return [
+    `note moved  on ${fullDate(c.on)}`,
+    c.by ? `by ${c.by}` : '',
+    c.about ? `about ${c.about}${c.aboutName ? ` as "${quotable(c.aboutName)}"` : ''}` : '',
+    `phase ${c.id}${c.name ? ` named "${quotable(c.name)}"` : ''}`,
+    `from ${span(c.from)}`,
+    `to ${span(c.to)}`,
     c.rescope ? 'rescope' : '',
-    c.name ? `as "${quotable(c.name)}"` : '',
-    c.reason && quotable(c.reason) ? `because "${quotable(c.reason)}"` : '',
-  ].filter(Boolean);
-  return [`moved ${c.id}  ${span(c.from)}  to  ${span(c.to)}  on ${fullDate(c.on)}`, ...extra].join('  ');
+    c.reason && quotable(c.reason) ? `"${quotable(c.reason)}"` : '',
+  ].filter(Boolean).join('  ');
+}
+
+/** A change's line written again, with what the doc knows of its initiative. */
+function lineFor(doc: Doc, c: Omit<DateChange, 'line'>): string {
+  const ini = c.about ? doc.initiatives.find((i) => i.id === c.about) : undefined;
+  const about = ini?.id ?? doc.itemById.get(c.id)?.initiativeId;
+  const aboutName = about ? doc.initiatives.find((i) => i.id === about)?.title : undefined;
+  return dateChangeLine({ ...c, ...(about ? { about } : {}), ...(aboutName ? { aboutName } : {}) });
+}
+
+/**
+ * Moves old `moved` lines into the work log as `note moved` lines, where they are, and takes out their header (or
+ * makes it the work log's, when there's no work log yet). Returns the text unchanged when there are none.
+ */
+export function migrateDateLog(text: string): string {
+  const doc = parse(text);
+  const old = doc.dateChanges.filter((c) => c.legacy);
+  if (!old.length) return text;
+  const edits = new Map<number, string | null>(old.map((c) => [c.line, lineFor(doc, c)]));
+  const hasLog = doc.lines.some((l) => l.trim() === LOG_HEADER);
+  doc.lines.forEach((l, i) => {
+    if (l.trim() === HEADER || l.trim() === OLD_HEADER) edits.set(i, hasLog ? null : LOG_HEADER);
+  });
+  return replaceLines(text, edits);
+}
+
+/** Changes why a logged change moved, and whether it was a re-scope: they can be added or changed any time. */
+export function setDateChangeNote(doc: Doc, line: number, note: DateMoveNote): string {
+  const c = doc.dateChanges.find((x) => x.line === line);
+  if (!c) return doc.text;
+  const { line: _l, legacy: _g, ...rest } = c;
+  const reason = note.reason?.trim();
+  const next = { ...rest, ...(reason ? { reason } : { reason: undefined }), rescope: !!note.rescope };
+  return replaceLines(doc.text, new Map([[line, lineFor(doc, next)]]));
 }
 
 /** A phase whose dates changed in an edit (not logged yet). */
@@ -51,6 +93,12 @@ export interface DateMove {
 export interface DateMoveNote {
   reason?: string;
   rescope?: boolean;
+}
+
+/** When logging: who logs, and a note for each move (by the phase's id), or one for all of them. */
+export interface DateLogNotes extends DateMoveNote {
+  by?: string;
+  each?: Record<string, DateMoveNote>;
 }
 
 /** An item's dates with the marks that matter in a log (only when set, so plain dates compare simply). */
@@ -119,27 +167,27 @@ const sameDates = (a: DateSpan, b: DateSpan) => a.start === b.start && a.end ===
  * logged that same day keeps a single line, from where it was first to where it is now, so a day of adjusting reads
  * as one change (and a phase moved back drops out). Returns the new text.
  */
-export function logDateChanges(text0: string, moves: DateMove[], today?: Day, note: DateMoveNote = {}): string {
-  let text = text0;
+export function logDateChanges(text0: string, moves: DateMove[], today?: Day, note: DateLogNotes = {}): string {
+  let text = migrateDateLog(text0);
   for (const m of moves) {
     let doc = parse(text);
     if (!doc.itemById.has(m.id)) continue;
     const on = today ?? docToday(doc);
     const e = ensureExplicitId(doc, m.id);
     if (e.text !== text) { text = e.text; doc = parse(text); }
+    const own = note.each?.[m.id] ?? note;
     const fresh: Omit<DateChange, 'line'> = {
       id: e.id, from: m.from, to: m.to, on, name: itemTitle(doc, doc.itemById.get(e.id)!),
-      ...(note.reason?.trim() ? { reason: note.reason.trim() } : {}), ...(note.rescope ? { rescope: true } : {}),
+      ...(own.reason?.trim() ? { reason: own.reason.trim() } : {}), ...(own.rescope ? { rescope: true } : {}),
+      ...(note.by ? { by: note.by } : {}),
     };
     const last = [...doc.dateChanges].reverse().find((c) => c.id === e.id);
     if (last && last.on === on) {
       const both = netted(last, fresh);
-      text = replaceLines(text, new Map([[last.line, sameDates(both.from, both.to) ? null : dateChangeLine(both)]]));
+      text = replaceLines(text, new Map([[last.line, sameDates(both.from, both.to) ? null : lineFor(doc, both)]]));
       continue;
     }
-    const line = dateChangeLine(fresh);
-    const trimmed = text.replace(/\s+$/, '');
-    text = doc.dateChanges.length || text.includes(HEADER) || text.includes(OLD_HEADER) ? `${trimmed}\n${line}\n` : `${trimmed}\n\n${HEADER}\n${line}\n`;
+    text = appendToLog(text, lineFor(doc, fresh));
   }
   return text;
 }
@@ -150,6 +198,7 @@ function netted(first: DateChange, next: Omit<DateChange, 'line'>): Omit<DateCha
   return {
     id: next.id, from: first.from, to: next.to, on: next.on, name: first.name ?? next.name,
     ...(reason ? { reason } : {}), ...(first.rescope || next.rescope ? { rescope: true } : {}),
+    ...(next.by ?? first.by ? { by: next.by ?? first.by } : {}),
   };
 }
 
