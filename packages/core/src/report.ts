@@ -228,27 +228,27 @@ function list(names: string[]): string {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
 }
 
-/** A line of the report as prose: what happened, then what we're doing about it and what we need. */
+/**
+ * A line of the report, short: its first sentence, and for a problem what we need. What we're doing about it and the
+ * rest stay behind the link.
+ */
 function itemProse(it: ReportItem): string {
-  const text = it.text.trim();
-  let head: string;
+  const first = sentence(bare(it.text));
   if (it.move) {
     const m = it.move;
-    head = m.tone === 'reached' ? `${m.what} reached ${m.to}.` : `${m.what} moved ${m.from ? `from ${m.from} ` : ''}to ${m.to}${m.shift ? ` (${m.shift.toLowerCase()})` : ''}.`;
-    if (text) head += ` ${sentence(text)}`;
-  } else if (it.kind === 'problem') head = `:warning: ${sentence(text)}${it.carried ? ' Still open.' : ''}`;
-  else if (it.kind === 'risk') head = `Risk: ${sentence(text)}${it.carried ? ' Still open.' : ''}`;
-  else if (it.kind === 'decided') head = `Decided: ${sentence(text)}`;
-  else head = sentence(text);
-  const doing = it.doing ? ` ${sentence(it.doing)}` : '';
-  const need = it.need ? ` *We need:* ${sentence(it.need)}` : '';
-  return `${head}${doing}${need}`;
+    return m.tone === 'reached' ? `${m.what} reached ${m.to}.` : `${m.what} moved ${m.from ? `from ${m.from} ` : ''}to ${m.to}${m.shift ? ` (${m.shift.toLowerCase()})` : ''}.`;
+  }
+  if (it.kind === 'problem') return `:warning: ${first}${it.need ? ` *Needs:* ${sentence(bare(it.need))}` : ''}`;
+  if (it.kind === 'risk') return `Risk: ${first}`;
+  if (it.kind === 'decided') return `Decided: ${first}`;
+  return first;
 }
 
 /**
  * The report for Slack, written like an update a person would post: a short opening on where the week went, then a
  * section per goal (its light as an emoji, its name in capitals) with a line per initiative, then the
- * smaller things off the roadmap. Goals with nothing logged get one line at the end. The context stays behind the link.
+ * smaller things off the roadmap. Goals with nothing logged get one line at the end. Short, for skimming: each line
+ * is its first sentence, and the link under the opening has the rest.
  */
 export function reportText(doc: Doc, report: GoalReport, opts: { link?: string } = {}): string {
   const size = (g: ReportGoal) => g.groups.reduce((n, x) => n + x.items.length, 0);
@@ -270,6 +270,7 @@ export function reportText(doc: Doc, report: GoalReport, opts: { link?: string }
     if (hot.length) open += ` Needs attention: ${list(hot.map((g) => `*${g.name}*`))}.`;
     out.push(open);
   }
+  if (opts.link) out.push(`Details: ${opts.link}`);
 
   // A section per goal: its light and name, then a line per initiative that starts with the initiative's name.
   const section = (g: ReportGoal) => {
@@ -291,6 +292,5 @@ export function reportText(doc: Doc, report: GoalReport, opts: { link?: string }
     }
   }
   if (quiet.length) out.push('', `_No update this week on ${list(quiet.map((g) => g.name))}._`);
-  if (opts.link) out.push('', `Details and context: ${opts.link}`);
   return out.join('\n');
 }

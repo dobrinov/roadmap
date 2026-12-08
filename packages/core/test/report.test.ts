@@ -121,10 +121,10 @@ describe('the report as Slack text', () => {
     expect(t.split('\n')[0]).toMatch(/^This week \(30 Nov – 6 Dec 2026\) was mostly \*/);
     expect(t).toContain('Needs attention:');
     expect(t).toContain(':red_circle: *CHEAPER LAST MILE*\n*Electric vans*: ');
-    expect(t).toContain('*Electric vans*: :warning: Lease approval stuck. Finance is away. Still open. Asked the CFO directly. *We need:* A yes from finance.');
+    expect(t).toContain('*Electric vans*: :warning: Lease approval stuck. *Needs:* A yes from finance.');
     expect(t).toContain('\nDecided: Weekend slots stay.');
-    expect(t).toContain('Risk: Peak may overload it. Load test on Friday.');
+    expect(t).toContain('*Slot engine*: Risk: Peak may overload it.\n');
     expect(t).toContain('Other smaller things:\n• *Hiring*: ');
-    expect(t.endsWith('Details and context: https://x/r')).toBe(true);
+    expect(t.split('\n')[1]).toBe('Details: https://x/r');
   });
 });
