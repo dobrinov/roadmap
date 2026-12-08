@@ -6,6 +6,14 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.43 — 2026-12-08
+
+- **A weekly report for leaders.** Log › Reports has a report for every week: each goal with a traffic light (hover it for why), and under it what each initiative delivered, its problems and risks with what you're doing about them, and the decisions. Open a line for its context and the Slack threads or pull requests it came from.
+- **Problems and risks stay until they're resolved.** They carry on into each week's report until you mark them resolved. A Monday's report runs on from the week before.
+- **Share it three ways.** As a picture of the overview, as text for Slack, or as a link that opens that week's report.
+- **Slack text that reads like a posted update.** A short opening on where the week went and what needs attention, a heading per goal, a bullet per initiative, and the smaller things last.
+- **Log risks, and what you're doing about them.** The log has a Risk kind, and any note can carry context and sources.
+
 ## 0.2.42 — 2026-12-04
 
 - **Read only stays the way you left it.** Turn Read only off and plans keep opening ready to edit, until you lock them again with Editing · Done or ⋯ › Read only.
