@@ -128,11 +128,11 @@ describe('parse', () => {
 
 describe('checks', () => {
   const issues = computeIssues(doc);
-  it('finds the overdue blocker, the buffer rule and the stale spike', () => {
+  it('finds the overdue blocker, the buffer rule, and late work that nothing waits on', () => {
     const kinds = countable(issues).map((i) => `${i.kind}:${i.itemId}`);
     expect(kinds).toContain('overdue:au-entity');
     expect(kinds).toContain('buffer:cards-ga');
-    expect(kinds).toContain('stale:push-prov');
+    expect(kinds).toContain('overdue:push-prov');
   });
   it('rolls status up to initiatives', () => {
     const ini = doc.initiatives.find((i) => i.title === 'AU/NZ region')!;

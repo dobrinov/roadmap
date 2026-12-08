@@ -254,7 +254,7 @@ sent  on Dec 4 2026  "Slot engine slips two weeks"  status slot-engine-rebuild w
 
 ## What the app checks
 
-- **Late:** an item past its end that isn't `done`. It's a warning when an external wait is late, or when something that hasn't started yet depends on it.
+- **Late:** an item past its end that isn't `done`, whether or not anything waits on it. It's a warning, drawn amber with how many days late it is; mark it done or give it more time.
 - **Dependency clash:** an item starts before something it waits on has finished. A milestone may be on the day the bar before it ends (a gate the day a build finishes). If what it waits on is marked `done` but its dates still overlap, that's a warning: change its dates to when it really finished.
 - **Agreed date at risk:** a `fixed` date that the work before it can no longer meet, followed along the whole chain of `after` links.
 - **Dependency loops:** items that wait on each other in a circle, shown as `A → B → A`.

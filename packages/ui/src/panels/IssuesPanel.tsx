@@ -121,12 +121,12 @@ export function IssuesPanel({ doc, issues, platform, path, text, connected, focu
                   <div className="row gap">
                     {i.itemId && <button className="small ghost" onClick={() => onSelect(i.itemId!)}>Show</button>}
                     {!i.itemId && i.initiativeId && <button className="small ghost" onClick={() => onSelect(`#${i.initiativeId}`)}>Show</button>}
-                    {i.kind === 'stale' && i.itemId && (
+                    {(i.kind === 'stale' || i.kind === 'overdue') && i.itemId && (
                       <>
-                        <button className="small" onClick={() => onApply(setDoneWithBefore(doc, i.itemId!), { author: 'you', source: 'issues', message: `Marked done: ${i.title.replace(/ is still open$/, '')}` })}>
+                        <button className="small" onClick={() => onApply(setDoneWithBefore(doc, i.itemId!), { author: 'you', source: 'issues', message: `Marked done: ${i.title.replace(/ is (still open|\d+ days? late)$/, '')}` })}>
                           {openBefore(doc, i.itemId).length ? `Mark done, with ${openBefore(doc, i.itemId).length} before it` : 'Mark done'}
                         </button>
-                        <button className="small" onClick={() => onApply(shiftItem(doc, i.itemId!, 0, 7).text, { author: 'you', source: 'issues', message: `Gave one more week: ${i.title.replace(/ is still open$/, '')}` })}>Give it a week</button>
+                        <button className="small" onClick={() => onApply(shiftItem(doc, i.itemId!, 0, 7).text, { author: 'you', source: 'issues', message: `Gave one more week: ${i.title.replace(/ is (still open|\d+ days? late)$/, '')}` })}>Give it a week</button>
                       </>
                     )}
                     {i.kind === 'freeze' && i.severity !== 'accepted' && i.itemId && (() => {

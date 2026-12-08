@@ -158,30 +158,20 @@ export function computeIssues(doc: Doc, today: Day = docToday(doc)): Issue[] {
 
   for (const it of doc.items) {
     if (it.done) continue;
-    const phase = doc.phaseById.get(it.phase);
     const late = isMilestone(doc, it) ? it.start < today : it.end < today;
     if (!late) continue;
     const deps = dependentsOf(doc, it.id).filter((d) => !d.done);
     const days = today - it.end;
     const title = name(it);
-    // Blocking: an external wait, or something still waiting to start on it.
-    const blocking = deps.filter((d) => d.start >= today);
-    if (blocking.length > 0 || phase?.anywhere) {
-      issues.push({
-        // Late is a warning (amber); red is kept for blocked work and broken commitments.
-        id: `overdue-${it.id}`, severity: 'warning', kind: 'overdue', itemId: it.id, initiativeId: it.initiativeId, line: it.line, days,
-        title: `${title} is ${days} day${days === 1 ? '' : 's'} late`,
-        detail: deps.length
-          ? `Due ${formatShort(it.end)} and still open. ${deps.map((d) => itemTitle(doc, d)).join(', ')} depend${deps.length === 1 ? 's' : ''} on it.`
-          : `Due ${formatShort(it.end)} and still open.`,
-      });
-    } else {
-      issues.push({
-        id: `stale-${it.id}`, severity: 'info', kind: 'stale', itemId: it.id, initiativeId: it.initiativeId, line: it.line,
-        title: `${title} is still open`,
-        detail: `Planned to end ${formatShort(it.end)}. Mark it done, or give it more time.`,
-      });
-    }
+    // Every open item past its end is late (amber), whether or not anything waits on it; red is kept for blocked
+    // work and broken commitments.
+    issues.push({
+      id: `overdue-${it.id}`, severity: 'warning', kind: 'overdue', itemId: it.id, initiativeId: it.initiativeId, line: it.line, days,
+      title: `${title} is ${days} day${days === 1 ? '' : 's'} late`,
+      detail: deps.length
+        ? `Due ${formatShort(it.end)} and still open. ${deps.map((d) => itemTitle(doc, d)).join(', ')} depend${deps.length === 1 ? 's' : ''} on it.`
+        : `Due ${formatShort(it.end)} and still open. Mark it done, or give it more time.`,
+    });
   }
 
   const loops = dependencyLoops(doc);
