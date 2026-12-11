@@ -1012,6 +1012,8 @@ button.link.strong { color: var(--text); font-weight: 600; }
 .log-verb.happened { color: #1d4ed8; } .log-verb.decided { color: #6d28d9; }
 .log-text-shown { font-size: 14px; line-height: 1.45; }
 .log-why { font-size: 13px; line-height: 1.45; color: var(--muted); }
+.text-link { color: inherit; text-decoration: underline; text-decoration-color: var(--faint, currentColor); text-underline-offset: 2px; overflow-wrap: anywhere; }
+.text-link:hover { text-decoration-color: currentColor; }
 .log-need { font-size: 13px; } .log-need b { color: var(--risk); }
 .log-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .about-chip { color: var(--text); font-weight: 600; background: var(--hover); border-radius: 6px; padding: 2px 8px; }

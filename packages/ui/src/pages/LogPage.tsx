@@ -4,6 +4,7 @@ import {
 } from '@gantt/core';
 import type { Platform, Settings } from '../platform';
 import { Icon } from '../icons';
+import { Linkify } from '../Linkify';
 import { Combobox, type ComboOption } from '../Combobox';
 import { LogDialog } from '../panels/LogDialog';
 import type { NoteKind } from '@gantt/core';
@@ -162,7 +163,7 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
               {m.move.from && <><s>{m.move.from}</s><span aria-hidden="true">→</span></>}
               <b>{m.move.to}</b>
               <span className={`shift ${m.move.tone}`}>{m.move.shift}</span>
-              {many && m.text && m.text !== g.reason && <span className="muted">· {m.text}</span>}
+              {many && m.text && m.text !== g.reason && <span className="muted">· <Linkify text={m.text} /></span>}
             </div>
           ))}
           {isEditing && change ? (
@@ -195,10 +196,10 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
               </div>
             </div>
           ) : (
-            g.reason && <p className={move ? 'log-why' : 'log-text-shown'}>{move && <span className="faint">Why: </span>}{g.reason}</p>
+            g.reason && <p className={move ? 'log-why' : 'log-text-shown'}>{move && <span className="faint">Why: </span>}<Linkify text={g.reason} /></p>
           )}
-          {e.doing && !isEditing && <p className="log-need"><b className="muted">Doing:</b> {e.doing}</p>}
-          {e.need && !isEditing && <p className="log-need"><b>Would help:</b> {e.need}</p>}
+          {e.doing && !isEditing && <p className="log-need"><b className="muted">Doing:</b> <Linkify text={e.doing} /></p>}
+          {e.need && !isEditing && <p className="log-need"><b>Would help:</b> <Linkify text={e.need} /></p>}
           <div className="log-meta">
             {e.initiativeName
               ? <><span>{e.kind === 'delivered' ? 'Moves forward' : e.kind === 'problem' || e.kind === 'risk' ? 'Affects' : move ? 'On' : 'About'}</span><span className="about-chip">{e.initiativeName}</span></>

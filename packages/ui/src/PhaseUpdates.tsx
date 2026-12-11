@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Doc, Item, NoteKind } from '@gantt/core';
 import { addNote, describeDateChange, docToday, formatShort, readNotes, readTeam } from '@gantt/core';
+import { Linkify } from './Linkify';
 import { Icon } from './icons';
 
 const KINDS: Array<[NoteKind, string]> = [['happened', 'Update'], ['delivered', 'Delivered'], ['problem', 'Problem'], ['risk', 'Risk'], ['decided', 'Decision']];
@@ -69,8 +70,8 @@ export function PhaseUpdates({ doc, it, me, commit, onOpenLog }: {
           <div key={f.key} className={`pc-update ${f.kind}${f.resolved ? ' resolved' : ''}`} title={full}>
             <span className="pc-update-icon"><Icon name={ICON[f.kind] ?? 'comment'} size={13} /></span>
             <div className="pc-update-body">
-              <span className="pc-update-text"><b>{LABEL[f.kind] ?? f.kind}</b> {f.text}</span>
-              {f.sub && <span className="pc-update-sub">{f.sub}</span>}
+              <span className="pc-update-text"><b>{LABEL[f.kind] ?? f.kind}</b> <Linkify text={f.text} /></span>
+              {f.sub && <span className="pc-update-sub"><Linkify text={f.sub} /></span>}
               <span className="pc-update-meta">{[nameOf(f.by), formatShort(f.on), f.resolved ? 'resolved' : null].filter(Boolean).join(' · ')}</span>
             </div>
           </div>
