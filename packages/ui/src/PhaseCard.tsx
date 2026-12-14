@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Day, Doc, Issue, Item, Phase } from '@gantt/core';
-import { docToday, earliestAfter, formatShort, isEvent, itemTitle, phaseColors, rippleDates, setDatesOf, setItemLabel } from '@gantt/core';
+import { docToday, earliestAfter, formatShort, isEvent, itemTitle, phaseColors, rippleDates, setDatesOf, setItemLabel, setItemPhase } from '@gantt/core';
 import { depTone, slackText } from './Marks';
 import { type Theme, themedColors } from './theme';
 import { Icon } from './icons';
@@ -59,6 +59,14 @@ export function PhaseCard({ doc, info, theme, grab, onClose, readOnly, onCommit,
   const canLink = !readOnly && !!onLink;
 
   const [renaming, setRenaming] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const typeRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!typing) return;
+    const close = (e: MouseEvent) => { if (!typeRef.current?.contains(e.target as Node)) setTyping(false); };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [typing]);
   const [more, setMore] = useState(false);
   const [linking, setLinking] = useState(false);
   const [dir, setDir] = useState<'after' | 'before'>('after');
@@ -121,7 +129,34 @@ export function PhaseCard({ doc, info, theme, grab, onClose, readOnly, onCommit,
               ? <span className="sw-ms" style={{ background: info.c.border, borderColor: info.c.border }} />
               : <span className={`sw-bar ${info.ph.style}`} style={{ background: info.c.fill, borderColor: info.c.border }} />}
             {/* Its name says the initiative unless it has a name of its own: then the initiative goes here. */}
-            <span className="ellipsis">{it.label && ini ? `${ini.title} · ${info.ph.name}` : info.ph.name}</span>
+            {it.label && ini && <span className="ellipsis">{ini.title} ·</span>}
+            {editable ? (
+              <span className="pc-type" ref={typeRef}>
+                <button className="pc-type-btn" aria-haspopup="menu" aria-expanded={typing} data-tip="Change the type" onClick={() => setTyping(!typing)}>
+                  <span className="ellipsis">{info.ph.name}</span><Icon name="chevron" size={10} style={{ transform: 'rotate(90deg)' }} />
+                </button>
+                {typing && (
+                  <div className="pc-menu pc-type-menu" role="menu" aria-label="Type" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setTyping(false); } }}>
+                    {doc.phases.map((p) => {
+                      const c = themedColors(phaseColors(p.color), theme);
+                      const on = p.id === it.phase;
+                      return (
+                        <button key={p.id} role="menuitemradio" aria-checked={on} autoFocus={on} onClick={() => {
+                          setTyping(false);
+                          if (!on) onCommit!(setItemPhase(doc, it.id, p.id), `${name} changed to ${p.name}`);
+                        }}>
+                          {p.style === 'milestone'
+                            ? <span className="sw-ms" style={{ background: c.border, borderColor: c.border }} />
+                            : <span className={`sw-bar ${p.style}`} style={{ background: c.fill, borderColor: c.border }} />}
+                          <span className="grow ellipsis">{p.name}</span>
+                          {on && <Icon name="check" size={13} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </span>
+            ) : <span className="ellipsis">{info.ph.name}</span>}
           </span>
           {renaming && onCommit ? (
             <input className="pc-title-input" autoFocus defaultValue={it.label ?? ''} placeholder={info.ph.name} aria-label="Name"

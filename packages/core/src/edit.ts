@@ -120,6 +120,33 @@ export function setReady(doc: Doc, id: string, ready: boolean): string {
   return replaceLines(d.text, new Map([[cur.line, rewriteWhen(d, cur, cur.start, cur.end, ready ? 'when ready' : undefined)]]));
 }
 
+/**
+ * Changes what kind of timeline an item is (its phase: Build, Beta, Launch…), keeping its dates. A bar that becomes a
+ * launch keeps its start; a launch that becomes a bar runs for three weeks from its day, and no longer happens "when
+ * ready" (only a launch can).
+ */
+export function setItemPhase(doc: Doc, id: string, phaseId: string): string {
+  const it = doc.itemById.get(id);
+  if (!it) throw new Error(`No item with id "${id}"`);
+  const to = doc.phaseById.get(phaseId);
+  if (!to) throw new Error(`No phase with id "${phaseId}"`);
+  if (it.phase === phaseId) return doc.text;
+  // Between a bar and a launch, the dates change shape first (on the line as it reads now), then the phase.
+  let d = doc;
+  const now = to.style === 'milestone';
+  if ((doc.phaseById.get(it.phase)?.style === 'milestone') !== now) {
+    const end = now ? it.start : it.start + 20;
+    const next = now && it.ready ? 'when ready' : formatWhen(doc, { ...it, phase: phaseId, form: now ? it.form : 'range' }, it.start, end);
+    d = parseDoc(replaceLines(doc.text, new Map([[it.line, rewriteWhen(doc, it, it.start, end, next)]])), { today: doc.today });
+  }
+  const line = d.lines[it.line]!;
+  const m = /^([ \t]*)(\S+)([ \t]*)/.exec(line);
+  if (!m || m[2] !== it.phase) throw new Error(`Can't find the phase of "${id}" on its line`);
+  // Keep the columns after it where they were, as long as there's room.
+  const pad = ' '.repeat(Math.max(1, m[3]!.length - (phaseId.length - it.phase.length)));
+  return replaceLines(d.text, new Map([[it.line, m[1]! + phaseId + (m[3] ? pad : '') + line.slice(m[0].length)]]));
+}
+
 export function setItemDates(doc: Doc, id: string, start: Day, end: Day): string {
   const it = doc.itemById.get(id);
   if (!it) throw new Error(`No item with id "${id}"`);

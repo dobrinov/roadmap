@@ -1010,7 +1010,7 @@ function Workspace({ platform }: { platform: Platform }) {
                 return it ? <PhaseUpdates doc={doc} it={it} me={meIn(readTeam(doc), settings?.yourName)?.id}
                   commit={editing ? (t, m) => change(t, m, () => it.id) : undefined} onOpenLog={() => { setLogTab('log'); setPage('log'); }} /> : null;
               },
-              ...(editing ? { onPhaseCommit: (t: string, m: string, id: string) => change(t, m, () => id), onPreview: setDatePreview } : {}),
+              ...(editing ? { onPhaseCommit: (t: string, m: string, id: string) => change(t, m, (d) => (d.itemById.has(id) ? id : d.items.find((x) => x.line === doc.itemById.get(id)?.line)?.id ?? null)), onPreview: setDatePreview } : {}),
               onIssueOptions: (i: { id: string }) => { setHealthFocus(i.id); setSide('health'); },
               onSelectInitiative: (id: string) => select(`#${id}`),
               onSelectVision: (id: string) => select(`@${id}`),
