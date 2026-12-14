@@ -462,14 +462,12 @@ button.pc-type-btn:hover { background: var(--hover); color: var(--text); }
 .label:hover .label-open, .label-open:focus-visible { opacity: 1; }
 .lanes-menu { position: relative; flex: none; }
 .lanes-btn.set, .lanes-btn[aria-expanded="true"] { opacity: 1; }
-.lanes-btn.warn { opacity: 1; color: var(--watch); background: var(--watch-soft); }
 .lanes-pop { position: absolute; z-index: 10; top: 28px; right: 0; width: 280px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 2px; white-space: normal; font-weight: 400; font-size: 13px; }
 .lanes-pop button { border: 0; background: transparent; min-height: 40px; padding: 6px 8px; border-radius: 6px; align-items: flex-start; text-align: left; gap: 8px; }
 .lanes-pop button > span:last-child { display: flex; flex-direction: column; gap: 2px; } .lanes-pop b { font-weight: 500; }
 .lanes-pop small { font-size: 12px; color: var(--muted); }
 .lanes-check { width: 12px; flex: none; padding-top: 3px; }
 .lanes-reset { color: var(--muted); border-top: 1px solid var(--grid) !important; border-radius: 0 !important; }
-.lanes-note { margin: 2px 6px 6px; font-size: 12px; color: var(--watch); }
 .label-open:hover { background: var(--hover, rgba(0,0,0,0.06)); color: var(--text); }
 .back-btn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; padding: 4px 8px 4px 4px; border-radius: 6px; }
 .back-btn:hover { color: var(--text); background: var(--hover, rgba(0,0,0,0.06)); }
@@ -952,7 +950,6 @@ button.board-card:focus-visible { outline: 2px solid var(--accent); outline-offs
 .board-flag { display: inline-flex; align-items: center; gap: 4px; cursor: help; }
 .info-dot { display: inline-flex; align-items: center; margin-left: 5px; color: var(--faint); cursor: help; vertical-align: -2px; }
 .info-dot:hover, .info-dot:focus-visible { color: var(--text); }
-.note-icon { cursor: help; }
 .board-chip { padding: 1px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; background: var(--hover); color: var(--muted); }
 .board-chip.ok { background: var(--ok-soft); color: var(--ok); } .board-chip.watch { background: var(--watch-soft); color: var(--watch); } .board-chip.risk { background: var(--risk-soft); color: var(--risk); }
 .board-card p.board-note { font-size: 12px; color: var(--text); background: var(--watch-soft); border-radius: 8px; padding: 6px 10px; }

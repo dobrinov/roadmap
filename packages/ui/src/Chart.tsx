@@ -1192,7 +1192,7 @@ export function Chart(props: ChartProps) {
 
 const LANE_CHOICES: Array<{ mode: LaneMode; name: string; hint: string }> = [
   { mode: 'auto', name: 'Auto', hint: 'One line, with extra lanes only where phases overlap' },
-  { mode: 'one', name: 'One line', hint: 'Everything on one line, even when phases overlap' },
+  { mode: 'one', name: 'One line', hint: 'One line, sharing a bar where phases match; extra lanes only where phases overlap' },
   { mode: 'split', name: 'A lane per phase', hint: 'Each phase on its own lane' },
 ];
 
@@ -1207,22 +1207,19 @@ function LanesMenu({ row, defaultMode, onLanes }: { row: Row; defaultMode: LaneM
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
   const info = row.lanes!;
-  // Assist: overlapping phases squeezed onto one line.
-  const squeezed = info.mode === 'one' && info.overlaps;
   const pick = (mode: LaneMode | null) => { setOpen(false); onLanes(row.initiativeId!, mode); };
   return (
     <div className="lanes-menu" ref={ref}>
-      <button className={`label-open lanes-btn${squeezed ? ' warn' : ''}${info.own ? ' set' : ''}`} aria-haspopup="menu" aria-expanded={open}
-        aria-label={`Lanes for ${row.title}`} data-tip={squeezed ? 'Phases overlap on one line · choose lanes' : 'Lanes'} onClick={() => setOpen(!open)}>
+      <button className={`label-open lanes-btn${info.own ? ' set' : ''}`} aria-haspopup="menu" aria-expanded={open}
+        aria-label={`Lanes for ${row.title}`} data-tip="Lanes" onClick={() => setOpen(!open)}>
         <Icon name="lanes" size={13} />
       </button>
       {open && (
         <div className="lanes-pop" role="menu" aria-label={`Lanes for ${row.title}`}>
-          {squeezed && <p className="lanes-note">Some phases overlap and are drawn over each other. Auto gives them their own lanes.</p>}
           {LANE_CHOICES.map((c) => (
             <button key={c.mode} role="menuitemradio" aria-checked={info.mode === c.mode} onClick={() => pick(c.mode)}>
               <span className="lanes-check">{info.mode === c.mode && <Icon name="check" size={12} />}</span>
-              <span><b>{c.name}{c.mode === 'auto' && info.overlaps && info.mode !== 'auto' ? ' (recommended)' : ''}</b><small>{c.hint}</small></span>
+              <span><b>{c.name}</b><small>{c.hint}</small></span>
             </button>
           ))}
           {info.own && (

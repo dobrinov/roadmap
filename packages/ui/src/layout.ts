@@ -85,7 +85,7 @@ export type Seg =
   | { kind: 'pill'; x: number; w: number; top: number; h: number; tone: Status['tone']; tip: string; pickId?: string }
   /** maybe: an undecided idea's rough window; window: a committed timeframe with no phases yet; track: the timeframe behind its phases. */
   | { kind: 'band'; x: number; w: number; top: number; h: number; label: string; tip: string; variant?: 'maybe' | 'window' | 'track' }
-  | { kind: 'note'; x: number; y: number; text: string; tone?: 'risk'; tip?: string; /** Shown as an icon, its words on hover. */ icon?: 'blocked' };
+  | { kind: 'note'; x: number; y: number; text: string; tone?: 'risk'; tip?: string };
 
 export interface Row {
   key: string;
@@ -642,7 +642,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
    * being drawn over each other. Returns the row's new height and each item's lane.
    */
   const LANE = zh(LANE_H);
-  const stack = (segs: Seg[], baseH: number, fixedLane?: (ids: string[]) => number | undefined): { segs: Seg[]; h: number; laneOf: Map<string, number> } => {
+  const stack = (segs: Seg[], baseH: number, fixedLane?: (ids: string[]) => number | undefined, roomForLabels = true): { segs: Seg[]; h: number; laneOf: Map<string, number> } => {
     type El = { start: number; end: number; ids: string[]; segs: Seg[] };
     const els: El[] = [];
     const tails = segs.filter((g): g is Extract<Seg, { kind: 'tail' }> => g.kind === 'tail');
@@ -652,8 +652,9 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         const tail = tails.find((t) => g.itemIds.includes(t.itemId));
         els.push({ start: g.x, end: g.x + g.w, ids: g.itemIds, segs: tail ? [g, tail] : [g] });
       } else if (g.kind === 'ms') {
-        // A launch may touch the end of the bar before it.
-        const label = g.showLabel ? 7 + (g.lead ?? 0) + g.label.length * 6.2 * k : 0;
+        // A launch may touch the end of the bar before it. Without room for labels, a crowded launch's
+        // label is shortened or left out (placeLabels) rather than moving it to a line of its own.
+        const label = g.showLabel && roomForLabels ? 7 + (g.lead ?? 0) + g.label.length * 6.2 * k : 0;
         els.push({ start: g.cx, end: g.cx + g.size / 2 + label, ids: [g.itemId], segs: [g] });
       }
     }
@@ -662,12 +663,13 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     const free = (l: number, a: number, b: number) => !(taken[l] ?? []).some(([x, y]) => a < y && x < b);
     const laneOf = new Map<string, number>();
     const out: Seg[] = segs.filter((g) => !placed.has(g));
-    // Work with a set line goes first; the rest takes the first line where it fits.
+    // Work with a set line goes first; the rest takes the first line where it fits. A set line that is
+    // already taken there gives way to the next free one below, so nothing is ever drawn over something else.
     const queue = els.map((e) => ({ e, want: fixedLane?.(e.ids) }))
       .sort((p, q) => Number(p.want === undefined) - Number(q.want === undefined) || p.e.start - q.e.start);
     for (const { e, want } of queue) {
       let lane = want ?? 0;
-      if (want === undefined) while (!free(lane, e.start, e.end)) lane++;
+      while (!free(lane, e.start, e.end)) lane++;
       (taken[lane] ??= []).push([e.start, e.end]);
       for (const id of e.ids) laneOf.set(id, lane);
       const dy = lane * LANE;
@@ -851,10 +853,9 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
           const ls = ids.map((id) => doc.itemById.get(id)?.lane).filter((n): n is number => !!n);
           return ls.length ? Math.min(...ls) - 1 : undefined;
         };
-        if (mode === 'one') {
-          if (ini.items.some((it) => it.lane)) ({ segs: isegs, h: ih, laneOf } = stack(flat, baseH, (ids) => pinned(ids) ?? 0));
-          else isegs = flat;
-        } else if (mode === 'auto') ({ segs: isegs, h: ih, laneOf } = stack(flat, baseH, pinned));
+        // One line and auto both add a line only where work would otherwise be drawn over other work;
+        // one line also shares a bar between phases of the same kind on the same dates.
+        if (mode === 'one' || mode === 'auto') ({ segs: isegs, h: ih, laneOf } = stack(flat, baseH, pinned, mode === 'auto'));
         else {
           // A lane for each phase, in the order they start; a launch joins the lane of what it follows.
           const bars = ini.items.filter((it) => visible(it) && !isMs(it)).sort((a, b) => a.start - b.start);
@@ -871,17 +872,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         const track = windowBand(ini, ih, 'track');
         if (track) isegs = [track, ...isegs];
       }
-      // Launch labels that fit, before the blocked note is placed after them.
+      // Launch labels that fit. A blocked initiative needs no mark of its own here: its work is red, and its name says why.
       isegs = placeLabels(isegs, k);
-      // A blocked initiative says why, in red, just after its last phase (in week view, on its own row).
-      if (ini.blocked && !ini.maybe) {
-        const ends = isegs.map((g) => (g.kind === 'bar' ? g.x + g.w : g.kind === 'ms' ? msRight(g, k) : g.kind === 'tail' ? g.x + g.w : 0));
-        const open = ini.items.filter((it) => visible(it) && !it.done);
-        // Far enough along that the link handle (just after the last phase) never sits on the note.
-        const x = isegs.length && !week ? Math.max(...ends) + 28 * k : open.length ? X(Math.min(...open.map((it) => it.start))) : X(today) + 12;
-        const reason = ini.blocked.reason || 'no reason given';
-        isegs = [...isegs, { kind: 'note', x, y: Math.min(ih, baseH) / 2 + 4 * k, text: 'Blocked', tone: 'risk', icon: 'blocked', tip: `${ini.title} is blocked: ${reason}` }];
-      }
       rows.push({
         key: `i:${ini.id}`, kind: 'initiative', depth: 1, y, h: ih, title: ini.title, description: ini.description, canToggle: false, expanded: false, undecided: !!ini.maybe, blocked: ini.blocked?.reason, lanes: lanesInfo,
         visionId: v.id, initiativeId: ini.id, ...initiativeProblems(ini), segs: isegs, line: ini.line,
@@ -943,7 +935,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         const y = r.y + g.cy - g.size / 2 - 1;
         obstacles.push({ x: g.cx - g.size / 2 - 1, y, w: g.size + 2, h: g.size + 2 });
         if (g.showLabel) obstacles.push({ x: msLabelX(g, k), y, w: msRight(g, k) - msLabelX(g, k), h: g.size + 2 });
-      } else if (g.kind === 'note') obstacles.push({ x: g.x, y: r.y + g.y - 11 * k, w: g.icon ? 18 * k : g.text.length * 6.2 * k, h: 14 * k });
+      } else if (g.kind === 'note') obstacles.push({ x: g.x, y: r.y + g.y - 11 * k, w: g.text.length * 6.2 * k, h: 14 * k });
     }
   }
   /** Between rows, and between the lines of a row with several: where a line can run along without crossing work. */

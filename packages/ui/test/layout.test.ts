@@ -51,7 +51,8 @@ describe('lanes', () => {
   it('follows the lane choice: one line, auto or a lane per phase', () => {
     const height = (src: string, title: string) => computeLayout(parse(src), expandedView(parse(src)), []).rows.find((r) => r.title === title)!;
     const one = height(`${SAMPLE_PLAN}\nlanes one`, 'NZ launch');
-    expect(one.h).toBe(36);
+    // Even on one line, phases that run at the same time are never drawn over each other.
+    expect(one.h).toBeGreaterThan(36);
     expect(one.lanes).toMatchObject({ mode: 'one', own: false, overlaps: true });
     const split = height(SAMPLE_PLAN.replace('## AU/NZ region', '## AU/NZ region  lanes split'), 'AU/NZ region');
     // Build, the wait and Beta each get a lane; the GA launch joins Beta's.
@@ -67,11 +68,11 @@ describe('blocked', () => {
     expect(spots).toEqual(['Company cards Build', 'Company cards UK/CA', 'Company cards in the EU']);
   });
 
-  it('marks a blocked initiative with a sign, the reason on hover', () => {
+  it('says why an initiative is blocked on its name, with no extra mark in the chart', () => {
     const l = computeLayout(doc, expandedView(doc), issues);
     const row = l.rows.find((r) => r.title === 'Vendor portal')!;
-    const note = row.segs.find((g) => g.kind === 'note') as { text: string; tone?: string; icon?: string; tip?: string } | undefined;
-    expect(note).toMatchObject({ icon: 'blocked', tone: 'risk', tip: "Vendor portal is blocked: Legal hasn't signed off the vendor terms" });
+    expect(row.blocked).toBe("Legal hasn't signed off the vendor terms");
+    expect(row.segs.some((g) => g.kind === 'note')).toBe(false);
   });
 
   it('fills a blocked initiative\'s open bars and milestones red, and everything waiting on it too, outlined dashed', () => {
@@ -130,7 +131,7 @@ describe('blocked', () => {
 });
 
 describe('launch labels', () => {
-  it('a link from a launch leaves from its diamond, not after its label, and a blocked note leaves room for the link handle', () => {
+  it('a link from a launch leaves from its diamond, not after its label', () => {
     const d = parse('plan "A"\ntoday 2026-11-27\n# V\n## One  blocked "why"\nbuild Dec 1 +2w one-build\nga Jan 20 one-ga after one-build\n## Two\nbuild Mar 1 +2w two-build after one-ga');
     const l = computeLayout(d, expandedView(d), computeIssues(d));
     const row = l.rows.find((r) => r.title === 'One')!;
@@ -141,8 +142,6 @@ describe('launch labels', () => {
     // From its right corner, in the room before its label: not from after the label.
     expect(Number(/^M([\d.]+)/.exec(dep.d)![1])).toBeLessThan(end - 20);
     expect(Number(/^M([\d.]+)/.exec(dep.d)![1])).toBeGreaterThan(ms.cx);
-    const note = row.segs.find((g) => g.kind === 'note') as { x: number };
-    expect(note.x).toBeGreaterThanOrEqual(end + 26);
   });
 });
 
@@ -423,6 +422,14 @@ describe('collapsed groups', () => {
     const line = (id: string) => Math.round((l.itemY.get(id)! - row.y - 18) / 28) + 1;
     expect([line('b'), line('w'), line('c')]).toEqual([1, 3, 1]);
     expect(row.lanes!.count).toBe(3);
+  });
+
+  it('moves a pinned phase down a line when its line is already taken there, instead of drawing it over', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbeta Jan 4 .. Feb 26  b  lane 2\nwait Jan 11 .. Jan 29  w  lane 2\nbuild Jan 18 .. Feb 5  c  lane 2\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const row = l.rows.find((r) => r.kind === 'initiative')!;
+    const line = (id: string) => Math.round((l.itemY.get(id)! - row.y - 18) / 28) + 1;
+    expect([line('b'), line('w'), line('c')]).toEqual([2, 3, 4]);
   });
 
   it('joins bars that touch, and caps a bar with the launch at its end', () => {
