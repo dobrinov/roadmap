@@ -1378,9 +1378,9 @@ function LaneTools({ row, geom, onRelane }: { row: Row; geom: { first: number; h
   const id = row.initiativeId!;
   const stop = (e: React.PointerEvent | React.MouseEvent) => e.stopPropagation();
   return (
-    <div className="lane-tools" onPointerDown={stop}>
+    <div className="lane-tools">
       {Array.from({ length: count + 1 }, (_, n) => (
-        <button key={`a${n}`} className="lane-add" style={{ top: geom.first + (n - 0.5) * geom.h }}
+        <button key={`a${n}`} className="lane-add" onPointerDown={stop} style={{ top: geom.first + (n - 0.5) * geom.h }}
           aria-label={`Add a line ${n === 0 ? 'above the first' : n === count ? 'below the last' : `between lines ${n} and ${n + 1}`} in ${row.title}`}
           data-tip={n === 0 ? 'Add a line above' : n === count ? 'Add a line below' : 'Add a line here'}
           onClick={(e) => { stop(e); onRelane(id, 'add', n); }}>
@@ -1388,7 +1388,7 @@ function LaneTools({ row, geom, onRelane }: { row: Row; geom: { first: number; h
         </button>
       ))}
       {count > 1 && used.map((u, n) => !u && (
-        <button key={`r${n}`} className="lane-remove" style={{ top: geom.first + n * geom.h }}
+        <button key={`r${n}`} className="lane-remove" onPointerDown={stop} style={{ top: geom.first + n * geom.h }}
           aria-label={`Remove empty line ${n + 1} from ${row.title}`} data-tip="Remove this empty line"
           onClick={(e) => { stop(e); onRelane(id, 'remove', n); }}>
           <Icon name="minus" size={10} strokeWidth={2.4} />
