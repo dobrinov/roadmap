@@ -272,7 +272,9 @@ export function goalReport(doc: Doc, week: Day, issues: Issue[] = [], end: Day =
   for (const h of homes) h.item = curate(h.item, cur);
   // Lines the review added: they aren't in the log, so the report is where they live.
   (cur?.added ?? []).forEach((a, i) => {
-    const home: Home = hasIni(a.about) ? { kind: 'initiative', id: a.about! } : hasGoal(a.about) ? { kind: 'goal', id: a.about! } : { kind: 'topic', name: 'Other' };
+    const home: Home = hasIni(a.about) ? { kind: 'initiative', id: a.about! } : hasGoal(a.about) ? { kind: 'goal', id: a.about! }
+      // Anything else names a topic of its own, such as Support; '-' leaves it under Other.
+      : { kind: 'topic', name: a.about && a.about !== '-' ? a.about : 'Other' };
     homes.push({ home, item: { key: `add:${i}`, ref: `add${i}`, kind: a.kind, text: a.text, on: Math.min(end, today), carried: false, sources: [], brief: true, added: i } });
   });
 

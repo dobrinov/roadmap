@@ -173,6 +173,10 @@ describe('the review', () => {
     expect(items.find((it) => it.added === 0)).toMatchObject({ text: 'Card designs signed off.', kind: 'delivered' });
     // The log still says what it said.
     expect(readNotes(d2).some((n) => n.text === wallet.text)).toBe(true);
+    // An added line can have a topic of its own, which reads as its area.
+    const d5 = parse(saveReview(d, { week: WEEK, statuses: {}, added: [{ kind: 'delivered', about: 'Support', text: 'Support can raise cases with the partner.' }] }));
+    expect(reviewFor(d5, WEEK)?.added).toEqual([{ kind: 'delivered', about: 'Support', text: 'Support can raise cases with the partner.' }]);
+    expect(reportBrief(goalReport(d5, WEEK, computeIssues(d5))).done.find((c) => c.item.added === 0)?.area).toBe('Support');
 
     const d3 = parse(saveReview(d, { week: WEEK, statuses: {}, pick: { [wallet.ref]: 'out' } }));
     const r3 = goalReport(d3, WEEK, computeIssues(d3));
