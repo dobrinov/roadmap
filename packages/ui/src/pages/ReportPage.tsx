@@ -4,6 +4,7 @@ import {
   type UpdateStatus,
   addSent, askWho, briefCounts, plainText, docToday, doneByArea, openFor, formatLong, goalReport, launchSnapshot, logOnlySummary, parse, periodOf, rangeLabel, reopenReport, reportBrief,
   reportPeriod, reportText, saveReview, shortDay,
+  areaOverview, workMoved, type AreaLine,
 } from '@gantt/core';
 import { Icon } from '../icons';
 import { Linkify, pasteLink } from '../Linkify';
@@ -77,6 +78,14 @@ const DONE_KINDS: Array<{ kind: NoteKind; label: string }> = [{ kind: 'delivered
 const WAY_KINDS: Array<{ kind: NoteKind; label: string }> = [
   { kind: 'problem', label: 'Blocked' }, { kind: 'risk', label: 'Risk' }, { kind: 'waiting', label: 'Waiting' }, { kind: 'unclear', label: 'Unclear' },
 ];
+const STATE_NAMES: Record<UpdateStatus, string> = { 'at-risk': 'At risk', watch: 'Watch', 'on-track': 'On track', done: 'Done' };
+/** A raised hand: what asks leaders for help, without the alarm of red. */
+const HelpIcon = () => (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M18 11V6a2 2 0 0 0-4 0v5" /><path d="M14 10V4a2 2 0 0 0-4 0v6" /><path d="M10 10.5V6a2 2 0 0 0-4 0v8" />
+    <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+  </svg>
+);
 const TAG: Record<string, { label: string; tone: string }> = {
   problem: { label: 'Blocked', tone: 'amber' }, risk: { label: 'Risk', tone: 'amber' }, waiting: { label: 'Waiting', tone: 'blue' }, unclear: { label: 'Unclear', tone: 'grey' },
 };
@@ -277,7 +286,7 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
   const helpCard = (c: Concern) => (
     <article className="rb-help" key={c.item.key}>
       <div className="rb-line">
-        <span className="rb-tags"><span className="rb-tag red">Needs your help</span><span className="rb-meta">{c.area}</span>{age(c)}</span>
+        <span className="rb-tags"><span className="rb-tag help"><HelpIcon />We need your help</span><span className="rb-meta">{c.area}</span>{age(c)}</span>
         {controls(c.item)}
       </div>
       <p className="rb-text"><Linkify text={c.item.text} /></p>
@@ -393,13 +402,24 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
     : [brief.help.length ? `${brief.help.length} ${brief.help.length === 1 ? 'needs' : 'need'} your help` : '',
       brief.fyi.length ? `${brief.fyi.length} to know about: ${list([...new Set(brief.fyi.map((c) => c.area))])}` : ''].filter(Boolean).join(' · ');
   const launchMoves = brief.dates.filter((d) => d.launchId);
-  const datesSummary = !brief.dates.length ? 'No dates changed'
+  const areaLines = areaOverview(report);
+  const moved = workMoved(report);
+  const areaRow = (a: AreaLine) => (
+    <div className="rb-area" key={a.id}>
+      <span className="rb-area-name">{a.name}</span>
+      <span className={`rb-state ${a.status}`}><span className="rb-state-dot" aria-hidden />{STATE_NAMES[a.status]}{a.confidence !== undefined && <span className="faint"> {a.confidence}%</span>}</span>
+      <span className="rb-area-next">{a.next ? <><b>{a.next.date}</b> <span className="faint">{a.next.title}</span></> : <span className="faint">None planned</span>}</span>
+      <span className="rb-area-why"><Linkify text={a.why} /></span>
+    </div>
+  );
+  const datesSummary = !brief.dates.length ? [brief.kept.length ? 'Every launch holds' : 'No dates changed', moved.length ? `${moved.length} phases of work moved` : ''].filter(Boolean).join(' · ')
     : [launchMoves.length ? launchMoves.map((d) => `${d.what} ${d.was} → ${d.now}`).join(' · ') : 'No launch moved',
-      brief.dates.length > launchMoves.length ? `${brief.dates.length - launchMoves.length} more for work the launches wait on` : ''].filter(Boolean).join('; ');
+      brief.dates.length > launchMoves.length ? `${brief.dates.length - launchMoves.length} more for work the launches wait on` : '',
+      brief.kept.length ? `${brief.kept.length} other launches hold` : '', moved.length ? `${moved.length} phases of work moved` : ''].filter(Boolean).join(' · ');
   /** Needs your help, in one line: where, and the ask. */
   const helpBrief = (c: Concern) => (
     <button key={c.item.key} className="rb-help-brief" onClick={() => setOpenSec((o) => ({ ...o, way: true }))} title="Show the details">
-      <span className="rb-tag red">Needs your help</span>
+      <span className="rb-tag help"><HelpIcon />We need your help</span>
       <span className="rb-help-brief-text"><b>{c.area}:</b> {plainText(c.item.need!)}{askWho(c.item) ? ` (${askWho(c.item)})` : ''}</span>
       {openFor(c) && <span className={`rb-age${c.days >= 7 ? ' long' : ''}`}>{openFor(c)}</span>}
     </button>
@@ -463,6 +483,13 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
           {reviewing && counts.length > 0 && <div className="rb-counts">{counts.map((c) => <span key={c} className={`rb-count${c.includes('help') ? ' red' : ''}`}>{c}</span>)}</div>}
         </section>
 
+        {areaLines.length > 0 && (
+          <section aria-label="Areas" className="rb-areas">
+            <div className="rb-area rb-area-head" aria-hidden><span>Area</span><span>State</span><span>Next launch</span><span>Where we are</span></div>
+            {areaLines.map(areaRow)}
+          </section>
+        )}
+
         <section aria-labelledby="rb-done">
           {head('done', 'What we did', doneSummary)}
           {opened('done') && <>
@@ -486,16 +513,24 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
         </section>
 
         <section aria-labelledby="rb-dates">
-          {head('dates', 'Dates that changed', datesSummary)}
+          {head('dates', 'Launch dates', datesSummary)}
           {opened('dates') && <>
-            {brief.dates.length || droppedDates.length ? (
+            {brief.dates.length || droppedDates.length || brief.kept.length ? (
               <table className="rb-table">
                 <thead><tr><th>What</th><th>Was</th><th>Now</th><th>Why</th></tr></thead>
-                <tbody>{brief.dates.map((d) => dateRow(d))}{droppedDates.map((d) => dateRow(d, true))}</tbody>
+                <tbody>
+                  {brief.dates.map((d) => dateRow(d))}{droppedDates.map((d) => dateRow(d, true))}
+                  {brief.kept.map((r) => <tr key={`kept:${r.id}`} className="rb-held"><td className="rb-what">{r.title}</td><td className="rb-was" /><td className="rb-now">{r.date}</td><td className="rb-why">Holds</td></tr>)}
+                </tbody>
               </table>
             ) : <p className="rb-empty">No dates changed.</p>}
-            {brief.kept.length > 0 && (
-              <p className="rb-kept">{brief.dates.length ? 'Every other launch keeps its date' : 'Every launch keeps its date'}: {brief.kept.map((r) => `${r.title} ${r.date}`).join(' · ')}.</p>
+            {moved.length > 0 && (
+              <div className="rb-moved">
+                <button className="link small" aria-expanded={!!openItem['work-moved']} onClick={() => toggle('work-moved')}>
+                  {moved.length === 1 ? '1 phase of work' : `${moved.length} phases of work`} also moved without moving a launch.
+                </button>
+                {openItem['work-moved'] && <ul className="rb-changes">{moved.map((m) => <li key={m.key}>{m.what}: {m.from && <><s>{m.from}</s> → </>}{m.to} <span className="faint">({m.shift.toLowerCase()})</span></li>)}</ul>}
+              </div>
             )}
           </>}
         </section>

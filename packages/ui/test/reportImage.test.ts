@@ -22,24 +22,23 @@ describe('the report as a picture', () => {
     expect(lines.join(' ')).toBe('The van maker now delivers in late February, not end of January, so the van pilot can’t start on 1 Feb.');
   });
 
-  it('is as short as the report: what we did, what is in the way, and the dates that changed', () => {
+  it('is as short as the report: the areas, what needs leaders, what we did, and every launch date', () => {
     const d = parse(PLAN);
     const svg = reportSvg(d, goalReport(d, d.today! - 2), { font: 'Inter' });
     expect(svg.startsWith('<svg')).toBe(true);
     expect(svg).toContain('30 Nov – 6 Dec 2026');
+    // Each area at a glance.
+    expect(svg).toContain('WHERE WE ARE');
+    expect(svg).toContain('Last mile');
     expect(svg).toContain('WHAT WE DID');
-    expect(svg).toContain('IN THE WAY');
-    // A blocker that asks for help says so, in red, with the ask.
-    expect(svg).toContain('Needs your help');
-    expect(svg).toContain('Electric vans');
+    // A blocker that asks for help says so, in amber, not red, with the ask.
+    expect(svg).toContain('WE NEED YOUR HELP · ELECTRIC VANS');
     expect(svg).toContain('Vans late &amp; over budget.');
     expect(svg).toContain('Ask: Approve the lease.');
-    expect(svg).toContain('#D92D20');
-    expect(svg).toContain('1 needs your help');
-    expect(svg).toContain('DATES THAT CHANGED');
-    expect(svg).toContain('No dates changed.');
-    // No areas or percentages.
-    expect(svg).not.toContain('% sure');
+    expect(svg).toContain('#FEF3C7');
+    expect(svg).not.toContain('#D92D20');
+    expect(svg).toContain('LAUNCH DATES');
+    expect(svg).toContain('No launch dates.');
     // The delivery off the roadmap stays in the log, and is counted.
     expect(svg).not.toContain('Security');
     expect(svg).toContain('1 more thing in the log.');

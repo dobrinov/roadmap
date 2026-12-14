@@ -784,3 +784,42 @@ export function reportText(doc: Doc, report: GoalReport, opts: { link?: string }
   // Linked words become Slack links.
   return slackLinks(out.join('\n'));
 }
+
+/** An area (a goal of the roadmap) at a glance: its light, how sure we are, its next launch and where it is. */
+export interface AreaLine {
+  id: string;
+  name: string;
+  status: UpdateStatus;
+  confidence?: number;
+  /** Where it is, in a sentence or two: the review's words for it, else why it has its light. */
+  why: string;
+  next?: { title: string; date: string };
+}
+
+const SEVERITY: UpdateStatus[] = ['at-risk', 'watch', 'on-track', 'done'];
+
+/** The areas the team works on, most at risk first, then least sure. */
+export function areaOverview(report: GoalReport): AreaLine[] {
+  return report.goals.filter((g) => g.onRoadmap).map((g) => {
+    const call = g.call ?? g.suggested;
+    const next = (g.launches ?? []).filter((l) => !l.done).sort((a, b) => a.day - b.day)[0];
+    return {
+      id: g.id, name: g.name, status: call?.status ?? 'on-track', why: call?.why ?? g.why,
+      ...(call?.confidence !== undefined ? { confidence: call.confidence } : {}),
+      ...(next ? { next: { title: next.title, date: next.date } } : {}),
+    };
+  }).sort((a, b) => SEVERITY.indexOf(a.status) - SEVERITY.indexOf(b.status) || (a.confidence ?? 100) - (b.confidence ?? 100));
+}
+
+/** Work whose dates moved in the week without moving a launch: every logged move, whatever the review kept. */
+export function workMoved(report: GoalReport): Array<{ key: string; what: string; from: string; to: string; shift: string }> {
+  const seen = new Set<string>();
+  const out: Array<{ key: string; what: string; from: string; to: string; shift: string }> = [];
+  const items = [...report.goals, ...report.offRoadmap].flatMap((g) => g.groups.flatMap((x) => x.items)).concat(report.logOnly.map((x) => x.item));
+  for (const it of items) {
+    if (!it.move || seen.has(it.key)) continue;
+    seen.add(it.key);
+    out.push({ key: it.key, what: it.move.what, from: it.move.from ?? '', to: it.move.to, shift: it.move.shift ?? '' });
+  }
+  return out;
+}

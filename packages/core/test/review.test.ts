@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addSent, asks, computeIssues, goalReport, inBrief, launchSnapshot, parse, readNotes, readReviews, readSent, releasePath, reportText,
-  areasToConfirm, reportBrief, confidenceDelta, releaseRows, reportSections, linkParts, plainText, slackLinks, reopenReport, reviewFor, saveReview, sentFor, weekEntries,
+  areasToConfirm, areaOverview, workMoved, reportBrief, confidenceDelta, releaseRows, reportSections, linkParts, plainText, slackLinks, reopenReport, reviewFor, saveReview, sentFor, weekEntries,
 } from '../src';
 
 const PLAN = `plan "Payments"
@@ -237,6 +237,18 @@ describe('the review', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.releases.map((x) => x.title)).toEqual(['Company cards', 'Employee cards']);
 
+  });
+
+  it('gives each area at a glance, most at risk first, and every move of work in the week', () => {
+    const r = goalReport(d, WEEK, computeIssues(d));
+    const areas = areaOverview(r);
+    expect(areas.length).toBe(r.goals.filter((g) => g.onRoadmap).length);
+    const rank = ['at-risk', 'watch', 'on-track', 'done'];
+    expect(areas.map((a) => rank.indexOf(a.status))).toEqual([...areas.map((a) => rank.indexOf(a.status))].sort((x, y) => x - y));
+    for (const a of areas) expect(a.why.length).toBeGreaterThan(0);
+    // The Payments LITE build moved on 8 Dec, inside the week; the moves on 14 Dec are next week's.
+    expect(workMoved(r).map((m) => m.what)).toContain('Payments LITE Build');
+    expect(workMoved(r).map((m) => m.what)).not.toContain('Apple Pay approval');
   });
 
   it('lets the review say what leaders are asked for', () => {
