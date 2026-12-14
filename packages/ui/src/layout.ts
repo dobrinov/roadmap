@@ -642,7 +642,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
    * being drawn over each other. Returns the row's new height and each item's lane.
    */
   const LANE = zh(LANE_H);
-  const stack = (segs: Seg[], baseH: number, fixedLane?: (ids: string[]) => number | undefined, roomForLabels = true): { segs: Seg[]; h: number; laneOf: Map<string, number> } => {
+  const stack = (segs: Seg[], baseH: number, fixedLane?: (ids: string[]) => number | undefined, hard?: (ids: string[]) => boolean): { segs: Seg[]; h: number; laneOf: Map<string, number> } => {
     type El = { start: number; end: number; ids: string[]; segs: Seg[] };
     const els: El[] = [];
     const tails = segs.filter((g): g is Extract<Seg, { kind: 'tail' }> => g.kind === 'tail');
@@ -652,9 +652,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         const tail = tails.find((t) => g.itemIds.includes(t.itemId));
         els.push({ start: g.x, end: g.x + g.w, ids: g.itemIds, segs: tail ? [g, tail] : [g] });
       } else if (g.kind === 'ms') {
-        // A launch may touch the end of the bar before it. Without room for labels, a crowded launch's
-        // label is shortened or left out (placeLabels) rather than moving it to a line of its own.
-        const label = g.showLabel && roomForLabels ? 7 + (g.lead ?? 0) + g.label.length * 6.2 * k : 0;
+        // A launch may touch the end of the bar before it.
+        const label = g.showLabel ? 7 + (g.lead ?? 0) + g.label.length * 6.2 * k : 0;
         els.push({ start: g.cx, end: g.cx + g.size / 2 + label, ids: [g.itemId], segs: [g] });
       }
     }
@@ -664,12 +663,13 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     const laneOf = new Map<string, number>();
     const out: Seg[] = segs.filter((g) => !placed.has(g));
     // Work with a set line goes first; the rest takes the first line where it fits. A set line that is
-    // already taken there gives way to the next free one below, so nothing is ever drawn over something else.
+    // already taken there gives way to the next free one below, so nothing is drawn over something else
+    // (only "one line" keeps the rest on its line on purpose: there the details are dropped).
     const queue = els.map((e) => ({ e, want: fixedLane?.(e.ids) }))
       .sort((p, q) => Number(p.want === undefined) - Number(q.want === undefined) || p.e.start - q.e.start);
     for (const { e, want } of queue) {
       let lane = want ?? 0;
-      while (!free(lane, e.start, e.end)) lane++;
+      if (!(want !== undefined && hard?.(e.ids))) while (!free(lane, e.start, e.end)) lane++;
       (taken[lane] ??= []).push([e.start, e.end]);
       for (const id of e.ids) laneOf.set(id, lane);
       const dy = lane * LANE;
@@ -853,9 +853,10 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
           const ls = ids.map((id) => doc.itemById.get(id)?.lane).filter((n): n is number => !!n);
           return ls.length ? Math.min(...ls) - 1 : undefined;
         };
-        // One line and auto both add a line only where work would otherwise be drawn over other work;
-        // one line also shares a bar between phases of the same kind on the same dates.
-        if (mode === 'one' || mode === 'auto') ({ segs: isegs, h: ih, laneOf } = stack(flat, baseH, pinned, mode === 'auto'));
+        if (mode === 'one') {
+          if (ini.items.some((it) => it.lane)) ({ segs: isegs, h: ih, laneOf } = stack(flat, baseH, (ids) => pinned(ids) ?? 0, (ids) => pinned(ids) === undefined));
+          else isegs = flat;
+        } else if (mode === 'auto') ({ segs: isegs, h: ih, laneOf } = stack(flat, baseH, pinned));
         else {
           // A lane for each phase, in the order they start; a launch joins the lane of what it follows.
           const bars = ini.items.filter((it) => visible(it) && !isMs(it)).sort((a, b) => a.start - b.start);

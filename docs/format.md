@@ -36,7 +36,7 @@ ga     Mar 1?             cards-ga    after cards-beta  fixed
 | `plan "Title"` | The plan's name. Older files start with `gantt "Title"`, which still works. |
 | `range Aug 2026 .. Mar 2027` | The months shown. Without it, the range fits the data. |
 | `today 2026-11-27` | Pins "today" (useful for reviews and tests). Normally the real date is used. |
-| `lanes auto` · `lanes one` · `lanes split` | How initiatives lay out their phases. `auto` (the default) uses one line and adds lanes only where phases overlap; `one` also shares one bar between phases of the same kind on the same dates, and still adds a lane where phases would otherwise be drawn over each other; `split` gives each phase its own lane. One initiative can differ: `## NZ launch  lanes split`. |
+| `lanes auto` · `lanes one` · `lanes split` | How initiatives lay out their phases. `auto` (the default) uses one line and adds lanes only where phases overlap; `one` keeps everything on one line; `split` gives each phase its own lane. One initiative can differ: `## NZ launch  lanes split`. |
 | `year starts Apr` | The month the financial year starts in. The Q view counts quarters from it (Q1 FY27 = Apr–Jun 2026). Without it, quarters follow the calendar year. Also allowed in a `.planspace`. |
 | `brand name "Acme"` · `brand logo "acme.svg"` · `brand accent #4F46E5` · `brand font "Inter"` | Branding used in the app, exports and presentations. The logo path is relative to the plan file. Light or dark is an app setting (Customise › App), not part of the plan. |
 | `rule buffer 2w before ga` | A check: warn when a `ga` item has less than two weeks of buffer after what precedes it. The buffer counts from the day it ends: a gate on May 11 and a launch on May 25 have 14 days, two weeks. |

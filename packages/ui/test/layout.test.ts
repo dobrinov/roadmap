@@ -51,8 +51,7 @@ describe('lanes', () => {
   it('follows the lane choice: one line, auto or a lane per phase', () => {
     const height = (src: string, title: string) => computeLayout(parse(src), expandedView(parse(src)), []).rows.find((r) => r.title === title)!;
     const one = height(`${SAMPLE_PLAN}\nlanes one`, 'NZ launch');
-    // Even on one line, phases that run at the same time are never drawn over each other.
-    expect(one.h).toBeGreaterThan(36);
+    expect(one.h).toBe(36);
     expect(one.lanes).toMatchObject({ mode: 'one', own: false, overlaps: true });
     const split = height(SAMPLE_PLAN.replace('## AU/NZ region', '## AU/NZ region  lanes split'), 'AU/NZ region');
     // Build, the wait and Beta each get a lane; the GA launch joins Beta's.
