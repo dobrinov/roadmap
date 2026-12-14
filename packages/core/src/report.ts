@@ -3,7 +3,10 @@ import type { Issue } from './checks';
 import { type Assessment, type WeekEntry, assessInitiative, bare, weekEntries, weekOf } from './weekly';
 import { MONTHS, ymd } from './dates';
 import { describeDateChange } from './changes';
-import { type Note, type NoteSource, isConcern, readNotes } from './worklog';
+import { slackLinks } from './links';
+import { type AreaCall, type Curation, type Note, CONFIDENCE_NEEDS_WHY, readSent, sentWeekOf, type NoteSource, type UpdateStatus, isConcern, readNotes, reportRef } from './worklog';
+import { type Ask, type Release, asks as asksOf, callsFor, inBrief, releasePath, releases as releasesOf, reviewedInitiatives, shortDay, suggestCall, worse } from './review';
+import { docToday } from './parse';
 import type { Doc } from './types';
 
 /**
@@ -34,6 +37,28 @@ export interface ReportItem {
   sources: NoteSource[];
   move?: WeekEntry['move'];
   noteLine?: number;
+  /** In the report for leaders; the rest stays in the log. */
+  brief: boolean;
+  /** What the person chose for it: always in the report, or the log only. Unset: the report decided. */
+  choice?: 'in' | 'out';
+  /** Its name in the review: what `say`, `keep` and `drop` refer to. */
+  ref: string;
+  /** What the log says, when the review put it in other words (then `text` is the review's). */
+  logged?: string;
+  /** Added in the review (its index there): it isn't in the log. */
+  added?: number;
+}
+
+/** An initiative's light in a report: the one chosen in the review, else the app's suggestion. */
+export interface InitiativeLine {
+  id: string;
+  name: string;
+  status: UpdateStatus;
+  chosen: boolean;
+  /** What leaders should hear, as written in the review. */
+  message?: string;
+  /** What the app suggests, and why. */
+  suggested: Assessment;
 }
 
 export interface ReportGroup {
@@ -58,6 +83,16 @@ export interface ReportGoal {
   why: string;
   groups: ReportGroup[];
   counts: Partial<Record<ReportKind, number>>;
+  /** Its initiatives that get a light (open work, or something logged), with the light. Empty for a topic. */
+  initiatives: InitiativeLine[];
+  /** A goal of the roadmap: what the reviewer confirmed for it (light, confidence, why), if they did. */
+  call?: AreaCall;
+  /** What the app suggests for it: the light from its initiatives, and a confidence (last week's, or one for the light). */
+  suggested?: AreaCall & { by?: 'agent' };
+  /** A goal's launches still to come: its own, and others' that count toward it too (`also`). */
+  launches?: Release[];
+  /** Its confidence in the reports posted before this week, oldest first (at most 8). */
+  history?: Array<{ week: Day; confidence: number; why?: string }>;
 }
 
 export interface GoalReport {
@@ -67,8 +102,29 @@ export interface GoalReport {
   end: Day;
   goals: ReportGoal[];
   offRoadmap: ReportGoal[];
-  /** Every phase and launch whose dates were changed in the week, biggest slips first. */
+  /** The date changes of work a launch waits on (later, not earlier), biggest slips first. A launch's own move is in its release. */
   dateChanges: ReportDateChange[];
+  /** The same date changes, one entry for each reason they share, so a slip with one cause reads as one line. */
+  dateGroups: DateGroup[];
+  /** What the review chose to say, add and leave out (from its `review` or `ready` line). */
+  curation: Curation;
+  /** Groups of date changes the review left out. */
+  droppedDates: DateGroup[];
+  /** Date changes left out: earlier, or of work no launch waits on. */
+  moreDates: number;
+  /** The last day its dates and releases look at: the day it was sent, today while next week is under way, else its Sunday. */
+  through: Day;
+  headline?: string;
+  summary?: string;
+  /** Marked as sent (on that day). */
+  sentOn?: Day;
+  /** The person has reviewed it: chosen lights, a headline or a summary. */
+  reviewed: boolean;
+  releases: Release[];
+  /** What needs leaders: open problems that say what would help. */
+  asks: Ask[];
+  /** What was logged and stays in the log, with where it would go. */
+  logOnly: Array<{ goal: string; item: ReportItem }>;
 }
 
 /** A phase's or launch's dates as they changed over the week: several changes to one are one, from first to last. */
@@ -91,20 +147,82 @@ export interface ReportDateChange {
   on: Day;
 }
 
+/** Date changes that moved for the same reason (or, without one, the same initiative's), told as one. */
+export interface DateGroup {
+  key: string;
+  /** Why they moved, as logged. */
+  reason?: string;
+  /** What moved, short: "Payments LITE: Spike and Build; Employee cards: Graph API". */
+  what: string;
+  /** "Up to 25 days later", or the one change's own words. */
+  shift: string;
+  tone: 'later' | 'earlier' | 'same';
+  changes: ReportDateChange[];
+  /** Its name in the review. */
+  ref: string;
+  /** The reason as logged, when the review put it in other words. */
+  logged?: string;
+}
+
+/** Groups date changes by the reason they give; ones without a reason, by their initiative. Biggest slips first. */
+export function dateGroups(changes: ReportDateChange[]): DateGroup[] {
+  const norm = (r: string) => r.trim().replace(/[.\s]+$/, '').toLowerCase();
+  const groups = new Map<string, ReportDateChange[]>();
+  for (const c of changes) {
+    const k = c.reason?.trim() ? `why:${norm(c.reason)}` : `ini:${c.initiative ?? c.title}`;
+    groups.set(k, [...(groups.get(k) ?? []), c]);
+  }
+  const span = (n: number) => (n % 7 === 0 ? `${n / 7} week${n === 7 ? '' : 's'}` : `${n} day${n === 1 ? '' : 's'}`);
+  const out: DateGroup[] = [];
+  for (const [key, cs] of groups) {
+    // "Payments LITE: Spike and Build": a phase named after its initiative is shown by the rest of its name.
+    const byIni = new Map<string, string[]>();
+    for (const c of cs) {
+      const ini = c.initiative ?? '';
+      const short = ini && c.title.startsWith(`${ini} `) ? c.title.slice(ini.length + 1) : c.title;
+      byIni.set(ini, [...(byIni.get(ini) ?? []), short]);
+    }
+    const what = [...byIni].map(([ini, names]) => (ini ? `${ini}: ${list(names)}` : list(names))).join('; ');
+    const later = cs.filter((c) => c.tone === 'later');
+    const most = Math.max(0, ...later.map((c) => c.days));
+    const tone = later.length ? 'later' : cs.some((c) => c.tone === 'earlier') ? 'earlier' : 'same';
+    const shift = cs.length === 1 ? cs[0]!.shift
+      : most > 0 ? `${later.some((c) => c.days !== most) || later.length < cs.length ? 'Up to ' : ''}${span(most)} later`
+        : tone === 'earlier' ? 'Earlier' : 'Reshaped';
+    out.push({ key, ref: reportRef(key), ...(cs[0]!.reason ? { reason: cs[0]!.reason } : {}), what, shift, tone, changes: cs });
+  }
+  return out.sort((a, b) => TONE_RANK[a.tone] - TONE_RANK[b.tone]
+    || Math.max(0, ...b.changes.map((c) => c.days)) - Math.max(0, ...a.changes.map((c) => c.days)));
+}
+
 const LIGHT_OF = { 'at-risk': 'red', watch: 'amber', 'on-track': 'green', done: 'green' } as const;
 const RANK: Record<Light, number> = { none: 0, green: 1, amber: 2, red: 3 };
 
-function itemOfEntry(e: WeekEntry): ReportItem {
+function itemOfEntry(e: WeekEntry, brief: boolean, choice?: 'in' | 'out'): ReportItem {
   return {
     key: e.key, kind: e.kind, text: e.text, on: e.on, carried: false, by: e.by, doing: e.doing, need: e.need,
-    context: e.context, sources: e.sources ?? [], move: e.move, noteLine: e.noteLine,
+    context: e.context, sources: e.sources ?? [], move: e.move, noteLine: e.noteLine, brief, ...(choice ? { choice } : {}), ref: reportRef(e.key),
   };
 }
 
-function itemOfNote(n: Note): ReportItem {
+function itemOfNote(n: Note, brief: boolean): ReportItem {
   return {
     key: `note:${n.on}:${n.kind}:${n.text.slice(0, 48)}`, kind: n.kind, text: n.text, on: n.on, carried: true, by: n.by,
-    doing: n.doing, need: n.need, context: n.context, sources: n.sources ?? [], noteLine: n.line,
+    doing: n.doing, need: n.need, context: n.context, sources: n.sources ?? [], noteLine: n.line, brief, ...(n.report ? { choice: n.report } : {}),
+    ref: reportRef(`note:${n.on}:${n.kind}:${n.text.slice(0, 48)}`),
+  };
+}
+
+/** The review's say on a line: in or out, and in its words. The log keeps what it says. */
+function curate(it: ReportItem, cur: Curation | undefined): ReportItem {
+  const pick = cur?.pick?.[it.ref];
+  const say = cur?.say?.[it.ref];
+  const need = cur?.need?.[it.ref];
+  return {
+    ...it,
+    ...(need ? { need } : {}),
+    ...(pick ? { brief: pick === 'in', choice: pick } : {}),
+    ...(say && say !== it.text ? { text: say, logged: it.text } : {}),
   };
 }
 
@@ -116,13 +234,20 @@ export function goalReport(doc: Doc, week: Day, issues: Issue[] = [], end: Day =
   const homes: Array<{ home: Home; item: ReportItem }> = [];
   const hasIni = (id?: string) => !!id && doc.initiatives.some((i) => i.id === id);
   const hasGoal = (id?: string) => !!id && doc.visions.some((v) => v.id === id);
+  const { review, sent, calls } = callsFor(doc, week);
+  const today = docToday(doc);
+  // Dates and releases are as of the day it was sent; while the next week is under way, as of today.
+  const through = sent && 'on' in review! ? Math.max(end, review.on) : today > end && today <= end + 7 ? today : end;
+  const path = releasePath(doc);
+  const notes = new Map(readNotes(doc).map((n) => [n.line, n] as const));
 
   for (const e of entries) {
     if (e.kind === 'happened' && !e.text.trim()) continue;
     const home: Home = e.initiativeId ? { kind: 'initiative', id: e.initiativeId }
       : e.goalId && hasGoal(e.goalId) ? { kind: 'goal', id: e.goalId }
       : { kind: 'topic', name: e.topic ?? e.initiativeName ?? 'Other' };
-    homes.push({ home, item: itemOfEntry(e) });
+    const note = e.kind !== 'moved' && e.noteLine !== undefined ? notes.get(e.noteLine) : undefined;
+    homes.push({ home, item: itemOfEntry(e, inBrief(doc, e, path, note), note?.report) });
   }
   // Problems and risks from earlier weeks that are still open.
   for (const n of readNotes(doc)) {
@@ -130,8 +255,17 @@ export function goalReport(doc: Doc, week: Day, issues: Issue[] = [], end: Day =
     const home: Home = hasIni(n.about) ? { kind: 'initiative', id: n.about! }
       : hasGoal(n.goal) && !n.about ? { kind: 'goal', id: n.goal! }
       : { kind: 'topic', name: n.topic ?? n.aboutName ?? 'Other' };
-    homes.push({ home, item: itemOfNote(n) });
+    const brief = n.report ? n.report === 'in' : home.kind !== 'topic' || !!n.need;
+    homes.push({ home, item: itemOfNote(n, brief) });
   }
+
+  const cur = review as Curation | undefined;
+  for (const h of homes) h.item = curate(h.item, cur);
+  // Lines the review added: they aren't in the log, so the report is where they live.
+  (cur?.added ?? []).forEach((a, i) => {
+    const home: Home = hasIni(a.about) ? { kind: 'initiative', id: a.about! } : hasGoal(a.about) ? { kind: 'goal', id: a.about! } : { kind: 'topic', name: 'Other' };
+    homes.push({ home, item: { key: `add:${i}`, ref: `add${i}`, kind: a.kind, text: a.text, on: Math.min(end, today), carried: false, sources: [], brief: true, added: i } });
+  });
 
   const order = (items: ReportItem[]) => [...items].sort((a, b) => REPORT_KINDS.indexOf(a.kind) - REPORT_KINDS.indexOf(b.kind) || a.on - b.on);
   const countOf = (groups: ReportGroup[]) => {
@@ -139,18 +273,45 @@ export function goalReport(doc: Doc, week: Day, issues: Issue[] = [], end: Day =
     for (const g of groups) for (const it of g.items) c[it.kind] = (c[it.kind] ?? 0) + 1;
     return c;
   };
+  const logOnly: GoalReport['logOnly'] = [];
+  const briefOf = (items: ReportItem[], goal: string) => items.filter((it) => (it.brief ? true : (logOnly.push({ goal, item: it }), false)));
 
+  const reviewed = new Set(reviewedInitiatives(doc, entries));
+  // Reports posted before this week, oldest first: where each area's confidence comes from.
+  const past = readSent(doc).filter((p) => sentWeekOf(p) < week).sort((a, b) => sentWeekOf(a) - sentWeekOf(b) || a.on - b.on);
   const goals: ReportGoal[] = doc.visions.map((v) => {
     const groups: ReportGroup[] = [];
+    const initiatives: InitiativeLine[] = [];
     for (const ini of v.initiatives) {
-      const items = homes.filter((h) => h.home.kind === 'initiative' && h.home.id === ini.id).map((h) => h.item);
+      let line: InitiativeLine | undefined;
+      if (reviewed.has(ini.id)) {
+        const suggested = suggestCall(doc, ini.id, entries, week, issues, end);
+        const call = calls[ini.id];
+        line = { id: ini.id, name: ini.title, status: call?.status ?? suggested.status, chosen: !!call, ...(call?.message ? { message: call.message } : {}), suggested };
+        initiatives.push(line);
+      }
+      const items = briefOf(homes.filter((h) => h.home.kind === 'initiative' && h.home.id === ini.id).map((h) => h.item), v.title);
       if (!items.length) continue;
-      groups.push({ id: ini.id, name: ini.title, initiativeId: ini.id, assessment: assessInitiative(doc, ini.id, entries, week, issues, end), items: order(items) });
+      const assessment = line ? { status: line.status, reason: line.message ?? line.suggested.reason } : assessInitiative(doc, ini.id, entries, week, issues, end);
+      groups.push({ id: ini.id, name: ini.title, initiativeId: ini.id, assessment, items: order(items) });
     }
-    const own = homes.filter((h) => h.home.kind === 'goal' && h.home.id === v.id).map((h) => h.item);
+    const own = briefOf(homes.filter((h) => h.home.kind === 'goal' && h.home.id === v.id).map((h) => h.item), v.title);
     if (own.length) groups.push({ id: 'other', name: 'Other', items: order(own) });
-    const { light, why } = goalLight(groups);
-    return { id: v.id, name: v.title, onRoadmap: true, light, why, groups, counts: countOf(groups) };
+    const derived = initiatives.length ? lightOf(initiatives, groups) : goalLight(groups);
+    const history = past.flatMap((p) => (p.areas?.[v.id] ? [{ week: sentWeekOf(p), confidence: p.areas[v.id]!.confidence, ...(p.areas[v.id]!.why ? { why: p.areas[v.id]!.why } : {}) }] : [])).slice(-8);
+    const suggestedStatus = STATUS_OF_LIGHT[derived.light];
+    const last = history.at(-1);
+    const fromAgent = cur?.suggest?.[v.id];
+    const suggested: AreaCall & { by?: 'agent' } = fromAgent ? { ...fromAgent, by: 'agent' } : {
+      status: suggestedStatus,
+      confidence: last && past.at(-1)?.areas?.[v.id]?.status === suggestedStatus ? last.confidence : CONFIDENCE_FOR[suggestedStatus],
+      ...(derived.why ? { why: derived.why } : {}),
+    };
+    const call = cur?.areas?.[v.id];
+    // The reviewer's light wins; its reason is theirs, below 70% at least.
+    const light = call ? LIGHT_OF_STATUS[call.status] : derived.light;
+    const why = call?.why ?? derived.why;
+    return { id: v.id, name: v.title, onRoadmap: true, light, why, groups, counts: countOf(groups), initiatives, ...(call ? { call } : {}), suggested, history };
   });
 
   // Topics with open problems first, then risks, then the rest, each in the order they were first logged.
@@ -161,12 +322,87 @@ export function goalReport(doc: Doc, week: Day, issues: Issue[] = [], end: Day =
   const topics = [...new Set(homes.filter((h) => h.home.kind === 'topic').map((h) => (h.home as { name: string }).name))]
     .map((name, i) => ({ name, i, w: weight(name) })).sort((a, b) => a.w - b.w || a.i - b.i).map((t) => t.name);
   const offRoadmap: ReportGoal[] = topics.map((name) => {
-    const items = homes.filter((h) => h.home.kind === 'topic' && h.home.name === name).map((h) => h.item);
-    const groups = [{ id: `topic:${name}`, name: '', items: order(items) }];
-    return { id: `topic:${name}`, name, onRoadmap: false, light: null, why: 'Not on the roadmap, so it has no traffic light.', groups, counts: countOf(groups) };
-  });
+    const items = briefOf(homes.filter((h) => h.home.kind === 'topic' && h.home.name === name).map((h) => h.item), name);
+    const groups = items.length ? [{ id: `topic:${name}`, name: '', items: order(items) }] : [];
+    return { id: `topic:${name}`, name, onRoadmap: false, light: null, why: 'Not on the roadmap, so it has no traffic light.', groups, counts: countOf(groups), initiatives: [] };
+  }).filter((t) => t.groups.length);
 
-  return { week, end, goals, offRoadmap, dateChanges: reportDateChanges(doc, week, end) };
+  const allDates = reportDateChanges(doc, week, through);
+  const releases = releasesOf(doc, issues, { week, from: week, until: through, calls, ...(cur?.releases ? { launchCalls: cur.releases } : {}) });
+  // Each goal's launches, its own and those that count toward it too; one in trouble elsewhere shows in its suggestion.
+  const RANK_OF: Record<UpdateStatus, number> = { 'at-risk': 0, watch: 1, 'on-track': 2, done: 3 };
+  for (const g of goals) {
+    g.launches = releases.filter((r) => !r.done && (r.goal === g.name || r.also?.includes(g.name)));
+    const borrowed = g.launches.filter((r) => r.also?.includes(g.name) && r.goal !== g.name);
+    const worst = borrowed.filter((r) => r.status !== 'done').sort((a, b) => RANK_OF[a.status] - RANK_OF[b.status])[0];
+    if (!worst || !g.suggested || g.suggested.by === 'agent' || RANK_OF[worst.status] >= RANK_OF[g.suggested.status]) continue;
+    g.suggested = { ...g.suggested, status: worst.status, confidence: Math.min(g.suggested.confidence, CONFIDENCE_FOR[worst.status]),
+      why: `${g.suggested.why ? `${g.suggested.why} ` : ''}${worst.title}: ${worst.why}` };
+    if (!g.call) g.light = LIGHT_OF[worst.status];
+  }
+  // A launch's own move shows with the releases; here, the work launches wait on.
+  const launches = new Set(releases.map((r) => r.id));
+  const idOf = (c: ReportDateChange) => c.key.slice(0, c.key.lastIndexOf(':'));
+  const onPath = allDates.filter((c) => path.has(idOf(c)) && !launches.has(idOf(c)) && c.tone !== 'earlier');
+  // One entry for each reason; the review can say it in other words or leave it out.
+  const groups = dateGroups(onPath).filter((g) => cur?.pick?.[g.ref] !== 'out')
+    .map((g) => { const say = cur?.say?.[g.ref]; return say && say !== g.reason ? { ...g, reason: say, ...(g.reason ? { logged: g.reason } : {}) } : g; });
+  const droppedDates = dateGroups(onPath).filter((g) => cur?.pick?.[g.ref] === 'out');
+  const dateChanges = groups.flatMap((g) => g.changes);
+  const rv = review as { headline?: string; summary?: string; on?: Day } | undefined;
+  return {
+    week, end, goals, offRoadmap, dateChanges, dateGroups: groups, droppedDates,
+    curation: { ...(cur?.areas ? { areas: cur.areas } : {}), ...(cur?.suggest ? { suggest: cur.suggest } : {}), ...(cur?.releases ? { releases: cur.releases } : {}), ...(cur?.say ? { say: cur.say } : {}), ...(cur?.need ? { need: cur.need } : {}), ...(cur?.pick ? { pick: cur.pick } : {}), ...(cur?.added ? { added: cur.added } : {}) }, moreDates: allDates.filter((c) => !launches.has(idOf(c))).length - dateChanges.length, through,
+    ...(rv?.headline ? { headline: rv.headline } : {}), ...(rv?.summary ? { summary: rv.summary } : {}),
+    ...(sent && rv?.on !== undefined ? { sentOn: rv.on } : {}),
+    reviewed: !!review && (Object.keys(calls).length > 0 || !!rv?.headline || !!rv?.summary),
+    releases,
+    asks: asksOf(doc, through).filter((a) => cur?.pick?.[a.ref] !== 'out').map((a) => {
+      const say = cur?.say?.[a.ref];
+      return say && say !== a.text ? { ...a, text: say, logged: a.text } : a;
+    }),
+    logOnly,
+  };
+}
+
+/** A reason as its first sentence, ending in a full stop. */
+const l1 = (s: string) => sentence(bare(s));
+const RANK_STATUS: Record<UpdateStatus, number> = { done: 0, 'on-track': 1, watch: 2, 'at-risk': 3 };
+const LIGHT_OF_STATUS: Record<UpdateStatus, Light> = { 'at-risk': 'red', watch: 'amber', 'on-track': 'green', done: 'green' };
+
+/** A goal's light from its initiatives' lights (the worst), and why: the lines of the initiatives that make it that colour. */
+function lightOf(lines: InitiativeLine[], groups: ReportGroup[]): { light: Light; why: string } {
+  const worst = lines.reduce<UpdateStatus>((w, l) => worse(w, l.status), 'done');
+  const light = LIGHT_OF_STATUS[worst];
+  if (light === 'green') {
+    const fromLog = groups.length ? goalLight(groups.filter((g) => !g.initiativeId)) : null;
+    if (fromLog && fromLog.light !== 'green' && fromLog.light !== 'none') return fromLog;
+    return { light, why: worst === 'done' ? 'All its work is done.' : 'Every initiative is on track.' };
+  }
+  // Initiatives with the same reason share one sentence ("A and B: waiting on Legal").
+  const byReason = new Map<string, string[]>();
+  for (const l of lines.filter((x) => x.status === worst)) {
+    const reason = l.message ?? l.suggested.reason;
+    byReason.set(reason, [...(byReason.get(reason) ?? []), l.name]);
+  }
+  const drivers = [...byReason].map(([reason, names]) => `${list(names)}: ${l1(reason)}`);
+  return { light, why: drivers.slice(0, 3).join(' ') + (drivers.length > 3 ? ` And ${drivers.length - 3} more.` : '') };
+}
+
+const STATUS_OF_LIGHT: Record<Light, UpdateStatus> = { red: 'at-risk', amber: 'watch', green: 'on-track', none: 'on-track' };
+/** A confidence to start from when there's no earlier one for the light. */
+const CONFIDENCE_FOR: Record<UpdateStatus, number> = { 'on-track': 90, done: 90, watch: 75, 'at-risk': 40 };
+
+/** Areas still to confirm before the report can be posted: no call, or under 70% without a reason. */
+export function areasToConfirm(report: GoalReport): ReportGoal[] {
+  return report.goals.filter((g) => !g.call || (g.call.confidence < CONFIDENCE_NEEDS_WHY && !g.call.why?.trim()));
+}
+
+/** How an area's confidence moved since the last posted report: "↓ 30", "no change", or null when there's none to compare. */
+export function confidenceDelta(g: ReportGoal): number | null {
+  const now = (g.call ?? g.suggested)?.confidence;
+  const last = g.history?.at(-1)?.confidence;
+  return now === undefined || last === undefined ? null : now - last;
 }
 
 const TONE_RANK = { later: 0, earlier: 1, same: 2 } as const;
@@ -275,6 +511,9 @@ export const LIGHT_NAMES: Record<Light | 'off', string> = { green: 'Green', ambe
 
 /** One line under a goal's name: the worst open thing, or else the first thing delivered. */
 export function goalSummary(g: ReportGoal): string {
+  // What the review says about its initiatives comes first: the line of the one in the worst state.
+  const said = [...g.initiatives].filter((l) => l.message).sort((a, b) => RANK_STATUS[b.status] - RANK_STATUS[a.status])[0];
+  if (said) return sentence(said.message!);
   const items = g.groups.flatMap((x) => x.items);
   const pick = items.find((i) => i.kind === 'problem' && i.need) ?? items.find((i) => i.kind === 'problem') ?? items.find((i) => i.kind === 'risk')
     ?? items.find((i) => i.kind === 'delivered') ?? items[0];
@@ -282,7 +521,6 @@ export function goalSummary(g: ReportGoal): string {
 }
 
 /** A goal's light as a Slack emoji. */
-const SLACK_LIGHT: Record<Light, string> = { red: ':red_circle:', amber: ':large_yellow_circle:', green: ':large_green_circle:', none: ':white_circle:' };
 
 /** A sentence: trimmed, with a full stop unless it already ends in punctuation. */
 function sentence(t: string): string {
@@ -311,55 +549,132 @@ function itemProse(it: ReportItem): string {
   return first;
 }
 
+const STATUS_EMOJI: Record<UpdateStatus, string> = { 'at-risk': ':red_circle:', watch: ':large_yellow_circle:', 'on-track': ':large_green_circle:', done: ':white_check_mark:' };
+
+/** "N more in the log": what the report leaves out. */
+export function logOnlySummary(report: GoalReport): string {
+  const n = report.logOnly.length + report.moreDates;
+  return n ? `${n} more thing${n === 1 ? '' : 's'} in the log.` : '';
+}
+
+/** Kinds that count as progress: something delivered, reached or decided, or that happened. */
+const PROGRESS: ReportKind[] = ['delivered', 'reached', 'decided', 'happened'];
+
+/** A concern in the report: a blocker or risk, in an area, and whether it's new since last week. */
+export interface Concern {
+  area: string;
+  item: ReportItem;
+  isNew: boolean;
+}
+
 /**
- * The report for Slack, written like an update a person would post: a short opening on where the week went, then a
- * section per goal (its light as an emoji, its name in capitals) with a line per initiative, then the
- * smaller things off the roadmap. Goals with nothing logged get one line at the end. Short, for skimming: each line
- * is its first sentence, and the link under the opening has the rest.
+ * The report as three questions leaders ask: what progressed in each area, what's new that is blocked, at risk or
+ * needs help, and whether release dates changed.
+ */
+export function reportSections(report: GoalReport): {
+  progress: Array<{ goal: ReportGoal; items: Array<{ name: string; item: ReportItem }> }>;
+  concerns: Concern[];
+  /** Releases whose date changed, or that aren't on track. */
+  changed: Release[];
+  /** The rest: on track, same date. */
+  unchanged: Release[];
+} {
+  const named = (g: ReportGoal) => g.groups.flatMap((grp) => grp.items.map((item) => ({ name: grp.name && grp.id !== 'other' ? grp.name : g.name, item })));
+  const progress = report.goals.map((goal) => ({ goal, items: named(goal).filter((x) => PROGRESS.includes(x.item.kind)) }));
+  const concerns = [...report.goals, ...report.offRoadmap].flatMap((g) => named(g).filter((x) => x.item.kind === 'problem' || x.item.kind === 'risk')
+    .map((x) => ({ area: x.name, item: x.item, isNew: !x.item.carried })));
+  // New first; blockers before risks; ones that need help before the rest.
+  concerns.sort((a, b) => Number(b.isNew) - Number(a.isNew) || Number(b.item.kind === 'problem') - Number(a.item.kind === 'problem') || Number(!!b.item.need) - Number(!!a.item.need));
+  // A release gets its own line when its date changed, or when it isn't on track: leaders should hear why.
+  const said = (r: Release) => r.was !== undefined || !!r.isNew || r.status === 'at-risk' || r.status === 'watch';
+  const changed = report.releases.filter(said);
+  const unchanged = report.releases.filter((r) => !said(r));
+  return { progress, concerns, changed, unchanged };
+}
+
+/** Releases that say the same thing (light, date change, why) as one row: four launches waiting on one approval read once. */
+export interface ReleaseRow {
+  status: UpdateStatus;
+  releases: Release[];
+  why: string;
+  /** What happened to the dates: "14 Dec → 1 Feb (7 weeks later)", or "no change" for launches that kept theirs. */
+  change: string;
+  /** "BECS AU/NZ 1 Feb, Employee cards 24 Feb": the launches, each with its date when it kept it. */
+  what: string;
+}
+export function releaseRows(rs: Release[]): ReleaseRow[] {
+  const rows: ReleaseRow[] = [];
+  for (const r of rs) {
+    const moved = r.was !== undefined;
+    const change = moved ? `${shortDay(r.was!)} → ${r.date} (${r.shift})` : r.isNew ? 'new' : 'no change';
+    const row = rows.find((x) => x.status === r.status && x.why === r.why && x.change === change && (!moved || x.releases.length === 0));
+    if (row) row.releases.push(r); else rows.push({ status: r.status, releases: [r], why: r.why, change, what: '' });
+  }
+  for (const row of rows) {
+    const dated = (r: Release) => `${r.done ? 'launched ' : ''}${r.date}`;
+    const oneDate = new Set(row.releases.map(dated)).size === 1;
+    row.what = row.change.includes('→') ? row.releases.map((r) => r.title).join(', ')
+      : oneDate ? `${row.releases.map((r) => r.title).join(', ')} ${dated(row.releases[0]!)}`
+      : row.releases.map((r) => `${r.title} ${dated(r)}`).join(', ');
+  }
+  // Most urgent first.
+  const rank: Record<UpdateStatus, number> = { 'at-risk': 0, watch: 1, 'on-track': 2, done: 3 };
+  return rows.sort((a, b) => rank[a.status] - rank[b.status] || a.releases[0]!.day - b.releases[0]!.day);
+}
+
+/** "Matching & Request paperwork: build done; Billing: direct debit billing live", or that nothing was logged. */
+export function progressLine(items: Array<{ name: string; item: ReportItem }>, shown = 2): string {
+  if (!items.length) return 'No progress logged this week.';
+  const lines = items.slice(0, shown).map((x) => `${x.name}: ${itemProse(x.item).replace(/^Decided: /, 'decided: ')}`);
+  return lines.join(' ') + (items.length > shown ? ` And ${items.length - shown} more.` : '');
+}
+
+const LIGHT_EMOJI: Record<Light, string> = { red: ':red_circle:', amber: ':large_yellow_circle:', green: ':large_green_circle:', none: ':white_circle:' };
+
+/**
+ * The report as a Slack message, answering three questions: progress in each area, risks, blockers and help needed,
+ * and changes to the release schedule. The rest is behind the link.
  */
 export function reportText(doc: Doc, report: GoalReport, opts: { link?: string } = {}): string {
-  const size = (g: ReportGoal) => g.groups.reduce((n, x) => n + x.items.length, 0);
-  const logged = report.goals.filter((g) => g.groups.length);
-  const quiet = report.goals.filter((g) => !g.groups.length);
-  const all = [...logged, ...report.offRoadmap];
-  const out: string[] = [];
-
-  // The opening: where most of the week went, and what needs attention.
-  const busiest = [...all].sort((a, b) => size(b) - size(a)).filter((g) => size(g) > 0);
-  const top = busiest.slice(0, 2).map((g) => `*${g.name}*`);
-  const rest = busiest.slice(2, 4).map((g) => g.name);
-  const when = rangeLabel(report.week, report.end);
-  if (!top.length) out.push(`Nothing was logged for ${when}.`);
-  else {
-    let open = `This week (${when}) was mostly ${list(top)}`;
-    open += rest.length ? `. ${list(rest)} took most of what was left.` : '.';
-    const hot = logged.filter((g) => g.light === 'red' || g.light === 'amber');
-    if (hot.length) open += ` Needs attention: ${list(hot.map((g) => `*${g.name}*`))}.`;
-    out.push(open);
-  }
-  const dates = dateChangesSummary(report.dateChanges ?? []);
-  if (dates) out.push(dates);
+  const out: string[] = [`*${doc.title ?? 'Plan'} · Weekly report · ${rangeLabel(report.week, report.end)}*`];
+  if (report.headline) out.push('', `*${report.headline}*`);
+  if (report.summary) out.push(report.summary);
   if (opts.link) out.push(`Details: ${opts.link}`);
+  const { progress, concerns, changed, unchanged } = reportSections(report);
 
-  // A section per goal: its light and name, then a line per initiative that starts with the initiative's name.
-  const section = (g: ReportGoal) => {
-    out.push('', `${SLACK_LIGHT[g.light ?? 'none']} *${g.name.toUpperCase()}*`);
-    for (const grp of g.groups) {
-      const lines = grp.items.map(itemProse).filter(Boolean);
-      if (!lines.length) continue;
-      if (grp.name && grp.id !== 'other') out.push(`*${grp.name}*: ${lines.join(' ')}`);
-      else for (const l of lines) out.push(l);
-    }
-  };
-  logged.forEach(section);
+  out.push('', '*AREAS*');
+  for (const { goal, items } of progress) {
+    const c = goal.call ?? goal.suggested;
+    const d = confidenceDelta(goal);
+    const sure = c ? ` · ${c.confidence}% sure${d ? ` (${d > 0 ? '↑' : '↓'} ${Math.abs(d)})` : ''}` : '';
+    const why = c?.why && (goal.call || c.confidence < CONFIDENCE_NEEDS_WHY) ? ` ${sentence(c.why)}` : '';
+    // An area with a reason and nothing delivered says just the reason.
+    out.push(`${LIGHT_EMOJI[goal.light ?? 'none']} *${goal.name}*${sure}:${why}${items.length ? ` _Progress:_ ${progressLine(items)}` : why ? '' : ' No progress logged this week.'}`);
+  }
 
-  if (report.offRoadmap.length) {
-    out.push('', 'Other smaller things:');
-    for (const t of report.offRoadmap) {
-      const lines = t.groups.flatMap((x) => x.items).map(itemProse).filter(Boolean);
-      if (lines.length) out.push(`• *${t.name}*: ${lines.join(' ')}`);
+  out.push('', '*RISKS, BLOCKERS AND HELP NEEDED*');
+  const concernLine = (c: Concern) => `• *${c.area}* · ${c.item.kind === 'problem' ? 'Blocked' : 'Risk'}: ${sentence(bare(c.item.text))}${c.item.need ? ` *Help needed:* ${sentence(bare(c.item.need))}` : ''}${c.isNew ? '' : ` _(since ${shortDay(c.item.on)})_`}`;
+  const fresh = concerns.filter((c) => c.isNew);
+  const still = concerns.filter((c) => !c.isNew);
+  out.push(fresh.length ? '_New this week:_' : 'Nothing new blocked or at risk this week.', ...fresh.map(concernLine));
+  if (still.length) out.push('_Still open:_', ...still.map(concernLine));
+
+  out.push('', '*RELEASE SCHEDULE*');
+  if (!report.releases.some((r) => r.was !== undefined || r.isNew)) out.push('No release dates changed.');
+  for (const row of releaseRows(changed)) {
+    out.push(`${STATUS_EMOJI[row.status]} *${row.what}*: ${row.change}. ${sentence(row.why)}`);
+  }
+  if (unchanged.length) out.push(`On track, no change: ${unchanged.map((r) => `${r.title} ${r.done ? `launched ${r.date}` : r.date}`).join(', ')}.`);
+  const groups = report.dateGroups ?? dateGroups(report.dateChanges);
+  if (groups.length) {
+    out.push('_Work the releases wait on:_');
+    for (const g of groups) {
+      const when = g.changes.length === 1 ? ` (${g.changes[0]!.from} → ${g.changes[0]!.to})` : '';
+      out.push(`• *${g.what}*: ${g.shift.toLowerCase()}${when}${g.reason ? `. ${sentence(g.reason)}` : '.'}`);
     }
   }
-  if (quiet.length) out.push('', `_No update this week on ${list(quiet.map((g) => g.name))}._`);
-  return out.join('\n');
+  const more = logOnlySummary(report);
+  if (more) out.push('', `_${more}${opts.link ? ' See the link above.' : ''}_`);
+  // Linked words become Slack links.
+  return slackLinks(out.join('\n'));
 }

@@ -45,6 +45,8 @@ export interface Item {
   by?: string;
   /** The line it is drawn on inside its initiative (1 = top), when someone placed it there. */
   lane?: number;
+  /** `also <goal id>…`: goals it counts toward besides its own (a launch under Cards that is APAC's too). */
+  also?: string[];
   after: string[];
   done: boolean;
   /** A date agreed by all stakeholders (`fixed` in the file). Goal dates, which may move, are the default. */

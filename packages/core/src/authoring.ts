@@ -74,7 +74,7 @@ function rewriteTail(doc: Doc, it: Item, patch: { id?: string; label?: string | 
   const snoozed = patch.snoozed === undefined ? it.snoozed : patch.snoozed ?? undefined;
   const parts = [
     id, label !== undefined ? `"${label.replace(/"/g, "'")}"` : undefined, by ? `by ${/\s/.test(by.trim()) ? `"${by.trim().replace(/"/g, "'")}"` : by.trim()}` : undefined,
-    lane ? `lane ${lane}` : undefined, after.length ? `after ${after.join(' ')}` : undefined, it.done ? 'done' : undefined, it.fixed ? 'fixed' : undefined,
+    lane ? `lane ${lane}` : undefined, after.length ? `after ${after.join(' ')}` : undefined, it.also?.length ? `also ${it.also.join(' ')}` : undefined, it.done ? 'done' : undefined, it.fixed ? 'fixed' : undefined,
     it.accepted ? `accepted "${it.accepted.replace(/"/g, "'")}"` : undefined,
     snoozed ? snoozeText(doc, snoozed) : undefined,
   ].filter(Boolean);
@@ -367,7 +367,7 @@ export function deleteItem(doc: Doc, id: string): string {
 }
 
 const isLogLine = (l: string) => /^\s*\/\/\s*(Log of date changes|Work log)/.test(l) || (tokenize(l)[0]?.text === 'moved' && !tokenize(l)[0]!.quoted)
-  || worklogLine(l) === 'note' || worklogLine(l) === 'sent';
+  || worklogLine(l) === 'note' || worklogLine(l) === 'sent' || worklogLine(l) === 'review';
 
 /**
  * Where the log of date changes starts (its `// Log of date changes` line or its first `moved` line), or the

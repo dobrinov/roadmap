@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  type Day, type Doc, type Issue, type LogItem, type WeekEntry, addNote, groupDateMoves, parse, dayLabel, docToday, readNotes, readTeam, removeNote, setDateChangeNote, setNote, weekEntries, weekLabel, weekOf,
+  type Day, type Doc, type Issue, type LogItem, type WeekEntry, addNote, formatIso, groupDateMoves, parse, parseIso, dayLabel, docToday, readNotes, readTeam, removeNote, setDateChangeNote, setNote, weekEntries, weekLabel, weekOf,
 } from '@gantt/core';
 import type { Platform, Settings } from '../platform';
 import { Icon } from '../icons';
@@ -78,7 +78,7 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
   const [filter, setFilter] = useState('all');
   const [aboutFilter, setAboutFilter] = useState('');
   const [allWeeks, setAllWeeks] = useState(false);
-  const [editing, setEditing] = useState<{ line: number; text: string; need: string; doing: string; rescope?: boolean } | null>(null);
+  const [editing, setEditing] = useState<{ line: number; text: string; need: string; doing: string; rescope?: boolean; on: string } | null>(null);
 
   const notes = useMemo(() => readNotes(doc), [doc]);
   const topics = useMemo(() => {
@@ -113,12 +113,12 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
     const move = e.move;
     const many = g.moves.length > 1;
     // A why for the moves logged together: each that had the shared one (or none) gets the new one; its own stays.
-    const saveWhy = (reason: string, rescope: boolean) => {
+    const saveWhy = (reason: string, rescope: boolean, on?: Day) => {
       let t = doc.text;
       for (const m of g.moves) {
         if (m.noteLine === undefined) continue;
         const own = !!m.text && m.text !== g.reason;
-        t = setDateChangeNote(parse(t), m.noteLine, { reason: own ? m.text : reason, rescope });
+        t = setDateChangeNote(parse(t), m.noteLine, { reason: own ? m.text : reason, rescope, ...(on !== undefined ? { on } : {}) });
       }
       commit(t, many ? `Said why ${g.moves.length} dates moved` : 'Said why a date moved');
     };
@@ -148,11 +148,11 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
                   </button>
                 )}
                 {change && !g.reason && (
-                  <button className="link small" onClick={() => setEditing({ line: change.line, text: '', need: '', doing: '', rescope: !!change.rescope })}>Add why</button>
+                  <button className="link small" onClick={() => setEditing({ line: change.line, text: '', need: '', doing: '', rescope: !!change.rescope, on: formatIso(change.on) })}>Add why</button>
                 )}
                 <button className="icon-btn small" aria-label="Edit" data-tip="Edit" onClick={() => setEditing(note
-                  ? { line: note.line, text: note.text, need: note.need ?? '', doing: note.doing ?? '' }
-                  : { line: line!, text: g.reason, need: '', doing: '', rescope: !!change?.rescope })}><Icon name="pencil" size={13} /></button>
+                  ? { line: note.line, text: note.text, need: note.need ?? '', doing: note.doing ?? '', on: formatIso(note.on) }
+                  : { line: line!, text: g.reason, need: '', doing: '', rescope: !!change?.rescope, on: formatIso(change?.on ?? e.on) })}><Icon name="pencil" size={13} /></button>
                 <button className="icon-btn small" aria-label="Delete" data-tip="Delete" onClick={() => (change ? removeAll() : commit(removeNote(doc, line!), 'Deleted a log entry'))}><Icon name="trash" size={13} /></button>
               </span>
             )}
@@ -170,13 +170,17 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
             <div className="log-edit">
               <input aria-label="Why did it move?" placeholder="Why did it move?" maxLength={280} autoFocus value={editing.text}
                 onChange={(ev) => setEditing({ ...editing, text: ev.target.value })}
-                onKeyDown={(ev) => { if (ev.key === 'Enter') { saveWhy(editing.text, !!editing.rescope); setEditing(null); } if (ev.key === 'Escape') setEditing(null); }} />
+                onKeyDown={(ev) => { if (ev.key === 'Enter') { saveWhy(editing.text, !!editing.rescope, parseIso(editing.on) ?? undefined); setEditing(null); } if (ev.key === 'Escape') setEditing(null); }} />
               <label className="small muted row gap" title="The work itself changed, so an earlier or shorter phase isn’t shown as progress">
                 <input type="checkbox" checked={!!editing.rescope} onChange={(ev) => setEditing({ ...editing, rescope: ev.target.checked })} /> The scope changed (re-scope)
               </label>
+              <label className="small muted row gap log-edit-date">Logged on
+                <input type="date" aria-label="Logged on" value={editing.on} max={formatIso(today)} onChange={(ev) => setEditing({ ...editing, on: ev.target.value })} />
+                {weekOf(parseIso(editing.on) ?? e.on) !== weekOf(e.on) && <span>· goes in the report for {weekLabel(weekOf(parseIso(editing.on) ?? e.on))}</span>}
+              </label>
               <div className="row gap">
                 <button className="small primary" onClick={() => {
-                  saveWhy(editing.text, !!editing.rescope);
+                  saveWhy(editing.text, !!editing.rescope, parseIso(editing.on) ?? undefined);
                   setEditing(null);
                 }}>Save</button>
                 <button className="small" onClick={() => setEditing(null)}>Cancel</button>
@@ -187,9 +191,15 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
               <textarea aria-label="Text" rows={2} maxLength={280} value={editing.text} onChange={(ev) => setEditing({ ...editing, text: ev.target.value })} />
               {(note.kind === 'problem' || note.kind === 'risk') && <input aria-label="What we're doing about it" placeholder="What are we doing about it?" maxLength={140} value={editing.doing} onChange={(ev) => setEditing({ ...editing, doing: ev.target.value })} />}
               {note.kind === 'problem' && <input aria-label="What would help" placeholder="What would help?" maxLength={140} value={editing.need} onChange={(ev) => setEditing({ ...editing, need: ev.target.value })} />}
+              <label className="small muted row gap log-edit-date">Logged on
+                <input type="date" aria-label="Logged on" value={editing.on} max={formatIso(today)} onChange={(ev) => setEditing({ ...editing, on: ev.target.value })} />
+                {weekOf(parseIso(editing.on) ?? e.on) !== weekOf(e.on) && <span>· goes in the report for {weekLabel(weekOf(parseIso(editing.on) ?? e.on))}</span>}
+              </label>
               <div className="row gap">
                 <button className="small primary" disabled={!editing.text.trim()} onClick={() => {
-                  commit(setNote(doc, note.line, { ...note, text: editing.text.trim(), need: editing.need.trim() || undefined, doing: editing.doing.trim() || undefined }), 'Edited a log entry');
+                  const on = parseIso(editing.on) ?? note.on;
+                  commit(setNote(doc, note.line, { ...note, text: editing.text.trim(), need: editing.need.trim() || undefined, doing: editing.doing.trim() || undefined, on }),
+                    on !== note.on ? `Edited a log entry and moved it to ${dayLabel(on)}` : 'Edited a log entry');
                   setEditing(null);
                 }}>Save</button>
                 <button className="small" onClick={() => setEditing(null)}>Cancel</button>
@@ -213,7 +223,7 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
 
   const updateLink = (week: Day, state: 'sent' | 'none') => (
     <button className={`link small${state === 'sent' ? ' ok-text' : ' strong'}`} onClick={() => onOpenUpdate(week)}>
-      {state === 'sent' ? <><Icon name="check" size={12} /> Report sent · open</> : 'Open the report →'}
+      {state === 'sent' ? <><Icon name="check" size={12} /> Report posted · open</> : 'Open the report →'}
     </button>
   );
 

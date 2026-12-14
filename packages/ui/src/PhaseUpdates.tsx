@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Doc, Item, NoteKind } from '@gantt/core';
-import { addNote, describeDateChange, docToday, formatShort, readNotes, readTeam } from '@gantt/core';
+import { addNote, describeDateChange, docToday, formatIso, formatShort, parseIso, readNotes, readTeam } from '@gantt/core';
 import { Linkify } from './Linkify';
 import { Icon } from './icons';
 
@@ -24,6 +24,9 @@ export function PhaseUpdates({ doc, it, me, commit, onOpenLog }: {
   const ini = doc.initiatives.find((i) => i.id === it.initiativeId);
   const [kind, setKind] = useState<NoteKind>('happened');
   const [text, setText] = useState('');
+  const today = docToday(doc);
+  // The day it happened: today unless the person picks another (it then goes in that week's report).
+  const [on, setOn] = useState(formatIso(today));
   const team = useMemo(() => readTeam(doc), [doc]);
   const feed = useMemo(() => {
     const notes = readNotes(doc).filter((n) => ini && n.about === ini.id).map((n) => ({
@@ -41,9 +44,11 @@ export function PhaseUpdates({ doc, it, me, commit, onOpenLog }: {
   const post = () => {
     const t = text.trim();
     if (!t || !commit) return;
-    commit(addNote(doc, { kind, on: docToday(doc), ...(me ? { by: me } : {}), about: ini.id, aboutName: ini.title, text: t }), `Logged on ${ini.title}: ${t}`);
+    const day = Math.min(parseIso(on) ?? today, today);
+    commit(addNote(doc, { kind, on: day, ...(me ? { by: me } : {}), about: ini.id, aboutName: ini.title, text: t }), `Logged on ${ini.title}${day !== today ? ` (${formatShort(day)})` : ''}: ${t}`);
     setText('');
     setKind('happened');
+    setOn(formatIso(today));
   };
   const nameOf = (id?: string) => (id ? team.people.find((p) => p.id === id)?.name.split(' ')[0] ?? id : null);
 
@@ -60,6 +65,7 @@ export function PhaseUpdates({ doc, it, me, commit, onOpenLog }: {
           {text.trim() && (
             <div className="pc-kinds" role="group" aria-label="Kind of update">
               {KINDS.map(([k, l]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>)}
+              <input type="date" className="pc-on" aria-label="When it happened" title="When it happened" value={on} max={formatIso(today)} onChange={(e) => setOn(e.target.value || formatIso(today))} />
             </div>
           )}
         </form>

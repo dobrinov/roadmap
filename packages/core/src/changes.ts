@@ -78,7 +78,7 @@ export function setDateChangeNote(doc: Doc, line: number, note: DateMoveNote): s
   if (!c) return doc.text;
   const { line: _l, legacy: _g, ...rest } = c;
   const reason = note.reason?.trim();
-  const next = { ...rest, ...(reason ? { reason } : { reason: undefined }), rescope: !!note.rescope };
+  const next = { ...rest, ...(reason ? { reason } : { reason: undefined }), rescope: !!note.rescope, ...(note.on !== undefined ? { on: note.on } : {}) };
   return replaceLines(doc.text, new Map([[line, lineFor(doc, next)]]));
 }
 
@@ -93,6 +93,8 @@ export interface DateMove {
 export interface DateMoveNote {
   reason?: string;
   rescope?: boolean;
+  /** The day it is logged on, when it should be another than the one it has (the week's report it goes in follows). */
+  on?: Day;
 }
 
 /** When logging: who logs, and a note for each move (by the phase's id), or one for all of them. */

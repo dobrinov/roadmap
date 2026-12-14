@@ -238,7 +238,7 @@ export function assessInitiative(doc: Doc, initiativeId: string, entries: WeekEn
 /** Its first sentence, without the full stop, to sit inside another sentence. */
 export const bare = (s: string) => (s.trim().split(/(?<=[.!?])\s+/)[0] ?? '').replace(/[.\s]+$/, '');
 /** A status line from plan health ("Blocked: …") inside a sentence. */
-const lower = (s: string) => bare(s ? s[0]!.toLowerCase() + s.slice(1) : s);
+const lower = (s: string) => bare(s && /^[A-Z][a-z]/.test(s) && !/^[A-Z][a-z]+ [A-Z]/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
 
 /** The status alone: see `assessInitiative`. */
 export function suggestStatus(doc: Doc, initiativeId: string, entries: WeekEntry[], week: Day, issues: Issue[] = []): UpdateStatus {

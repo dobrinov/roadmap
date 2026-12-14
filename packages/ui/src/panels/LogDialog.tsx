@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { type Day, type Doc, type Note, type NoteKind, type Team, formatIso, parseIso, weekLabel, weekOf } from '@gantt/core';
 import { Combobox, type ComboOption } from '../Combobox';
 import { Icon } from '../icons';
+import { pasteLink } from '../Linkify';
 
 /** What someone logs. "Note" is stored as `happened`. */
 export const LOG_KINDS: Array<{ kind: NoteKind; label: string; question: string; placeholder: string }> = [
@@ -27,7 +28,7 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
   today: Day;
   /** Topics for work that isn't on the roadmap. */
   topics: string[];
-  /** Weeks (their Mondays) whose update has been sent. */
+  /** Weeks (their Mondays) whose report is posted. */
   sentWeeks: Set<Day>;
   /** Filled in to start with (a phase just marked done): what kind, what to say, and the initiative (`ini:<id>`). */
   initial?: { kind?: NoteKind; text?: string; about?: string };
@@ -111,7 +112,7 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
 
         <div className="log-field">
           <label htmlFor="log-text">{k.question}</label>
-          <textarea id="log-text" className="log-text" rows={3} maxLength={MAX_TEXT} autoFocus value={text} placeholder={k.placeholder} onChange={(e) => setText(e.target.value)} />
+          <textarea id="log-text" className="log-text" rows={3} maxLength={MAX_TEXT} autoFocus value={text} placeholder={k.placeholder} onChange={(e) => setText(e.target.value)} onPaste={(e) => pasteLink(e, setText)} />
           <div className="log-help">
             <span>Say what changed and why it matters. Spell out acronyms and code names.</span>
             <span className={len >= MAX_TEXT - 20 ? 'watch-text' : ''}>{len < MIN_TEXT ? `${len} / ${MAX_TEXT} · at least ${MIN_TEXT}` : `${len} / ${MAX_TEXT}`}</span>
@@ -121,13 +122,13 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
         {concern && (
           <div className="log-field">
             <label htmlFor="log-doing">What are we doing about it? <span className="faint">(optional)</span></label>
-            <input id="log-doing" maxLength={MAX_NEED} value={doing} onChange={(e) => setDoing(e.target.value)} placeholder="e.g. Asked the supplier for a date; back to finance on Thursday" />
+            <input id="log-doing" maxLength={MAX_NEED} value={doing} onChange={(e) => setDoing(e.target.value)} onPaste={(e) => pasteLink(e, setDoing)} placeholder="e.g. Asked the supplier for a date; back to finance on Thursday" />
           </div>
         )}
         {kind === 'problem' && (
           <div className="log-field">
             <label htmlFor="log-need">What would help?</label>
-            <input id="log-need" maxLength={MAX_NEED} value={need} onChange={(e) => setNeed(e.target.value)} placeholder="e.g. Approval from finance to lease two vans" />
+            <input id="log-need" maxLength={MAX_NEED} value={need} onChange={(e) => setNeed(e.target.value)} onPaste={(e) => pasteLink(e, setNeed)} placeholder="e.g. Approval from finance to lease two vans" />
           </div>
         )}
 
@@ -160,7 +161,7 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
           </div>
           {week !== weekOf(today) && (
             <p className="small muted">
-              Goes into the week of <b>{weekLabel(week)}</b>.{sentWeeks.has(week) ? ' That week’s update has already been sent, so it won’t be in it.' : ''}
+              Goes into the week of <b>{weekLabel(week)}</b>.{sentWeeks.has(week) ? ' That week’s report is already posted, and this will show in it.' : ''}
             </p>
           )}
         </div>

@@ -7,13 +7,13 @@ const FIRST = 8;
 
 export interface UpdateWeek {
   week: number;
-  /** Sent (recorded in the plan), or not yet. */
+  /** Posted (recorded in the plan, and can be shared), or not yet. */
   state: 'sent' | 'none';
   sentOn?: number;
   logged: number;
 }
 
-/** Every week from the plan's first log entry or sent report to this one, newest first, and whether its report was sent. */
+/** Every week from the plan's first log entry or sent report to this one, newest first, and whether its report is posted. */
 export function updateWeeks(doc: Doc, _path?: string): UpdateWeek[] {
   const now = weekOf(docToday(doc));
   const sent = readSent(doc);
@@ -30,7 +30,7 @@ export function updateWeeks(doc: Doc, _path?: string): UpdateWeek[] {
 
 /**
  * The weekly reports: a card for every finished week (Monday to Sunday) with a picture of its report, made from
- * the log. A card opens that week's report to read, share or mark as sent. The week under way gets its card when
+ * the log. A card opens that week's report to review, post and share. The week under way gets its card when
  * it's over.
  */
 export function WeeklyUpdates({ doc, issues, font, logo, weeks, onOpen }: {
@@ -59,7 +59,7 @@ export function WeeklyUpdates({ doc, issues, font, logo, weeks, onOpen }: {
     return out;
   }, [doc, issues, font, logo, shown]);
 
-  const meta = (w: (typeof cards)[number]) => w.state === 'sent' ? `Sent ${dayLabel(w.sentOn!)}`
+  const meta = (w: (typeof cards)[number]) => w.state === 'sent' ? `Posted ${dayLabel(w.sentOn!)}`
     : w.logged ? `${w.logged} thing${w.logged === 1 ? '' : 's'} logged` : 'Nothing logged';
   const name = (w: (typeof cards)[number]) => (w.week === latest ? 'Latest' : rangeLabel(w.week, w.end));
 
@@ -85,7 +85,7 @@ export function WeeklyUpdates({ doc, issues, font, logo, weeks, onOpen }: {
             <div className="wu-pic"><div className="wu-sheet"><img src={pictures.get(w.week)} alt="" /></div></div>
             <div className="wu-foot">
               <div className="grow"><b>{name(w)}</b><span className="small muted">{w.week === latest ? `${rangeLabel(w.week, w.end)} · ` : ''}{meta(w)}</span></div>
-              {w.state === 'sent' && <span className="wu-chip sent">Sent</span>}
+              {w.state === 'sent' && <span className="wu-chip sent">Posted</span>}
             </div>
           </button>
         ))}

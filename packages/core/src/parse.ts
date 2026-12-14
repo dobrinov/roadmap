@@ -52,7 +52,7 @@ export function audienceLine(line: string): 'public' | 'internal' | null {
   return null;
 }
 
-export const KEYWORDS = new Set(['after', 'by', 'done', 'maybe', 'fixed', 'lane', 'draft', 'accepted', 'snoozed']);
+export const KEYWORDS = new Set(['after', 'also', 'by', 'done', 'maybe', 'fixed', 'lane', 'draft', 'accepted', 'snoozed']);
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/i;
 const REF_RE = /^[a-z0-9][a-z0-9-]*(:[a-z0-9][a-z0-9-]*)?$/i;
 const STYLES: PhaseStyle[] = ['solid', 'dashed', 'hatched', 'milestone'];
@@ -524,6 +524,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     let by: string | undefined;
     let lane: number | undefined;
     const after: string[] = [];
+    const also: string[] = [];
     let done = false;
     let fixed = false;
     let accepted: string | undefined;
@@ -562,6 +563,13 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
           k++;
         }
         if (after.length === 0) diag(ln, 'after needs one or more ids');
+      } else if (t.text === 'also' && !t.quoted) {
+        // `also apac`: it counts toward other goals too (a launch in Australia under Cards is APAC's as well).
+        while (toks[k + 1] && !toks[k + 1]!.quoted && REF_RE.test(toks[k + 1]!.text) && !KEYWORDS.has(toks[k + 1]!.text)) {
+          also.push(toks[k + 1]!.text);
+          k++;
+        }
+        if (also.length === 0) diag(ln, 'also needs one or more goal ids, e.g. also apac');
       } else if (t.text === 'done') {
         done = true;
       } else if (t.text === 'fixed') {
@@ -592,7 +600,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     } else usedIds.add(id);
     const item: Item = {
       id, explicitId, phase: phase.id, start: w.start, end: phase.style === 'milestone' ? w.start : w.end,
-      softEnd: w.softEnd, tentative: w.tentative, form: w.form, label, by, lane, after, done, fixed, accepted, ...(snoozed ? { snoozed } : {}), questions: [], line: ln,
+      softEnd: w.softEnd, tentative: w.tentative, form: w.form, label, by, lane, after, ...(also.length ? { also } : {}), done, fixed, accepted, ...(snoozed ? { snoozed } : {}), questions: [], line: ln,
       whenSpan: w.span, initiativeId: ini.id, visionId: ini.visionId, ...(ready ? { ready: true } : {}),
     };
     ini.items.push(item);
@@ -692,6 +700,10 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     dateChanges.push(c as DateChange);
   });
   dateChanges.sort((a, b) => a.line - b.line);
+  // `also` names goals: a typo would quietly count it nowhere.
+  for (const it of items) for (const g of it.also ?? []) {
+    if (!visions.some((v) => v.id === g)) diag(it.line, `also ${g}: no goal has that id (${visions.map((v) => v.id).join(', ')})`, 'warning');
+  }
 
   return {
     text, lines, title, range, today: opts.today ?? today, yearStart, lanes, brand, rules, processName, usesProcess,

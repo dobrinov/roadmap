@@ -22,7 +22,7 @@ describe('the report as a picture', () => {
     expect(lines.join(' ')).toBe('The van maker now delivers in late February, not end of January, so the van pilot can’t start on 1 Feb.');
   });
 
-  it('is just the overview: each goal with its light, one line and its counts, without the details', () => {
+  it('is the overview for leaders: what needs them, each goal with its light and one line, without the details', () => {
     const d = parse(PLAN);
     const svg = reportSvg(d, goalReport(d, d.today! - 2), { font: 'Inter' });
     expect(svg.startsWith('<svg')).toBe(true);
@@ -31,11 +31,18 @@ describe('the report as a picture', () => {
     expect(svg).toContain('Vans late &amp; over budget');
     expect(svg).toContain('1 problem');
     expect(svg).toContain('#D92D20');
-    expect(svg).toContain('ALSO THIS WEEK');
-    expect(svg).toContain('Security (1 delivered)');
-    expect(svg).toContain('1 delivered · 1 problem');
+    // The report answers three questions.
+    // Three questions: progress in every area, what's blocked or needs help, and the release schedule.
+    expect(svg).toContain('AREAS · HOW SURE WE ARE');
+    expect(svg).toContain('No progress logged this week.');
+    expect(svg).toContain('RISKS, BLOCKERS AND HELP NEEDED');
+    expect(svg).toContain('New · Electric vans · Blocked: Vans late &amp; over budget. Help needed: Approve the lease.');
+    expect(svg).toContain('RELEASE SCHEDULE');
+    expect(svg).toContain('No release dates changed.');
+    // The delivery off the roadmap stays in the log, and is counted.
+    expect(svg).not.toContain('Security');
+    expect(svg).toContain('1 more thing in the log.');
     expect(svg).not.toContain('Asking two other suppliers');
     expect(svg).not.toContain('Long background');
-    expect(svg).not.toContain('Electric vans');
   });
 });

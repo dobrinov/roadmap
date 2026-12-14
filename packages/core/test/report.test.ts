@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addNote, assessInitiative, dateChangesSummary, goalReport, reportDateChanges, noteLine, parse, periodOf, rangeLabel, readNotes, reportPeriod, reportText, sentFor, weekEntries } from '../src';
+import { addNote, assessInitiative, dateChangesSummary, dateGroups, goalReport, reportDateChanges, noteLine, parse, periodOf, rangeLabel, readNotes, reportPeriod, reportText, sentFor, weekEntries } from '../src';
 
 const PLAN = `plan "Delivery"
 range Aug 2026 .. Jul 2027
@@ -55,9 +55,10 @@ describe('the goal report', () => {
   const d = parse(PLAN);
   const r = goalReport(d, WEEK);
 
-  it('has every goal of the roadmap, in order, and topics off it last', () => {
+  it('has every goal of the roadmap, in order; events off the roadmap stay in the log', () => {
     expect(r.goals.map((g) => g.name)).toEqual(['Every slot on time', 'Cheaper last mile', 'Customer service']);
-    expect(r.offRoadmap.map((g) => [g.name, g.light])).toEqual([['Hiring', null]]);
+    expect(r.offRoadmap).toEqual([]);
+    expect(r.logOnly.map((x) => [x.goal, x.item.text])).toEqual([['Hiring', 'Two engineers joined']]);
   });
 
   it('groups lines by initiative, with what was logged about the whole goal under Other', () => {
@@ -77,13 +78,13 @@ describe('the goal report', () => {
   it('lights each goal by its worst initiative, and says why', () => {
     expect(r.goals[1]).toMatchObject({ light: 'red', why: 'Electric vans: a problem needs help: Lease approval stuck.' });
     expect(r.goals[0]).toMatchObject({ light: 'amber', why: 'Slot engine: a risk: Peak may overload it.' });
-    // Nothing logged this week, and nothing open: no light.
-    expect(r.goals[2]).toMatchObject({ light: 'none', groups: [] });
+    // Nothing logged this week, and nothing open: its open work is on track.
+    expect(r.goals[2]).toMatchObject({ light: 'green', groups: [], why: 'Every initiative is on track.' });
   });
 
   it('turns green once the problems are resolved', () => {
     const fixed = parse(PLAN.replace('doing "Asked the CFO directly"', 'doing "Asked the CFO directly"  resolved'));
-    expect(goalReport(fixed, WEEK).goals[1]).toMatchObject({ light: 'none' });
+    expect(goalReport(fixed, WEEK).goals[1]).toMatchObject({ light: 'green' });
     expect(assessInitiative(fixed, 'driver-app', weekEntries(fixed, WEEK), WEEK)).toEqual({ status: 'on-track', reason: 'no open problems or risks' });
   });
 });
@@ -117,17 +118,22 @@ describe('why a goal has its light', () => {
 });
 
 describe('the report as Slack text', () => {
-  it('reads like a posted update: an opening, a section per goal, smaller things last, and the link', () => {
+  it('is for leaders: the week, what needs them, then what was delivered, what is in the way and what was decided', () => {
     const d = parse(PLAN);
     const t = reportText(d, goalReport(d, WEEK), { link: 'https://x/r' });
-    expect(t.split('\n')[0]).toMatch(/^This week \(30 Nov – 6 Dec 2026\) was mostly \*/);
-    expect(t).toContain('Needs attention:');
-    expect(t).toContain(':red_circle: *CHEAPER LAST MILE*\n*Electric vans*: ');
-    expect(t).toContain('*Electric vans*: :warning: Lease approval stuck. *Needs:* A yes from finance.');
-    expect(t).toContain('\nDecided: Weekend slots stay.');
-    expect(t).toContain('*Slot engine*: Risk: Peak may overload it.\n');
-    expect(t).toContain('Other smaller things:\n• *Hiring*: ');
-    expect(t.split('\n')[1]).toBe('Details: https://x/r');
+    expect(t.split('\n')[0]).toBe('*Delivery · Weekly report · 30 Nov – 6 Dec 2026*');
+    expect(t).toContain('Details: https://x/r');
+    // Progress in every area, quiet ones too.
+    // Every area with its light and how sure we are (the app's suggestion until someone confirms it), and its progress.
+    expect(t).toContain('*AREAS*\n:large_yellow_circle: *Every slot on time* · 75% sure: _Progress:_ Driver app: Live in every store. Every slot on time: decided: Weekend slots stay.');
+    expect(t).toContain(':red_circle: *Cheaper last mile* · 40% sure: Electric vans: a problem needs help: Lease approval stuck.');
+    expect(t).not.toContain('Lease approval stuck. No progress');
+    // What's new first, and what help is needed.
+    expect(t).toContain('*RISKS, BLOCKERS AND HELP NEEDED*\n_New this week:_\n• *Slot engine* · Risk: Peak may overload it.\n_Still open:_\n• *Electric vans* · Blocked: Lease approval stuck. *Help needed:* A yes from finance. _(since 20 Nov)_');
+    expect(t).toContain('*RELEASE SCHEDULE*\nNo release dates changed.');
+    // The event off the roadmap stays in the log, and is counted.
+    expect(t).not.toContain('Two engineers joined');
+    expect(t).toContain('_1 more thing in the log. See the link above._');
   });
 });
 
@@ -145,13 +151,32 @@ moved slot-build  Oct 5 2026 .. Jan 1 2027  to  Oct 5 2026 .. Jan 8 2027  on Nov
       ['Driver app: Build', 'later', 21, 'Driver app'],
       ['Chat: Build', 'earlier', -7, 'Chat'],
     ].map(([t, ...rest]) => [expect.stringContaining(String(t).split(': ')[0]!), ...rest]));
-    expect(goalReport(d, WEEK).dateChanges).toHaveLength(2);
+    // No launch waits on them, so the report for leaders leaves them in the log.
+    expect(goalReport(d, WEEK)).toMatchObject({ dateChanges: [], moreDates: 2 });
   });
 
-  it('sums them up, in the Slack text too', () => {
-    const s = dateChangesSummary(reportDateChanges(d, WEEK));
-    expect(s).toBe('2 dates changed: 1 later (3 weeks) and 1 earlier.');
-    expect(reportText(d, goalReport(d, WEEK))).toContain(s);
+  it('sums them up', () => {
+    expect(dateChangesSummary(reportDateChanges(d, WEEK))).toBe('2 dates changed: 1 later (3 weeks) and 1 earlier.');
     expect(dateChangesSummary([])).toBe('');
+  });
+});
+
+describe('date changes with one reason', () => {
+  const c = (title: string, initiative: string, days: number, reason?: string) => ({
+    key: `${title}:1`, title, initiative, from: 'Dec 1', to: 'Dec 9', shift: `${days} days later`, days, tone: 'later' as const, on: 0, ...(reason ? { reason } : {}),
+  });
+  it('read as one line: why, then what moved, by initiative', () => {
+    const g = dateGroups([
+      c('Payments LITE Spike', 'Payments LITE', 25, 'Deyan is busy.'),
+      c('Payments LITE Build', 'Payments LITE', 18, 'Deyan is busy'),
+      c('Double payment warning Build', 'Double payment warning', 4, 'Matching took longer'),
+      c('Graph API', 'Employee cards', 2, 'Matching took longer.'),
+      c('Setup', 'Region support', 6),
+    ]);
+    expect(g.map((x) => [x.what, x.shift, x.reason])).toEqual([
+      ['Payments LITE: Spike and Build', 'Up to 25 days later', 'Deyan is busy.'],
+      ['Region support: Setup', '6 days later', undefined],
+      ['Double payment warning: Build; Employee cards: Graph API', 'Up to 4 days later', 'Matching took longer'],
+    ]);
   });
 });

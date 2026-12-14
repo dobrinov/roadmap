@@ -312,6 +312,7 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
         if (it.by) parts.push(`by ${/\s/.test(it.by) ? `"${q(it.by)}"` : it.by}`);
         if (it.lane) parts.push(`lane ${it.lane}`);
         if (after.length) parts.push(`after ${after.join(' ')}`);
+        if (it.also?.length) parts.push(`also ${it.also.join(' ')}`);
         if (it.done) parts.push('done');
         if (it.fixed) parts.push('fixed');
         if (it.accepted) parts.push(`accepted "${q(it.accepted)}"`);
