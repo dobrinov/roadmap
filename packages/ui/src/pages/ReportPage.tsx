@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import {
   type AddedLine, type BriefDate, type Concern, type Curation, type Day, type Doc, type InitiativeLine, type Issue, type NoteKind, type ReportItem,
   type UpdateStatus,
-  addSent, askWho, briefCounts, docToday, doneByArea, openFor, formatLong, goalReport, launchSnapshot, logOnlySummary, parse, periodOf, rangeLabel, reopenReport, reportBrief,
+  addSent, askWho, briefCounts, plainText, docToday, doneByArea, openFor, formatLong, goalReport, launchSnapshot, logOnlySummary, parse, periodOf, rangeLabel, reopenReport, reportBrief,
   reportPeriod, reportText, saveReview, shortDay,
 } from '@gantt/core';
 import { Icon } from '../icons';
@@ -369,6 +369,42 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
     flash('Back to a draft. Change what you need, then post it again.');
   };
 
+  // ── High level first: each section is one line until it is opened; each line's context opens on its own. The review
+  // shows everything. ──
+  const [openSec, setOpenSec] = useState<Record<string, boolean>>({});
+  const opened = (k: string) => reviewing || !!openSec[k];
+  const head = (k: string, title: string, summary: ReactNode) => (
+    reviewing ? <h2 id={`rb-${k}`} className="rb-h">{title}</h2> : (
+      <h2 id={`rb-${k}`} className="rb-h rb-h-toggle">
+        <button className="rb-sec" aria-expanded={opened(k)} onClick={() => setOpenSec((o) => ({ ...o, [k]: !o[k] }))}>
+          <span className="rb-chev" aria-hidden><Icon name="right" size={12} /></span>
+          <span className="rb-sec-title">{title}</span>
+          {!opened(k) && <span className="rb-sec-sum">{summary}</span>}
+        </button>
+      </h2>
+    )
+  );
+  const areas = doneByArea(brief);
+  const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  const doneSummary = brief.done.length
+    ? `${brief.done.length} ${brief.done.length === 1 ? 'thing' : 'things'}: ${list(areas.map((a) => a.items.length > 1 ? `${a.area} (${a.items.length})` : a.area))}`
+    : 'Nothing delivered or decided';
+  const waySummary = !brief.help.length && !brief.fyi.length ? 'Nothing in the way'
+    : [brief.help.length ? `${brief.help.length} ${brief.help.length === 1 ? 'needs' : 'need'} your help` : '',
+      brief.fyi.length ? `${brief.fyi.length} to know about: ${list([...new Set(brief.fyi.map((c) => c.area))])}` : ''].filter(Boolean).join(' · ');
+  const launchMoves = brief.dates.filter((d) => d.launchId);
+  const datesSummary = !brief.dates.length ? 'No dates changed'
+    : [launchMoves.length ? launchMoves.map((d) => `${d.what} ${d.was} → ${d.now}`).join(' · ') : 'No launch moved',
+      brief.dates.length > launchMoves.length ? `${brief.dates.length - launchMoves.length} more for work the launches wait on` : ''].filter(Boolean).join('; ');
+  /** Needs your help, in one line: where, and the ask. */
+  const helpBrief = (c: Concern) => (
+    <button key={c.item.key} className="rb-help-brief" onClick={() => setOpenSec((o) => ({ ...o, way: true }))} title="Show the details">
+      <span className="rb-tag red">Needs your help</span>
+      <span className="rb-help-brief-text"><b>{c.area}:</b> {plainText(c.item.need!)}{askWho(c.item) ? ` (${askWho(c.item)})` : ''}</span>
+      {openFor(c) && <span className={`rb-age${c.days >= 7 ? ' long' : ''}`}>{openFor(c)}</span>}
+    </button>
+  );
+
   const more = logOnlySummary(report);
   const [showLog, setShowLog] = useState(false);
 
@@ -424,37 +460,44 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
             {report.headline && <h2 className="rb-headline">{report.headline}</h2>}
             {report.summary && <p className="rb-summary"><Linkify text={report.summary} /></p>}
           </>}
-          {counts.length > 0 && <div className="rb-counts">{counts.map((c) => <span key={c} className={`rb-count${c.includes('help') ? ' red' : ''}`}>{c}</span>)}</div>}
+          {reviewing && counts.length > 0 && <div className="rb-counts">{counts.map((c) => <span key={c} className={`rb-count${c.includes('help') ? ' red' : ''}`}>{c}</span>)}</div>}
         </section>
 
         <section aria-labelledby="rb-done">
-          <h2 id="rb-done" className="rb-h">What we did</h2>
-          {brief.done.length ? <ul className="rb-list">{doneByArea(brief).map(doneRow)}</ul> : <p className="rb-empty">Nothing delivered or decided this week.</p>}
-          {addForm('done')}
+          {head('done', 'What we did', doneSummary)}
+          {opened('done') && <>
+            {brief.done.length ? <ul className="rb-list">{doneByArea(brief).map(doneRow)}</ul> : <p className="rb-empty">Nothing delivered or decided this week.</p>}
+            {addForm('done')}
+          </>}
         </section>
 
         <section aria-labelledby="rb-way">
-          <h2 id="rb-way" className="rb-h">In the way</h2>
-          {!brief.help.length && !brief.fyi.length && <p className="rb-empty">Nothing in the way this week.</p>}
-          {brief.help.map(helpCard)}
-          {brief.fyi.length > 0 && <>
-            {brief.help.length > 0 && <h3 className="rb-sub">To know about</h3>}
-            <ul className="rb-list">{brief.fyi.map(fyiRow)}</ul>
+          {head('way', 'In the way', waySummary)}
+          {!brief.help.length && !brief.fyi.length && opened('way') && <p className="rb-empty">Nothing in the way this week.</p>}
+          {/* What asks leaders for help is shown even with the section closed: it is why they read the report. */}
+          {opened('way') ? brief.help.map(helpCard) : brief.help.map(helpBrief)}
+          {opened('way') && <>
+            {brief.fyi.length > 0 && <>
+              {brief.help.length > 0 && <h3 className="rb-sub">To know about</h3>}
+              <ul className="rb-list">{brief.fyi.map(fyiRow)}</ul>
+            </>}
+            {addForm('way')}
           </>}
-          {addForm('way')}
         </section>
 
         <section aria-labelledby="rb-dates">
-          <h2 id="rb-dates" className="rb-h">Dates that changed</h2>
-          {brief.dates.length || droppedDates.length ? (
-            <table className="rb-table">
-              <thead><tr><th>What</th><th>Was</th><th>Now</th><th>Why</th></tr></thead>
-              <tbody>{brief.dates.map((d) => dateRow(d))}{droppedDates.map((d) => dateRow(d, true))}</tbody>
-            </table>
-          ) : <p className="rb-empty">No dates changed.</p>}
-          {brief.kept.length > 0 && (
-            <p className="rb-kept">{brief.dates.length ? 'Every other launch keeps its date' : 'Every launch keeps its date'}: {brief.kept.map((r) => `${r.title} ${r.date}`).join(' · ')}.</p>
-          )}
+          {head('dates', 'Dates that changed', datesSummary)}
+          {opened('dates') && <>
+            {brief.dates.length || droppedDates.length ? (
+              <table className="rb-table">
+                <thead><tr><th>What</th><th>Was</th><th>Now</th><th>Why</th></tr></thead>
+                <tbody>{brief.dates.map((d) => dateRow(d))}{droppedDates.map((d) => dateRow(d, true))}</tbody>
+              </table>
+            ) : <p className="rb-empty">No dates changed.</p>}
+            {brief.kept.length > 0 && (
+              <p className="rb-kept">{brief.dates.length ? 'Every other launch keeps its date' : 'Every launch keeps its date'}: {brief.kept.map((r) => `${r.title} ${r.date}`).join(' · ')}.</p>
+            )}
+          </>}
         </section>
 
         {more && (
