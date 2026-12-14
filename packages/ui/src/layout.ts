@@ -296,22 +296,27 @@ export function fitLabel(text: string, width: number, fontPx = 11): string {
   return text.length <= n ? text : `${text.slice(0, Math.max(1, n - 1))}…`;
 }
 
-/** Everything linked to `id` by drawn dependencies: what it waits on (all the way back) and what waits on it (all the way forward). */
+/**
+ * Everything linked to `id` by drawn dependencies: what it waits on (all the way back), what waits on it (all the way
+ * forward), and whatever else that later work waits on directly, from any goal: it can't happen until those are done too.
+ */
 export function relatedTo(layout: Layout, id: string): Set<string> {
-  const out = new Set([id]);
-  const walk = (from: 'from' | 'to', to: 'from' | 'to') => {
+  const up = new Set([id]);
+  const down = new Set([id]);
+  const walk = (set: Set<string>, from: 'from' | 'to', to: 'from' | 'to') => {
     const queue = [id];
-    const seen = new Set([id]);
     while (queue.length) {
       const cur = queue.pop()!;
       for (const d of layout.deps) {
-        if (d[to] !== cur || seen.has(d[from])) continue;
-        seen.add(d[from]); out.add(d[from]); queue.push(d[from]);
+        if (d[to] !== cur || set.has(d[from])) continue;
+        set.add(d[from]); queue.push(d[from]);
       }
     }
   };
-  walk('from', 'to'); // upstream
-  walk('to', 'from'); // downstream
+  walk(up, 'from', 'to'); // upstream
+  walk(down, 'to', 'from'); // downstream
+  const out = new Set([...up, ...down]);
+  for (const d of layout.deps) if (d.to !== id && down.has(d.to)) out.add(d.from);
   return out;
 }
 

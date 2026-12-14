@@ -215,6 +215,15 @@ describe('related work', () => {
     const linked = new Set(deps.flat());
     expect(l.rows.flatMap((r) => r.segs).some((g) => g.kind === 'bar' && !g.itemIds.some((id) => linked.has(id)) && g.itemIds.some((id) => rel.has(id)))).toBe(false);
   });
+
+  it('keeps what later work also waits on, but not what that waits on', () => {
+    // beta → ga ← licences ← external; other → beta. Selecting beta keeps licences (ga waits on it too) bright.
+    const dep = (from: string, to: string) => ({ from, to, blocked: false, d: '' });
+    const l = { deps: [dep('beta', 'ga'), dep('licences', 'ga'), dep('external', 'licences'), dep('other', 'beta'), dep('spare', 'other')] } as unknown as ReturnType<typeof computeLayout>;
+    const rel = relatedTo(l, 'beta');
+    expect([...rel].sort()).toEqual(['beta', 'ga', 'licences', 'other', 'spare']);
+    expect(rel.has('external')).toBe(false);
+  });
 });
 
 describe('presentation layout', () => {
