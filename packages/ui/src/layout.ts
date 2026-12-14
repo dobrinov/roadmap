@@ -109,7 +109,9 @@ export interface Row {
   phaseColor?: Colors;
   segs: Seg[];
   /** Initiative rows: how its phases are laid out, and whether it was chosen for this initiative. */
-  lanes?: { mode: LaneMode; own: boolean; count: number; overlaps: boolean };
+  lanes?: { mode: LaneMode; own: boolean; count: number; overlaps: boolean;
+    /** The line (from 0) each of its shown phases is on, and which lines have something on them. */
+    placed: Record<string, number>; used: boolean[] };
   /** Initiative rows: why it is blocked ('' when no reason was given). */
   blocked?: string;
   /** Every problem on this row (for goals and plans, everything under them), worst first, for the tooltip on its dot. */
@@ -868,7 +870,13 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
           ({ segs: isegs, h: ih, laneOf } = stack(flat, baseH, (ids) => pinned(ids) ?? Math.min(...ids.map((id) => laneOfItem.get(id) ?? 0))));
         }
         isegs = joinTouching(isegs, (a, b) => !!doc.itemById.get(b)?.after.includes(a));
-        lanesInfo = { mode, own: !!ini.lanes, count: Math.round((ih - baseH) / LANE) + 1, overlaps };
+        // Lines added by hand (`lanes 3`) stay, even while nothing is on them.
+        ih = Math.max(ih, baseH + ((ini.laneCount ?? 1) - 1) * LANE);
+        const count = Math.round((ih - baseH) / LANE) + 1;
+        const placed: Record<string, number> = {};
+        for (const it of ini.items) if (visible(it)) placed[it.id] = laneOf.get(it.id) ?? 0;
+        const used = Array.from({ length: count }, (_, n) => Object.values(placed).includes(n));
+        lanesInfo = { mode, own: !!ini.lanes, count, overlaps, placed, used };
         // The timeframe from the heading, as a faint track behind the phases.
         const track = windowBand(ini, ih, 'track');
         if (track) isegs = [track, ...isegs];

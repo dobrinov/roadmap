@@ -286,7 +286,7 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
       let head = `## ${ini.title}`;
       if (ini.maybe) head += ini.maybe.start !== undefined ? ` maybe ${monthWindow(ini.maybe.start, ini.maybe.end!)}` : ' maybe';
       if (ini.window && !ini.maybe) head += ` ${formatIso(ini.window.start)} .. ${formatIso(ini.window.end)}`;
-      if (ini.lanes) head += ` lanes ${ini.lanes}`;
+      if (ini.lanes || ini.laneCount) head += ` lanes${ini.lanes ? ` ${ini.lanes}` : ""}${ini.laneCount ? ` ${ini.laneCount}` : ""}`;
       if (ini.blocked) head += ` blocked "${q(ini.blocked.reason)}"`;
       if (ini.snoozed) head += ` snoozed until ${formatIso(ini.snoozed.until)} "${q(ini.snoozed.reason)}"`;
       iniAt.set(out.length, { team: t.ref.id, id: ini.id });

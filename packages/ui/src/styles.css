@@ -1286,3 +1286,13 @@ button.wu-card:hover:not(:disabled) { background: var(--surface); border-color: 
 .rp-share { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: -8px; }
 .rp-share button { min-height: 30px; padding: 0 10px; font-size: 12px; gap: 6px; }
 .rp-note { font-size: 12px; color: var(--muted); }
+
+/* An initiative's lines by hand: + at every gap between lines, − on an empty line; shown while its name is hovered. */
+.label-initiative { position: relative; }
+.lane-tools { position: absolute; top: 0; right: 0; bottom: 0; width: 30px; opacity: 0; pointer-events: none; }
+.label-initiative:hover .lane-tools, .lane-tools:focus-within { opacity: 1; pointer-events: auto; }
+.chart.busy .label:hover .lane-tools { opacity: 0; pointer-events: none; }
+.lane-tools button { position: absolute; right: 1px; width: 12px; height: 12px; min-height: 0; padding: 0; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--muted); z-index: 2; }
+.lane-tools button:hover, .lane-tools button:focus-visible { color: var(--text); border-color: var(--muted); }
+.lane-tools .lane-add { right: 15px; }
+.lane-tools .lane-remove:hover { color: var(--risk); border-color: var(--risk); }

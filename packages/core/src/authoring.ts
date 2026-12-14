@@ -127,6 +127,36 @@ export function setItemLane(doc: Doc, id: string, lane: number | null): string {
 }
 
 /**
+ * Adds an empty line (swimlane) to an initiative at `at` (0 = above the first line, `count` = below the last).
+ * `placed` is where each of its phases is drawn now (line, from 0): every one is pinned there, those at or below
+ * `at` one further down, so nothing moves by itself afterwards. The heading keeps the new count (`lanes 3`),
+ * so the line stays while it is empty.
+ */
+export function insertLane(doc: Doc, initiativeId: string, at: number, placed: Map<string, number>, count: number): string {
+  return relane(doc, initiativeId, placed, (l) => (l >= at ? l + 1 : l), count + 1);
+}
+
+/** Takes an empty line away from an initiative; the lines below it move up. Refused while anything is on it. */
+export function removeLane(doc: Doc, initiativeId: string, at: number, placed: Map<string, number>, count: number): string {
+  if ([...placed.values()].includes(at)) throw new Error('Only an empty line can be removed: move what is on it first');
+  return relane(doc, initiativeId, placed, (l) => (l > at ? l - 1 : l), count - 1);
+}
+
+function relane(doc: Doc, initiativeId: string, placed: Map<string, number>, move: (lane: number) => number, count: number): string {
+  const ini = doc.initiatives.find((i) => i.id === initiativeId);
+  if (!ini) throw new Error(`No initiative with id "${initiativeId}"`);
+  let text = doc.text;
+  for (const it of ini.items) {
+    const l = placed.get(it.id);
+    if (l === undefined) continue;
+    const d = parse(text);
+    const cur = d.items.find((x) => x.line === it.line);
+    if (cur && cur.lane !== move(l) + 1) text = setItemLane(d, cur.id, move(l) + 1);
+  }
+  return rewriteHeading(parse(text), ini.line, { laneCount: Math.max(1, count) });
+}
+
+/**
  * Moves a phase into an initiative (its own or another), just before one of that initiative's phases, or last with
  * null. It keeps its dates and what it waits on, and gets an id in the file first if it had none, so links to it survive.
  */

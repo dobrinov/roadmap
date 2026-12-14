@@ -305,11 +305,12 @@ export function setLanes(doc: Doc, initiativeId: string, lanes: LaneMode | null)
   return rewriteHeading(doc, ini.line, { lanes: lanes ?? undefined });
 }
 
+
 /**
  * Rewrites an initiative heading with its flags in one order: title, maybe or timeframe, skipped phases, lanes, blocked, snoozed.
  * `base` replaces the title part (title plus its maybe window or timeframe).
  */
-export function rewriteHeading(doc: Doc, ln: number, patch: { blocked?: { reason: string }; lanes?: LaneMode; base?: string; snoozed?: string | null }): string {
+export function rewriteHeading(doc: Doc, ln: number, patch: { blocked?: { reason: string }; lanes?: LaneMode; laneCount?: number; base?: string; snoozed?: string | null }): string {
   const line = doc.lines[ln]!;
   const m = /^(\s*##\s+)(.*?)(\s*\/\/.*)?$/.exec(line)!;
   const cur = headingFlags(m[2]!, doc.phaseById);
@@ -317,7 +318,7 @@ export function rewriteHeading(doc: Doc, ln: number, patch: { blocked?: { reason
   const next = { ...cur, ...rest };
   // The snooze as written (`Jan 12 "why"` after `snoozed until`); a patch passes it ready-written, or null to drop it.
   const snoozed = snoozePatch === undefined ? (cur.snoozed ? `${cur.snoozed.when} "${cur.snoozed.reason}"` : undefined) : snoozePatch ?? undefined;
-  const out = `${m[1]}${next.base}${next.skips?.length ? `  no ${next.skips.join(' ')}` : ''}${next.lanes ? `  lanes ${next.lanes}` : ''}${next.blocked ? `  blocked "${next.blocked.reason}"` : ''}${snoozed ? `  snoozed until ${snoozed}` : ''}${m[3] ?? ''}`;
+  const out = `${m[1]}${next.base}${next.skips?.length ? `  no ${next.skips.join(' ')}` : ''}${next.lanes || (next.laneCount ?? 0) > 1 ? `  lanes${next.lanes ? ` ${next.lanes}` : ''}${(next.laneCount ?? 0) > 1 ? ` ${next.laneCount}` : ''}` : ''}${next.blocked ? `  blocked "${next.blocked.reason}"` : ''}${snoozed ? `  snoozed until ${snoozed}` : ''}${m[3] ?? ''}`;
   return replaceLines(doc.text, new Map([[ln, out]]));
 }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  type Company, type Day, type Doc, type TeamRef, addInitiative, addVision, buildCompany, deleteInitiative, deleteItem, deleteVision, setItemLabel, renameVision, renameInitiative, moveVision, moveVisionBy, moveInitiative, moveInitiativeBy, moveItem, moveItemBy, setItemLane, setItemDates, addDependency, removeDependency, waitsOn, companyIssues, computeIssues, formatShort, insertItem,
+  type Company, type Day, type Doc, type TeamRef, addInitiative, addVision, buildCompany, deleteInitiative, deleteItem, deleteVision, setItemLabel, renameVision, renameInitiative, moveVision, moveVisionBy, moveInitiative, moveInitiativeBy, moveItem, moveItemBy, setItemLane, insertLane, removeLane, setItemDates, addDependency, removeDependency, waitsOn, companyIssues, computeIssues, formatShort, insertItem,
   isSpacePath, itemTitle, parse, parseSpace, openBefore, replaceLines, setBlocked, setDone, setDoneWithBefore, setFixed, shiftItem,
   setAudience, splitCompanyId, teamIdFor, docToday, type DateMove, type DateLogNotes, describeDateChange, findDateMoves, findNewItems, findNewlyDone, logDateChanges, mergeDateMoves, whatWaitsOn,
 } from '@gantt/core';
@@ -750,6 +750,17 @@ function Workspace({ platform }: { platform: Platform }) {
     if (text === doc.text) return;
     change(text, `${name} ${said.join(' · ')}`, (d) => (join && !place ? d.items.find((x) => x.line === it.line)?.id ?? at : at));
   };
+  /** A line added to an initiative, or an empty one taken away: every phase keeps the line it is drawn on. */
+  const onRelane = (initiativeId: string, kind: 'add' | 'remove', at: number) => {
+    const ini = doc.initiatives.find((i) => i.id === initiativeId);
+    const info = layout?.rows.find((r) => r.kind === 'initiative' && r.initiativeId === initiativeId)?.lanes;
+    if (!ini || !info) return;
+    const placed = new Map(Object.entries(info.placed));
+    try {
+      const text = kind === 'add' ? insertLane(doc, initiativeId, at, placed, info.count) : removeLane(doc, initiativeId, at, placed, info.count);
+      change(text, kind === 'add' ? `${ini.title}: added a line` : `${ini.title}: removed line ${at + 1}`);
+    } catch { /* a line with work on it stays */ }
+  };
   /** The seam between two joined phases dragged: the earlier one ends, and the later one starts, `days` later. */
   const onMoveSeam = (from: string, to: string, days: number) => {
     const a = doc.itemById.get(from), b = doc.itemById.get(to);
@@ -1015,7 +1026,7 @@ function Workspace({ platform }: { platform: Platform }) {
               onSelectInitiative: (id: string) => select(`#${id}`),
               onSelectVision: (id: string) => select(`@${id}`),
               ...(editing ? {
-                onAddRow, onMove, onMoveSeam, onAddAt, onMoveVision, onMoveInitiative, onMovePhase, onLink, onUnlink, onRename, onRenamePhase,
+                onAddRow, onMove, onRelane, onMoveSeam, onAddAt, onMoveVision, onMoveInitiative, onMovePhase, onLink, onUnlink, onRename, onRenamePhase,
                 onQuestions: (t: string, m: string, id: string) => change(t, m, () => id),
               } : {}),
               ghost,

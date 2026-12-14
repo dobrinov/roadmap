@@ -118,6 +118,8 @@ export interface Initiative {
   window?: { start: Day; end: Day; text: string };
   /** How its phases are laid out on the chart: `## Title  lanes one`. Unset follows the plan's `lanes` line. */
   lanes?: LaneMode;
+  /** At least this many lines (swimlanes), so lines added by hand stay even while empty: `## Title  lanes 3`. */
+  laneCount?: number;
   /** Its own problems (blocked, outside its timeframe) put aside until a day: `## Title  snoozed until Jan 12 "why"`. */
   snoozed?: Snooze;
   /** Required phases this initiative doesn't need (`## Title  no ga`), so it gets no "has no GA" note. */

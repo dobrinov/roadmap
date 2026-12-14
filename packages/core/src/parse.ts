@@ -400,7 +400,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
         const v = ensureVision(ln);
         const flags = headingFlags(titleText, phaseById);
         titleText = flags.base;
-        const { blocked, lanes: iniLanes, skips } = flags;
+        const { blocked, lanes: iniLanes, laneCount, skips } = flags;
         let snoozed: Snooze | undefined;
         if (flags.snoozed) {
           const until = readDate(win, flags.snoozed.when);
@@ -437,7 +437,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
             break;
           }
         }
-        initiative = { id: headingId(slugify(titleText)), title: titleText, line: ln, visionId: v.id, items: [], maybe, blocked, lanes: iniLanes, window, skips, ...(snoozed ? { snoozed } : {}) };
+        initiative = { id: headingId(slugify(titleText)), title: titleText, line: ln, visionId: v.id, items: [], maybe, blocked, lanes: iniLanes, ...(laneCount ? { laneCount } : {}), window, skips, ...(snoozed ? { snoozed } : {}) };
         v.initiatives.push(initiative);
         initiatives.push(initiative);
         describing = initiative;
@@ -786,6 +786,8 @@ export interface HeadingFlags {
   base: string;
   blocked?: { reason: string };
   lanes?: LaneMode;
+  /** Lines kept even while empty: `lanes 3` (or with a layout, `lanes one 3`). */
+  laneCount?: number;
   /** Required phases the initiative doesn't need: `no ga`. */
   skips?: string[];
   /** `snoozed until Jan 12 "why"`, as written (the day is read with the plan's year window). */
@@ -806,6 +808,8 @@ export function headingFlags(text: string, phases?: { has(id: string): boolean }
   let base = text.trim();
   let blocked: { reason: string } | undefined;
   let lanes: LaneMode | undefined;
+  let laneCount: number | undefined;
+  let seenLanes = false;
   let skips: string[] | undefined;
   let snoozed: HeadingFlags['snoozed'];
   for (;;) {
@@ -813,12 +817,17 @@ export function headingFlags(text: string, phases?: { has(id: string): boolean }
     if (z && !snoozed) { base = z[1]!.trim(); snoozed = { when: z[2]!.trim(), reason: z[3]!.trim() }; continue; }
     const b = /^(.*?)\s+blocked\s+"([^"]*)"$/.exec(base);
     if (b && !blocked) { base = b[1]!.trim(); blocked = { reason: b[2]!.trim() }; continue; }
-    const l = /^(.*?)\s+lanes\s+(auto|one|split)$/.exec(base);
-    if (l && !lanes) { base = l[1]!.trim(); lanes = l[2] as LaneMode; continue; }
+    const l = /^(.*?)\s+lanes(?:\s+(auto|one|split))?(?:\s+([1-9]\d?))?$/.exec(base);
+    if (l && !seenLanes && (l[2] || l[3])) {
+      base = l[1]!.trim(); seenLanes = true;
+      if (l[2]) lanes = l[2] as LaneMode;
+      if (l[3] && Number(l[3]) > 1) laneCount = Number(l[3]);
+      continue;
+    }
     const n = /^(.*\S)\s+no((?:\s+[a-z0-9][a-z0-9-]*)+)$/i.exec(base);
     const ids = n ? n[2]!.trim().split(/\s+/) : [];
     if (n && !skips && phases && ids.every((id) => phases.has(id))) { base = n[1]!.trim(); skips = ids; continue; }
-    return { base, blocked, lanes, skips, ...(snoozed ? { snoozed } : {}) };
+    return { base, blocked, lanes, ...(laneCount ? { laneCount } : {}), skips, ...(snoozed ? { snoozed } : {}) };
   }
 }
 

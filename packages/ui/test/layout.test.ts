@@ -431,6 +431,14 @@ describe('collapsed groups', () => {
     expect([line('b'), line('w'), line('c')]).toEqual([2, 3, 4]);
   });
 
+  it('keeps lines added by hand, even empty ones, and says which are empty', () => {
+    const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I  lanes 4\nbeta Jan 4 .. Feb 26  b  lane 1\nbuild Mar 1 .. Mar 26  c  lane 3\n');
+    const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
+    const row = l.rows.find((r) => r.kind === 'initiative')!;
+    expect(row.lanes).toMatchObject({ count: 4, used: [true, false, true, false], placed: { b: 0, c: 2 } });
+    expect(row.h).toBe(36 + 3 * 28);
+  });
+
   it('joins bars that touch, and caps a bar with the launch at its end', () => {
     const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 31  a\nbeta Feb 1 .. Feb 28  b  after a\nga Mar 1  c  after b\n');
     const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
