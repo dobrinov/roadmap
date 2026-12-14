@@ -746,6 +746,18 @@ export function reportText(doc: Doc, report: GoalReport, opts: { link?: string }
   if (opts.link) out.push(`Full report: ${opts.link}`);
   const { done, help, fyi, dates, kept } = reportBrief(report);
 
+  // Each area at a glance, most at risk first.
+  const areas = areaOverview(report);
+  if (areas.length) {
+    out.push('', '*Where each area is*');
+    const DOT: Record<UpdateStatus, string> = { 'at-risk': ':large_orange_circle:', watch: ':large_yellow_circle:', 'on-track': ':large_green_circle:', done: ':white_check_mark:' };
+    const NAME: Record<UpdateStatus, string> = { 'at-risk': 'At risk', watch: 'Watch', 'on-track': 'On track', done: 'Done' };
+    for (const a of areas) {
+      const state = `${NAME[a.status]}${a.confidence !== undefined ? ` ${a.confidence}%` : ''}`;
+      out.push(`${DOT[a.status]} *${a.name}* · ${state}${a.next ? ` · next launch ${a.next.date}` : ''}: ${sentence(a.why)}`);
+    }
+  }
+
   out.push('', '*What we did*');
   if (!done.length) out.push('Nothing delivered or decided this week.');
   const said = (item: ReportItem) => `${item.kind === 'decided' ? 'Decided: ' : ''}${sentence(item.text)}`;
@@ -755,29 +767,31 @@ export function reportText(doc: Doc, report: GoalReport, opts: { link?: string }
   }
 
   if (help.length) {
-    out.push('', '*Needs your help*');
+    out.push('', '*We need your help*');
     for (const c of help) {
       const who = askWho(c.item);
       const open = openFor(c);
-      out.push(`:red_circle: *${c.area}*${open ? ` _(${open})_` : ''}: ${sentence(c.item.text)} *Ask${who ? ` (${who})` : ''}:* ${sentence(c.item.need!)}`);
+      out.push(`:raised_hand: *${c.area}*${open ? ` _(${open})_` : ''}: ${sentence(c.item.text)} *Ask${who ? ` (${who})` : ''}:* ${sentence(c.item.need!)}`);
     }
   }
   if (fyi.length) {
     out.push('', '*To know about*');
     for (const c of fyi) {
       const open = openFor(c);
-      out.push(`${c.item.kind === 'unclear' ? ':white_circle:' : ':large_yellow_circle:'} *${c.area}* · ${WAY_NAMES[c.item.kind] ?? 'Risk'}: ${sentence(c.item.text)}${open ? ` _(${open})_` : ''}`);
+      out.push(`${c.item.kind === 'unclear' ? ':white_circle:' : c.item.kind === 'waiting' ? ':large_blue_circle:' : ':large_yellow_circle:'} *${c.area}* · ${WAY_NAMES[c.item.kind] ?? 'Risk'}: ${sentence(c.item.text)}${open ? ` _(${open})_` : ''}`);
     }
   }
   if (!help.length && !fyi.length) out.push('', 'Nothing in the way this week.');
 
-  out.push('', '*Dates that changed*');
-  if (!dates.length) out.push('No dates changed.');
+  out.push('', '*Launch dates*');
+  if (!dates.length) out.push(kept.length ? 'Every launch keeps its date.' : 'No dates changed.');
   for (const d of dates) {
     const when = d.was && d.now ? `~${d.was}~ → *${d.now}*` : d.shift.toLowerCase();
     out.push(`• *${d.what}* ${when}${d.why ? `: ${sentence(d.why)}` : ''}`);
   }
-  if (dates.length && kept.length) out.push('Every other launch keeps its date.');
+  if (dates.length && kept.length) out.push(`Every other launch keeps its date: ${kept.map((r) => `${r.title} ${r.date}`).join(', ')}.`);
+  const moved = workMoved(report);
+  if (moved.length) out.push(`${moved.length === 1 ? '1 phase of work' : `${moved.length} phases of work`} also moved without moving a launch.`);
 
   const more = logOnlySummary(report);
   if (more) out.push('', `_${more}${opts.link ? ' See the full report.' : ''}_`);

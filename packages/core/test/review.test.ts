@@ -138,8 +138,8 @@ describe('the review', () => {
     expect(slack).toContain('Wallet approvals slip\nGA dates hold.');
     // A launch that moved, with the dates and why; the others keep theirs.
     expect(slack).toContain('• *EFT PAD CA* ~14 Dec~ → *1 Feb*');
-    expect(slack).toContain('Every other launch keeps its date.');
-    expect(slack).toContain('*Needs your help*');
+    expect(slack).toContain('Every other launch keeps its date: ');
+    expect(slack).toContain('*We need your help*');
   });
 
   it('becomes the sent line when it is sent, with the launch dates, so the next report says what moved', () => {
