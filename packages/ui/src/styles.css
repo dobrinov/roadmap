@@ -1229,6 +1229,16 @@ button.wu-card:hover:not(:disabled) { background: var(--surface); border-color: 
 .rp-goal-row { width: 100%; border: 0; background: transparent; text-align: left; padding: 14px 20px; min-height: 60px; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 14px; gap: 16px; align-items: center; color: var(--text); border-radius: 0; }
 .rp-goal:first-child .rp-goal-row { border-radius: 14px 14px 0 0; }
 .rp-goal-row:hover:not(:disabled), .rp-item-row:hover:not(:disabled) { background: var(--hover); }
+.rp-dates { padding: 6px 0; }
+.rp-dates-sum { margin: 0; padding: 10px 20px 8px; font-size: 13px; color: var(--muted); }
+.rp-date { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 16px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line); font-size: 13px; }
+.rp-date-what { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.rp-date-title { font-weight: 600; }
+.rp-date-where { font-size: 12px; color: var(--muted); }
+.rp-date-when { color: var(--muted); white-space: nowrap; }
+.rp-date-when s { color: var(--faint); } .rp-date-when b { color: var(--text); font-weight: 500; }
+.rp-date .shift { justify-self: end; white-space: nowrap; }
+.rp-date-why { grid-column: 1 / -1; color: var(--muted); }
 .rp-goal-row:disabled, .rp-item-row:disabled { cursor: default; opacity: 1; }
 .rp-goal-row svg { color: var(--muted); transition: transform .12s; }
 .rp-light-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; }

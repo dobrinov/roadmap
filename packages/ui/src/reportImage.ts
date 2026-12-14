@@ -1,4 +1,4 @@
-import { type Doc, type GoalReport, type Light, type ReportKind, goalSummary, rangeLabel } from '@gantt/core';
+import { type Doc, type GoalReport, type Light, type ReportKind, dateChangesSummary, goalSummary, rangeLabel } from '@gantt/core';
 
 /**
  * The weekly report as a picture, to paste into Slack: just the overview, quietly. The week and its totals; a row a
@@ -13,7 +13,9 @@ const INNER = W - PX * 2;
 const NAME_X = PX + 40;
 const LINE_X = NAME_X + 280;
 
-const C = { bg: '#FFFFFF', text: '#15171A', body: '#4B5260', label: '#6B7280', line: '#ECEDEF' };
+const C = { bg: '#FFFFFF', text: '#15171A', body: '#4B5260', label: '#6B7280', line: '#ECEDEF', later: '#B54708', earlier: '#1E9E57' };
+/** The picture lists this many date changes; the rest are counted. */
+const DATES_SHOWN = 8;
 const LIGHT: Record<Light, { fill: string; ring: string }> = {
   red: { fill: '#D92D20', ring: '#D92D20' }, amber: { fill: '#E8A317', ring: '#E8A317' },
   green: { fill: '#1E9E57', ring: '#1E9E57' }, none: { fill: '#FFFFFF', ring: '#B5BAC2' },
@@ -101,6 +103,27 @@ export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; br
       line.forEach((l, i) => text(LINE_X, base + i * 25, l, 17, C.body));
       y += h;
     }
+  }
+
+  // The week's date changes: a sentence, then a row each (the biggest slips first).
+  if (report.dateChanges?.length) {
+    y += 48;
+    label(y + 13, 'Date changes');
+    y += 21;
+    for (const l of wrap(dateChangesSummary(report.dateChanges), INNER, 17)) { y += 27; text(PX, y, l, 17, C.body); }
+    y += 12;
+    const shown = report.dateChanges.slice(0, DATES_SHOWN);
+    for (const c of shown) {
+      parts.push(`<rect x="${PX}" y="${y}" width="${INNER}" height="1" fill="${C.line}"/>`);
+      const base = y + 34;
+      const name = clamp(wrap(c.initiative ? `${c.title} · ${c.initiative}` : c.title, LINE_X - PX - 20, 17, true), 1, LINE_X - PX - 20, 17);
+      text(PX, base, name[0]!, 17, C.text, 600);
+      text(LINE_X, base, `${c.from} → ${c.to}`, 17, C.body);
+      text(W - PX, base, c.shift, 17, c.tone === 'later' ? C.later : c.tone === 'earlier' ? C.earlier : C.label, 600, ' text-anchor="end"');
+      y += 52;
+    }
+    const more = report.dateChanges.length - shown.length;
+    if (more > 0) { y += 24; text(PX, y, `And ${more} more in the app.`, 15, C.label); }
   }
 
   // What else happened, in a sentence.

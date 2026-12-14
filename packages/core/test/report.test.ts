@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addNote, assessInitiative, goalReport, noteLine, parse, periodOf, rangeLabel, readNotes, reportPeriod, reportText, sentFor, weekEntries } from '../src';
+import { addNote, assessInitiative, dateChangesSummary, goalReport, reportDateChanges, noteLine, parse, periodOf, rangeLabel, readNotes, reportPeriod, reportText, sentFor, weekEntries } from '../src';
 
 const PLAN = `plan "Delivery"
 range Aug 2026 .. Jul 2027
@@ -128,5 +128,30 @@ describe('the report as Slack text', () => {
     expect(t).toContain('*Slot engine*: Risk: Peak may overload it.\n');
     expect(t).toContain('Other smaller things:\n• *Hiring*: ');
     expect(t.split('\n')[1]).toBe('Details: https://x/r');
+  });
+});
+
+describe('date changes in the report', () => {
+  const plan = `${PLAN}moved app-build  Nov 2 2026 .. Jan 8 2027  to  Nov 2 2026 .. Jan 15 2027  on Dec 1 2026
+moved app-build  Nov 2 2026 .. Jan 15 2027  to  Nov 2 2026 .. Jan 29 2027  on Dec 3 2026
+moved chat-build  Jan 11 2027 .. Feb 12 2027  to  Jan 4 2027 .. Feb 5 2027  on Dec 2 2026
+moved slot-build  Oct 5 2026 .. Jan 1 2027  to  Oct 5 2026 .. Jan 8 2027  on Nov 20 2026
+`;
+  const d = parse(plan);
+
+  it('lists the week’s changes, one a phase from first to last, slips first', () => {
+    const c = reportDateChanges(d, WEEK);
+    expect(c.map((x) => [x.title, x.tone, x.days, x.initiative])).toEqual([
+      ['Driver app: Build', 'later', 21, 'Driver app'],
+      ['Chat: Build', 'earlier', -7, 'Chat'],
+    ].map(([t, ...rest]) => [expect.stringContaining(String(t).split(': ')[0]!), ...rest]));
+    expect(goalReport(d, WEEK).dateChanges).toHaveLength(2);
+  });
+
+  it('sums them up, in the Slack text too', () => {
+    const s = dateChangesSummary(reportDateChanges(d, WEEK));
+    expect(s).toBe('2 dates changed: 1 later (3 weeks) and 1 earlier.');
+    expect(reportText(d, goalReport(d, WEEK))).toContain(s);
+    expect(dateChangesSummary([])).toBe('');
   });
 });

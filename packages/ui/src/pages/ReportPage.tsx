@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import {
   type Day, type Doc, type Issue, type ReportGoal, type ReportItem, type ReportKind, type UpdateStatus, LIGHT_NAMES, REPORT_KIND_NAMES, addSent, docToday,
-  formatLong, goalReport, goalSummary, periodOf, rangeLabel, reportPeriod, reportText, sentFor,
+  dateChangesSummary, formatLong, goalReport, goalSummary, periodOf, rangeLabel, reportPeriod, reportText, sentFor,
 } from '@gantt/core';
 import { Icon } from '../icons';
+import { Linkify } from '../Linkify';
 import type { Platform } from '../platform';
 import { svgToPng } from '../export';
 import { reportSvg } from '../reportImage';
@@ -173,6 +174,25 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
           <section aria-labelledby="rp-roadmap">
             <h2 id="rp-roadmap" className="rp-section">Roadmap goals</h2>
             <div className="rp-card">{onRoadmap.map(goalRow)}</div>
+          </section>
+        )}
+        {report.dateChanges.length > 0 && (
+          <section aria-labelledby="rp-dates">
+            <h2 id="rp-dates" className="rp-section">Date changes</h2>
+            <div className="rp-card rp-dates">
+              <p className="rp-dates-sum">{dateChangesSummary(report.dateChanges)}</p>
+              {report.dateChanges.map((c) => (
+                <div className="rp-date" key={c.key}>
+                  <span className="rp-date-what">
+                    <span className="rp-date-title">{c.title}</span>
+                    {(c.initiative || c.goal) && <span className="rp-date-where">{[c.initiative, c.goal].filter(Boolean).join(' · ')}</span>}
+                  </span>
+                  <span className="rp-date-when"><s>{c.from}</s> → <b>{c.to}</b></span>
+                  <span className={`shift ${c.tone}`}>{c.shift}</span>
+                  {c.reason && <span className="rp-date-why"><Linkify text={c.reason} /></span>}
+                </div>
+              ))}
+            </div>
           </section>
         )}
         {off.length > 0 && (

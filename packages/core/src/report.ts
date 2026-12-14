@@ -2,6 +2,7 @@ import type { Day } from './dates';
 import type { Issue } from './checks';
 import { type Assessment, type WeekEntry, assessInitiative, bare, weekEntries, weekOf } from './weekly';
 import { MONTHS, ymd } from './dates';
+import { describeDateChange } from './changes';
 import { type Note, type NoteSource, isConcern, readNotes } from './worklog';
 import type { Doc } from './types';
 
@@ -66,6 +67,28 @@ export interface GoalReport {
   end: Day;
   goals: ReportGoal[];
   offRoadmap: ReportGoal[];
+  /** Every phase and launch whose dates were changed in the week, biggest slips first. */
+  dateChanges: ReportDateChange[];
+}
+
+/** A phase's or launch's dates as they changed over the week: several changes to one are one, from first to last. */
+export interface ReportDateChange {
+  key: string;
+  /** The phase's name (as logged), and where it is. */
+  title: string;
+  initiative?: string;
+  goal?: string;
+  from: string;
+  to: string;
+  /** "2 weeks later", "Same start, ends 3 days earlier"… */
+  shift: string;
+  /** Days the end moved (positive = later). */
+  days: number;
+  tone: 'later' | 'earlier' | 'same';
+  /** Why, from the changes that said. */
+  reason?: string;
+  /** The last day it was changed. */
+  on: Day;
 }
 
 const LIGHT_OF = { 'at-risk': 'red', watch: 'amber', 'on-track': 'green', done: 'green' } as const;
@@ -143,7 +166,51 @@ export function goalReport(doc: Doc, week: Day, issues: Issue[] = [], end: Day =
     return { id: `topic:${name}`, name, onRoadmap: false, light: null, why: 'Not on the roadmap, so it has no traffic light.', groups, counts: countOf(groups) };
   });
 
-  return { week, end, goals, offRoadmap };
+  return { week, end, goals, offRoadmap, dateChanges: reportDateChanges(doc, week, end) };
+}
+
+const TONE_RANK = { later: 0, earlier: 1, same: 2 } as const;
+
+/** The week's date changes, one a phase (net, from the first change's dates to the last's); ones that came back to where they were are left out. */
+export function reportDateChanges(doc: Doc, week: Day, end: Day = week + 6): ReportDateChange[] {
+  const byItem = new Map<string, Doc['dateChanges']>();
+  for (const c of doc.dateChanges) {
+    if (c.on < week || c.on > end) continue;
+    byItem.set(c.id, [...(byItem.get(c.id) ?? []), c]);
+  }
+  const out: ReportDateChange[] = [];
+  for (const [id, cs] of byItem) {
+    const first = cs[0]!, last = cs.at(-1)!;
+    const net = { ...last, from: first.from, rescope: cs.some((c) => c.rescope), name: first.name ?? last.name };
+    const v = describeDateChange(doc, net);
+    if (net.from.start === net.to.start && net.from.end === net.to.end && !net.rescope) continue;
+    const it = doc.itemById.get(id);
+    const iniId = it?.initiativeId ?? net.about;
+    const ini = doc.initiatives.find((i) => i.id === iniId);
+    const goal = ini && doc.visions.find((g) => g.id === ini.visionId)?.title;
+    const reasons = [...new Set(cs.map((c) => c.reason?.trim()).filter((r): r is string => !!r))];
+    out.push({
+      key: `${id}:${last.line}`, title: v.title, ...(ini ? { initiative: ini.title } : {}), ...(goal ? { goal } : {}),
+      from: v.from, to: v.to, shift: v.shift, days: v.days, tone: v.tone, ...(reasons.length ? { reason: reasons.join('; ') } : {}), on: last.on,
+    });
+  }
+  return out.sort((a, b) => TONE_RANK[a.tone] - TONE_RANK[b.tone] || Math.abs(b.days) - Math.abs(a.days) || a.title.localeCompare(b.title));
+}
+
+/** "3 dates changed: 2 later (up to 3 weeks), 1 earlier." Empty when none did. */
+export function dateChangesSummary(changes: ReportDateChange[]): string {
+  if (!changes.length) return '';
+  const later = changes.filter((c) => c.tone === 'later');
+  const earlier = changes.filter((c) => c.tone === 'earlier');
+  const same = changes.length - later.length - earlier.length;
+  const most = Math.max(0, ...later.map((c) => c.days));
+  const span = (n: number) => (n % 7 === 0 ? `${n / 7} week${n === 7 ? '' : 's'}` : `${n} day${n === 1 ? '' : 's'}`);
+  const parts = [
+    later.length ? `${later.length} later${later.length > 1 ? ` (up to ${span(most)})` : ` (${span(most)})`}` : '',
+    earlier.length ? `${earlier.length} earlier` : '',
+    same ? `${same} reshaped` : '',
+  ].filter(Boolean);
+  return `${changes.length} date${changes.length === 1 ? '' : 's'} changed: ${list(parts)}.`;
 }
 
 /**
@@ -270,6 +337,8 @@ export function reportText(doc: Doc, report: GoalReport, opts: { link?: string }
     if (hot.length) open += ` Needs attention: ${list(hot.map((g) => `*${g.name}*`))}.`;
     out.push(open);
   }
+  const dates = dateChangesSummary(report.dateChanges ?? []);
+  if (dates) out.push(dates);
   if (opts.link) out.push(`Details: ${opts.link}`);
 
   // A section per goal: its light and name, then a line per initiative that starts with the initiative's name.
