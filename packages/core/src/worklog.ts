@@ -28,11 +28,12 @@ import type { Doc } from './types';
  * never look like these.
  */
 
-export type NoteKind = 'delivered' | 'problem' | 'risk' | 'happened' | 'decided';
-export const NOTE_KINDS: NoteKind[] = ['delivered', 'problem', 'risk', 'happened', 'decided'];
+/** `unclear`: something not decided or understood yet that could affect the plan (how to bill for cards). */
+export type NoteKind = 'delivered' | 'problem' | 'risk' | 'unclear' | 'happened' | 'decided';
+export const NOTE_KINDS: NoteKind[] = ['delivered', 'problem', 'risk', 'unclear', 'happened', 'decided'];
 
 /** Problems and risks stay open until marked resolved, whenever they were logged. */
-export const isConcern = (kind: string): boolean => kind === 'problem' || kind === 'risk';
+export const isConcern = (kind: string): boolean => kind === 'problem' || kind === 'risk' || kind === 'unclear';
 
 /** A link to where a note came from: a Slack thread, a pull request, a ticket. */
 export interface NoteSource {

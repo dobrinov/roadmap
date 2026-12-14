@@ -1,9 +1,9 @@
-import { type Doc, type GoalReport, type Light, type ReportKind, type UpdateStatus, CONFIDENCE_NEEDS_WHY, confidenceDelta, logOnlySummary, plainText, releaseRows, progressLine, rangeLabel, reportSections, shortDay } from '@gantt/core';
+import { type Doc, type GoalReport, type Light, briefCounts, logOnlySummary, plainText, rangeLabel, reportBrief } from '@gantt/core';
 
 /**
- * The weekly report as a picture, to paste into Slack: just the overview, quietly. The week and its totals; a row a
- * goal of the roadmap with its light, its name and one line on how it's going; what else happened in a sentence.
- * The details stay in the app. White, whatever the app's theme.
+ * The weekly report as a picture, to paste into Slack, as short as the report: what we did, what is in the way (asking
+ * for help first, then what is just so they know), and the dates that changed. The details stay in the app. White,
+ * whatever the app's theme.
  */
 
 const W = 1200;
@@ -20,21 +20,6 @@ const LIGHT: Record<Light, { fill: string; ring: string }> = {
   red: { fill: '#D92D20', ring: '#D92D20' }, amber: { fill: '#E8A317', ring: '#E8A317' },
   green: { fill: '#1E9E57', ring: '#1E9E57' }, none: { fill: '#FFFFFF', ring: '#B5BAC2' },
 };
-const COUNTS: Array<{ kinds: ReportKind[]; one: string; many: string }> = [
-  { kinds: ['delivered', 'reached'], one: 'delivered', many: 'delivered' },
-  { kinds: ['problem'], one: 'problem', many: 'problems' },
-  { kinds: ['risk'], one: 'risk', many: 'risks' },
-  { kinds: ['decided'], one: 'decision', many: 'decisions' },
-];
-
-/** "3 delivered, 1 problem": what a goal or the whole week counts. */
-function counted(counts: Partial<Record<ReportKind, number>>, sep: string): string {
-  return COUNTS.map((c) => {
-    const n = c.kinds.reduce((s, k) => s + (counts[k] ?? 0), 0);
-    return n ? `${n} ${n === 1 ? c.one : c.many}` : '';
-  }).filter(Boolean).join(sep);
-}
-
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 /** Rough text width for Inter-like fonts: good enough to wrap lines without measuring. */
@@ -82,9 +67,7 @@ export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; br
   if (opts.logo) parts.push(`<image href="${esc(opts.logo)}" x="${PX}" y="${y - 4}" width="28" height="28" preserveAspectRatio="xMinYMid meet"/>`);
   text(PX + logoW, y + 15, `${opts.brand ?? doc.brand.name ?? doc.title ?? 'Plan'} · weekly report`, 15, C.label);
   text(PX, y + 66, rangeLabel(report.week, report.end), 40, C.text, 600, ' letter-spacing="-0.8"');
-  const all: Partial<Record<ReportKind, number>> = {};
-  for (const g of [...report.goals, ...report.offRoadmap]) for (const [k, n] of Object.entries(g.counts)) all[k as ReportKind] = (all[k as ReportKind] ?? 0) + (n ?? 0);
-  const totals = counted(all, ' · ');
+  const totals = briefCounts(reportBrief(report)).join(' · ');
   if (totals) text(W - PX, y + 64, totals, 17, C.body, 400, ' text-anchor="end"');
   y += 66 + 48;
 
@@ -93,101 +76,54 @@ export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; br
   if (report.summary) { for (const l of wrap(report.summary, INNER, 18)) { text(PX, y, l, 18, C.body); y += 28; } }
   if (report.headline || report.summary) y += 36;
 
-  const STATUS_LIGHT: Record<UpdateStatus, Light> = { 'at-risk': 'red', watch: 'amber', 'on-track': 'green', done: 'green' };
-  const { progress, concerns, changed, unchanged } = reportSections(report);
+  const { done, help, fyi, dates, kept } = reportBrief(report);
   const rule = () => parts.push(`<rect x="${PX}" y="${y}" width="${INNER}" height="1" fill="${C.line}"/>`);
-
-  // 1. Areas: a row each, with its light, how sure we are (and how that moved), and why or what moved forward.
-  label(y + 13, 'Areas · how sure we are');
-  y += 21;
-  const lineW = W - PX - LINE_X;
-  for (const { goal: g, items } of progress) {
-    const name = wrap(g.name, LINE_X - NAME_X - 20, 20, true);
-    const c = g.call ?? g.suggested;
-    const dl = confidenceDelta(g);
-    const sure = c ? `${c.confidence}% sure${dl ? ` (${dl > 0 ? '↑' : '↓'} ${Math.abs(dl)})` : ''}. ` : '';
-    const said = c?.why && (g.call || c.confidence < CONFIDENCE_NEEDS_WHY) ? c.why : progressLine(items, 2);
-    const line = clamp(wrap(`${sure}${said}`, lineW, 17), 3, lineW, 17);
-    const h = 36 + Math.max(name.length * 26, line.length * 25);
+  const stop = (t: string) => (/[.!?]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
+  const AREA_W = 200;
+  const TEXT_X = PX + AREA_W;
+  const TEXT_W = W - PX - TEXT_X;
+  /** A row: a small label on the left, the words on the right. */
+  const row = (left: string, body: string, opts2: { color?: string; dot?: string; ask?: string } = {}) => {
+    const lines = clamp(wrap(body, TEXT_W, 17), 4, TEXT_W, 17);
+    const ask = opts2.ask ? clamp(wrap(opts2.ask, TEXT_W, 16, true), 2, TEXT_W, 16) : [];
     rule();
-    const base = y + 38;
-    const light = LIGHT[g.light ?? 'none'];
-    parts.push(`<circle cx="${PX + 6}" cy="${base - 7}" r="${(g.light ?? 'none') === 'none' ? 5.25 : 6}" fill="${light.fill}" stroke="${light.ring}" stroke-width="${(g.light ?? 'none') === 'none' ? 1.5 : 0}"/>`);
-    name.forEach((l, i) => text(NAME_X, base + i * 26, l, 20, C.text, 600));
-    line.forEach((l, i) => text(LINE_X, base + i * 25, l, 17, items.length ? C.body : C.label));
-    y += h;
-  }
+    if (opts2.dot) parts.push(`<circle cx="${PX + 6}" cy="${y + 28}" r="5" fill="${opts2.dot}"/>`);
+    const name = clamp(wrap(left, AREA_W - (opts2.dot ? 44 : 24), 14), 2, AREA_W - 24, 14);
+    name.forEach((l, i) => text(PX + (opts2.dot ? 20 : 0), y + 33 + i * 19, l, 14, C.label, 500));
+    lines.forEach((l, i) => text(TEXT_X, y + 33 + i * 25, l, 17, opts2.color ?? C.text));
+    ask.forEach((l, i) => text(TEXT_X, y + 33 + lines.length * 25 + 4 + i * 23, l, 16, LIGHT.red.fill, 600));
+    y += 22 + Math.max(lines.length * 25 + (ask.length ? 4 + ask.length * 23 : 0), name.length * 19) + 10;
+  };
+
+  // 1. What we did.
+  label(y + 13, 'What we did');
+  y += 21;
+  if (!done.length) { rule(); text(PX, y + 34, 'Nothing delivered or decided this week.', 17, C.label); y += 52; }
+  for (const { area, item } of done) row(area, stop(`${item.kind === 'decided' ? 'Decided: ' : ''}${item.text}`));
   y += 40;
 
-  // 2. Risks, blockers and help needed: what's new first.
-  label(y + 13, 'Risks, blockers and help needed');
+  // 2. In the way: what asks leaders for help first, then what is just so they know.
+  label(y + 13, 'In the way');
   y += 21;
-  if (!concerns.length) { rule(); text(PX, y + 34, 'Nothing blocked or at risk.', 17, C.label); y += 52; }
-  for (const c of concerns) {
-    const stop = (t: string) => (/[.!?]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
-    const what = `${c.isNew ? 'New · ' : ''}${c.area} · ${c.item.kind === 'problem' ? 'Blocked' : 'Risk'}: ${stop(c.item.text)}${c.item.need ? ` Help needed: ${stop(c.item.need)}` : ''}`;
-    const lines = clamp(wrap(what, INNER - 24, 17), 3, INNER - 24, 17);
-    rule();
-    parts.push(`<circle cx="${PX + 6}" cy="${y + 28}" r="5" fill="${c.item.kind === 'problem' ? LIGHT.red.fill : LIGHT.amber.fill}"/>`);
-    lines.forEach((l, i) => text(PX + 24, y + 34 + i * 25, l, 17, C.text, i === 0 && c.isNew ? 500 : 400));
-    y += 22 + lines.length * 25 + 8;
-  }
+  if (!help.length && !fyi.length) { rule(); text(PX, y + 34, 'Nothing in the way this week.', 17, C.label); y += 52; }
+  for (const c of help) row(`Needs your help · ${c.area}`, stop(c.item.text), { dot: LIGHT.red.fill, ask: `Ask: ${stop(c.item.need!)}` });
+  for (const c of fyi) row(`${c.item.kind === 'unclear' ? 'Unclear' : c.item.kind === 'problem' ? 'Blocked' : 'Risk'} · ${c.area}`, stop(c.item.text),
+    { dot: c.item.kind === 'unclear' ? '#9CA3AF' : LIGHT.amber.fill });
   y += 40;
 
-  // 3. Release schedule: what changed or isn't on track, a row each; the rest in a line; the work they wait on.
-  label(y + 13, 'Release schedule');
+  // 3. Dates that changed.
+  label(y + 13, 'Dates that changed');
   y += 21;
-  if (!report.releases.some((r) => r.was !== undefined || r.isNew)) { rule(); text(PX, y + 34, 'No release dates changed.', 17, C.label); y += 52; }
-  const whyW = W - PX - LINE_X;
-  // Launches with the same news read once.
-  for (const row of releaseRows(changed)) {
-    const r = row.releases[0]!;
-    const name = row.releases.flatMap((x) => wrap(x.title, LINE_X - NAME_X - 20, 18, true));
-    const when = row.releases.length > 1 ? (row.change === 'no change' ? `${[...new Set(row.releases.map((x) => x.date))].join(', ')}, no change` : row.change)
-      : `${r.done ? 'Launched ' : ''}${r.date}${r.was !== undefined ? ` (was ${shortDay(r.was)})` : r.isNew ? ' (new)' : ''}`;
-    const why = clamp(wrap(row.why, whyW, 16), 3, whyW, 16);
-    const h = 34 + Math.max(name.length * 24 + 22, why.length * 23);
-    rule();
-    const base = y + 36;
-    parts.push(`<circle cx="${PX + 6}" cy="${base - 6}" r="6" fill="${LIGHT[STATUS_LIGHT[row.status]].fill}"/>`);
-    name.forEach((l, i) => text(NAME_X, base + i * 24, l, 18, C.text, 600));
-    text(NAME_X, base + name.length * 24, when, 15, r.tone === 'later' ? C.later : C.label, r.tone === 'later' ? 600 : 400);
-    why.forEach((l, i) => text(LINE_X, base + i * 23, l, 16, C.body));
-    y += h;
+  if (!dates.length) { rule(); text(PX, y + 34, 'No dates changed.', 17, C.label); y += 52; }
+  for (const d of dates.slice(0, DATES_SHOWN)) {
+    const when = d.was && d.now ? `${d.was} → ${d.now}` : d.shift;
+    row(d.what, `${when}${d.why ? `. ${stop(d.why)}` : '.'}`, { color: C.text });
   }
-  if (unchanged.length) {
-    const lines = wrap(`On track, no change: ${unchanged.map((r) => `${r.title} ${r.date}`).join(' · ')}`, INNER - 24, 16);
-    rule();
-    parts.push(`<circle cx="${PX + 6}" cy="${y + 27}" r="5" fill="${LIGHT.green.fill}"/>`);
-    lines.forEach((l, i) => text(PX + 24, y + 33 + i * 24, l, 16, C.body));
-    y += 22 + lines.length * 24 + 8;
-  }
-  const groups = report.dateGroups ?? [];
-  if (groups.length) {
-    y += 24;
-    text(PX, y, 'Work the releases wait on', 15, C.label, 600);
-    y += 8;
-    for (const g of groups.slice(0, DATES_SHOWN)) {
-      const lines = clamp(wrap(`${g.reason ? `${g.reason.replace(/[.\s]+$/, '')}: ` : ''}${g.what}`, LINE_X + 220 - PX, 16), 2, LINE_X + 220 - PX, 16);
-      rule();
-      lines.forEach((l, i) => text(PX, y + 30 + i * 23, l, 16, C.body));
-      text(W - PX, y + 30, g.shift, 16, g.tone === 'later' ? C.later : g.tone === 'earlier' ? C.earlier : C.label, 600, ' text-anchor="end"');
-      y += 18 + lines.length * 23 + 10;
-    }
-    const more = groups.length - DATES_SHOWN;
-    if (more > 0) { y += 24; text(PX, y, `And ${more} more in the app.`, 15, C.label); }
-  }
+  if (dates.length > DATES_SHOWN) { y += 24; text(PX, y, `And ${dates.length - DATES_SHOWN} more in the app.`, 15, C.label); }
+  if (dates.length && kept.length) { y += 30; text(PX, y, 'Every other launch keeps its date.', 15, C.label); }
+
   const logOnly = logOnlySummary(report);
   if (logOnly) { y += 48; text(PX, y, `${logOnly} The details are in the app.`, 15, C.label); }
-
-  // What else happened, in a sentence.
-  if (report.offRoadmap.length) {
-    y += 48;
-    label(y + 13, 'Also this week');
-    y += 21;
-    const sentence = report.offRoadmap.map((g) => { const c = counted(g.counts, ', '); return c ? `${g.name} (${c})` : g.name; }).join(' · ');
-    for (const l of wrap(sentence, INNER, 17)) { y += 27; text(PX, y, l, 17, C.body); }
-  }
 
   const H = y + PY;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="${esc(opts.font)}">`

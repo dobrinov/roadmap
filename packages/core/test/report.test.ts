@@ -118,22 +118,23 @@ describe('why a goal has its light', () => {
 });
 
 describe('the report as Slack text', () => {
-  it('is for leaders: the week, what needs them, then what was delivered, what is in the way and what was decided', () => {
+  it('is short: what we did, what is in the way (asking for help, or just so they know), and dates that changed', () => {
     const d = parse(PLAN);
     const t = reportText(d, goalReport(d, WEEK), { link: 'https://x/r' });
-    expect(t.split('\n')[0]).toBe('*Delivery · Weekly report · 30 Nov – 6 Dec 2026*');
-    expect(t).toContain('Details: https://x/r');
-    // Progress in every area, quiet ones too.
-    // Every area with its light and how sure we are (the app's suggestion until someone confirms it), and its progress.
-    expect(t).toContain('*AREAS*\n:large_yellow_circle: *Every slot on time* · 75% sure: _Progress:_ Driver app: Live in every store. Every slot on time: decided: Weekend slots stay.');
-    expect(t).toContain(':red_circle: *Cheaper last mile* · 40% sure: Electric vans: a problem needs help: Lease approval stuck.');
-    expect(t).not.toContain('Lease approval stuck. No progress');
-    // What's new first, and what help is needed.
-    expect(t).toContain('*RISKS, BLOCKERS AND HELP NEEDED*\n_New this week:_\n• *Slot engine* · Risk: Peak may overload it.\n_Still open:_\n• *Electric vans* · Blocked: Lease approval stuck. *Help needed:* A yes from finance. _(since 20 Nov)_');
-    expect(t).toContain('*RELEASE SCHEDULE*\nNo release dates changed.');
+    expect(t.split('\n')[0]).toBe('*Delivery · week of 30 Nov*');
+    expect(t).toContain('Full report: https://x/r');
+    // What moved forward, one line each.
+    expect(t).toContain('*What we did*\n• *Every slot on time*: Live in every store.\n• *Every slot on time*: Decided: Weekend slots stay.');
+    // What asks leaders for something, apart from what is just so they know.
+    expect(t).toContain('*Needs your help*\n:red_circle: *Electric vans*: Lease approval stuck. Finance is away. *Ask:* A yes from finance.');
+    expect(t).toContain('*To know about*\n:large_yellow_circle: *Slot engine* · Risk: Peak may overload it.');
+    expect(t).toContain('*Dates that changed*\nNo dates changed.');
+    // No areas, percentages or progress for quiet areas.
+    expect(t).not.toContain('% sure');
+    expect(t).not.toContain('No progress logged');
     // The event off the roadmap stays in the log, and is counted.
     expect(t).not.toContain('Two engineers joined');
-    expect(t).toContain('_1 more thing in the log. See the link above._');
+    expect(t).toContain('_1 more thing in the log. See the full report._');
   });
 });
 

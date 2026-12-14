@@ -135,11 +135,11 @@ describe('the review', () => {
     expect(goalReport(d3, WEEK, computeIssues(d3)).releases.find((x) => x.id === 'cc-ga')).toMatchObject({ status: 'on-track', chosen: false });
 
     const slack = reportText(d2, r);
-    expect(slack).toContain('*Wallet approvals slip*\nGA dates hold.');
-    expect(slack).toContain(':large_yellow_circle: *Employee cards 24 Feb*: no change. Apple may take until 9 Feb.');
-    expect(slack).toContain(':red_circle: *EFT PAD CA*: 14 Dec → 1 Feb (7 weeks later).');
-    expect(slack).toContain('On track, no change: Company cards 18 Jan.');
-    expect(slack).toContain('*RISKS, BLOCKERS AND HELP NEEDED*');
+    expect(slack).toContain('Wallet approvals slip\nGA dates hold.');
+    // A launch that moved, with the dates and why; the others keep theirs.
+    expect(slack).toContain('• *EFT PAD CA* ~14 Dec~ → *1 Feb*');
+    expect(slack).toContain('Every other launch keeps its date.');
+    expect(slack).toContain('*Needs your help*');
   });
 
   it('becomes the sent line when it is sent, with the launch dates, so the next report says what moved', () => {
@@ -207,7 +207,8 @@ describe('the review', () => {
     const d3 = parse(saveReview(prev, { week: WEEK, statuses: {}, areas: { ...areas, cards: { status: 'watch', confidence: 40, why: 'Apple may take until 9 Feb' } } }));
     const r3 = goalReport(d3, WEEK, computeIssues(d3));
     expect(areasToConfirm(r3)).toEqual([]);
-    expect(reportText(d3, r3)).toContain(':large_yellow_circle: *Cards* · 40% sure (↓ 35): Apple may take until 9 Feb.');
+    // Confidence is kept with the review, not shown in the short report.
+    expect(reportText(d3, r3)).not.toContain('% sure');
   });
 
   it('keeps what Claude suggests for an area as a suggestion: it still has to be confirmed', () => {
@@ -231,7 +232,7 @@ describe('the review', () => {
     const rows = releaseRows(r.releases.filter((x) => x.id === 'ec-ga' || x.id === 'cc-ga'));
     expect(rows).toHaveLength(1);
     expect(rows[0]!.releases.map((x) => x.title)).toEqual(['Company cards', 'Employee cards']);
-    expect(reportText(d2, r)).toContain(':large_yellow_circle: *Company cards 18 Jan, Employee cards 24 Feb*: no change. Waits on Apple; we know by 9 Feb.');
+
   });
 
   it('lets the review say what leaders are asked for', () => {

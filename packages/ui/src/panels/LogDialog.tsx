@@ -9,6 +9,7 @@ export const LOG_KINDS: Array<{ kind: NoteKind; label: string; question: string;
   { kind: 'delivered', label: 'Delivered', question: 'What did you get done?', placeholder: 'e.g. Customers can now pay by bank transfer at checkout, so the January launch can go ahead.' },
   { kind: 'problem', label: 'Problem', question: 'What’s in the way?', placeholder: 'e.g. The supplier pushed delivery to late February, so the pilot can’t start on time.' },
   { kind: 'risk', label: 'Risk', question: 'What might go wrong?', placeholder: 'e.g. Certification takes ten days and would run into the December freeze, so the January beta may slip.' },
+  { kind: 'unclear', label: 'Unclear', question: 'What isn’t settled yet?', placeholder: 'e.g. We haven’t agreed how to bill for cards; Zlatan is trying one option and we meet again on Thursday.' },
   { kind: 'decided', label: 'Decision', question: 'What was decided, and why?', placeholder: 'e.g. We’ll pause the store-picker redesign until Q2 so the team can finish checkout first.' },
   { kind: 'happened', label: 'Note', question: 'What should people know?', placeholder: 'e.g. A new partner signed, which lets us launch in two more countries.' },
 ];
@@ -39,7 +40,7 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
   const [text, setText] = useState(initial?.text ?? '');
   const [need, setNeed] = useState('');
   const [doing, setDoing] = useState('');
-  const concern = kind === 'problem' || kind === 'risk';
+  const concern = kind === 'problem' || kind === 'risk' || kind === 'unclear';
   const [about, setAbout] = useState(initial?.about ?? '');
   const [offRoadmap, setOffRoadmap] = useState(false);
   const [topic, setTopic] = useState(topics.includes('Other work') ? 'Other work' : topics[0] ?? 'Other work');
@@ -69,7 +70,6 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
   const len = text.trim().length;
   const missing = [
     len === 0 ? 'a description' : len < MIN_TEXT ? `${MIN_TEXT - len} more character${MIN_TEXT - len === 1 ? '' : 's'}` : '',
-    kind === 'problem' && !need.trim() ? 'what would help' : '',
     offRoadmap ? (topic ? '' : 'a topic') : about ? '' : 'an initiative',
     people.length && !by ? 'who logged it' : '',
   ].filter(Boolean);
@@ -82,7 +82,7 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
     onLog({
       kind, on, text: text.trim(), ...(by ? { by } : {}),
       ...(ini ? { about: ini.id, aboutName: ini.title } : goal ? { goal: goal.id, aboutName: goal.title } : { topic }),
-      ...(kind === 'problem' ? { need: need.trim() } : {}),
+      ...(concern && need.trim() ? { need: need.trim() } : {}),
       ...(concern && doing.trim() ? { doing: doing.trim() } : {}),
     });
   };
@@ -125,9 +125,9 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
             <input id="log-doing" maxLength={MAX_NEED} value={doing} onChange={(e) => setDoing(e.target.value)} onPaste={(e) => pasteLink(e, setDoing)} placeholder="e.g. Asked the supplier for a date; back to finance on Thursday" />
           </div>
         )}
-        {kind === 'problem' && (
+        {concern && (
           <div className="log-field">
-            <label htmlFor="log-need">What would help?</label>
+            <label htmlFor="log-need">Do you need help from leaders? <span className="faint">(optional: leave it empty if this is just so they know)</span></label>
             <input id="log-need" maxLength={MAX_NEED} value={need} onChange={(e) => setNeed(e.target.value)} onPaste={(e) => pasteLink(e, setNeed)} placeholder="e.g. Approval from finance to lease two vans" />
           </div>
         )}

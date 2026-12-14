@@ -20,7 +20,7 @@ export type Light = 'green' | 'amber' | 'red' | 'none';
 export type ReportKind = WeekEntry['kind'];
 
 /** The order a group's lines are read in. */
-export const REPORT_KINDS: ReportKind[] = ['delivered', 'problem', 'risk', 'decided', 'moved', 'reached', 'happened'];
+export const REPORT_KINDS: ReportKind[] = ['delivered', 'problem', 'risk', 'unclear', 'decided', 'moved', 'reached', 'happened'];
 
 export interface ReportItem {
   key: string;
@@ -505,7 +505,7 @@ export function rangeLabel(from: Day, to: Day): string {
 
 /** What each kind of line is called in the report. */
 export const REPORT_KIND_NAMES: Record<ReportKind, string> = {
-  delivered: 'Delivered', problem: 'Problem', risk: 'Risk', decided: 'Decision', moved: 'Date moved', reached: 'Milestone', happened: 'Also',
+  delivered: 'Delivered', problem: 'Problem', risk: 'Risk', unclear: 'Unclear', decided: 'Decision', moved: 'Date moved', reached: 'Milestone', happened: 'Also',
 };
 export const LIGHT_NAMES: Record<Light | 'off', string> = { green: 'Green', amber: 'Amber', red: 'Red', none: 'No update', off: 'Not on the roadmap' };
 
@@ -581,7 +581,7 @@ export function reportSections(report: GoalReport): {
 } {
   const named = (g: ReportGoal) => g.groups.flatMap((grp) => grp.items.map((item) => ({ name: grp.name && grp.id !== 'other' ? grp.name : g.name, item })));
   const progress = report.goals.map((goal) => ({ goal, items: named(goal).filter((x) => PROGRESS.includes(x.item.kind)) }));
-  const concerns = [...report.goals, ...report.offRoadmap].flatMap((g) => named(g).filter((x) => x.item.kind === 'problem' || x.item.kind === 'risk')
+  const concerns = [...report.goals, ...report.offRoadmap].flatMap((g) => named(g).filter((x) => isConcern(x.item.kind))
     .map((x) => ({ area: x.name, item: x.item, isNew: !x.item.carried })));
   // New first; blockers before risks; ones that need help before the rest.
   concerns.sort((a, b) => Number(b.isNew) - Number(a.isNew) || Number(b.item.kind === 'problem') - Number(a.item.kind === 'problem') || Number(!!b.item.need) - Number(!!a.item.need));
@@ -590,6 +590,74 @@ export function reportSections(report: GoalReport): {
   const changed = report.releases.filter(said);
   const unchanged = report.releases.filter((r) => !said(r));
   return { progress, concerns, changed, unchanged };
+}
+
+/** A date that changed, as the report tells it: a launch, or the work launches wait on (several, when they moved for one reason). */
+export interface BriefDate {
+  key: string;
+  /** A launch's id, or a group of work's ref: what the review rephrases or leaves out. */
+  launchId?: string;
+  ref?: string;
+  what: string;
+  /** The dates, when it is one thing that moved: "14 Dec" → "1 Feb". */
+  was?: string;
+  now?: string;
+  /** "7 weeks later", "Up to 25 days later". */
+  shift: string;
+  tone: 'later' | 'earlier' | 'same';
+  why: string;
+  /** What the log said, when the review put it in other words. */
+  logged?: string;
+  changes?: ReportDateChange[];
+}
+
+/**
+ * The report as short as it can be: what we did, what is in the way (asking leaders for help, or just so they know),
+ * and the dates that changed. The rest stays in the log.
+ */
+export interface ReportBrief {
+  done: Array<{ area: string; item: ReportItem }>;
+  /** In the way and asking leaders for something (`need`). */
+  help: Concern[];
+  /** In the way, just so they know: blocked, at risk or unclear. */
+  fyi: Concern[];
+  dates: BriefDate[];
+  /** Launches still to come that kept their date. */
+  kept: Release[];
+}
+
+export function reportBrief(report: GoalReport): ReportBrief {
+  const { progress, concerns } = reportSections(report);
+  const named = (g: ReportGoal) => g.groups.flatMap((grp) => grp.items.map((item) => ({ name: g.onRoadmap && grp.name && grp.id !== 'other' ? grp.name : g.name, item })));
+  const done = [
+    ...progress.flatMap(({ goal, items }) => items.map((x) => ({ area: goal.name, item: x.item }))),
+    ...report.offRoadmap.flatMap((g) => named(g).filter((x) => PROGRESS.includes(x.item.kind)).map((x) => ({ area: g.name, item: x.item }))),
+  ];
+  const moved: BriefDate[] = report.releases.filter((r) => r.was !== undefined).map((r) => ({
+    key: `launch:${r.id}`, launchId: r.id, what: r.title, was: shortDay(r.was!), now: r.date, shift: r.shift ?? '', tone: r.tone ?? 'same', why: r.why,
+  }));
+  const work: BriefDate[] = report.dateGroups.map((g) => {
+    const one = g.changes.length === 1 ? g.changes[0]! : undefined;
+    return {
+      key: g.key, ref: g.ref, what: g.what, ...(one ? { was: one.from, now: one.to } : {}), shift: g.shift, tone: g.tone, why: g.reason ?? '',
+      ...(g.logged ? { logged: g.logged } : {}), changes: g.changes,
+    };
+  });
+  return {
+    done,
+    help: concerns.filter((c) => !!c.item.need),
+    fyi: concerns.filter((c) => !c.item.need),
+    dates: [...moved, ...work],
+    kept: report.releases.filter((r) => !r.done && r.was === undefined && !r.isNew),
+  };
+}
+
+/** "4 done · 2 need your help · 3 to know about · 1 launch moved": the report at a glance. */
+export function briefCounts(b: ReportBrief): string[] {
+  const n = (k: number, one: string, many = one) => (k ? `${k} ${k === 1 ? one : many}` : '');
+  const launches = b.dates.filter((d) => d.launchId).length;
+  return [n(b.done.length, 'thing done', 'things done'), n(b.help.length, 'needs your help', 'need your help'), n(b.fyi.length, 'to know about'),
+    n(launches, 'launch moved', 'launches moved')].filter(Boolean);
 }
 
 /** Releases that say the same thing (light, date change, why) as one row: four launches waiting on one approval read once. */
@@ -636,45 +704,37 @@ const LIGHT_EMOJI: Record<Light, string> = { red: ':red_circle:', amber: ':large
  * and changes to the release schedule. The rest is behind the link.
  */
 export function reportText(doc: Doc, report: GoalReport, opts: { link?: string } = {}): string {
-  const out: string[] = [`*${doc.title ?? 'Plan'} · Weekly report · ${rangeLabel(report.week, report.end)}*`];
-  if (report.headline) out.push('', `*${report.headline}*`);
+  const out: string[] = [`*${doc.title ?? 'Plan'} · week of ${shortDay(report.week)}*`];
+  if (report.headline) out.push(report.headline);
   if (report.summary) out.push(report.summary);
-  if (opts.link) out.push(`Details: ${opts.link}`);
-  const { progress, concerns, changed, unchanged } = reportSections(report);
+  if (opts.link) out.push(`Full report: ${opts.link}`);
+  const { done, help, fyi, dates, kept } = reportBrief(report);
+  const KIND: Record<string, string> = { problem: 'Blocked', risk: 'Risk', unclear: 'Unclear' };
 
-  out.push('', '*AREAS*');
-  for (const { goal, items } of progress) {
-    const c = goal.call ?? goal.suggested;
-    const d = confidenceDelta(goal);
-    const sure = c ? ` · ${c.confidence}% sure${d ? ` (${d > 0 ? '↑' : '↓'} ${Math.abs(d)})` : ''}` : '';
-    const why = c?.why && (goal.call || c.confidence < CONFIDENCE_NEEDS_WHY) ? ` ${sentence(c.why)}` : '';
-    // An area with a reason and nothing delivered says just the reason.
-    out.push(`${LIGHT_EMOJI[goal.light ?? 'none']} *${goal.name}*${sure}:${why}${items.length ? ` _Progress:_ ${progressLine(items)}` : why ? '' : ' No progress logged this week.'}`);
-  }
+  out.push('', '*What we did*');
+  if (!done.length) out.push('Nothing delivered or decided this week.');
+  for (const { area, item } of done) out.push(`• *${area}*: ${item.kind === 'decided' ? 'Decided: ' : ''}${sentence(item.text)}`);
 
-  out.push('', '*RISKS, BLOCKERS AND HELP NEEDED*');
-  const concernLine = (c: Concern) => `• *${c.area}* · ${c.item.kind === 'problem' ? 'Blocked' : 'Risk'}: ${sentence(bare(c.item.text))}${c.item.need ? ` *Help needed:* ${sentence(bare(c.item.need))}` : ''}${c.isNew ? '' : ` _(since ${shortDay(c.item.on)})_`}`;
-  const fresh = concerns.filter((c) => c.isNew);
-  const still = concerns.filter((c) => !c.isNew);
-  out.push(fresh.length ? '_New this week:_' : 'Nothing new blocked or at risk this week.', ...fresh.map(concernLine));
-  if (still.length) out.push('_Still open:_', ...still.map(concernLine));
+  if (help.length) {
+    out.push('', '*Needs your help*');
+    for (const c of help) out.push(`:red_circle: *${c.area}*: ${sentence(c.item.text)} *Ask:* ${sentence(c.item.need!)}`);
+  }
+  if (fyi.length) {
+    out.push('', '*To know about*');
+    for (const c of fyi) out.push(`${c.item.kind === 'unclear' ? ':white_circle:' : ':large_yellow_circle:'} *${c.area}* · ${KIND[c.item.kind] ?? 'Risk'}: ${sentence(c.item.text)}`);
+  }
+  if (!help.length && !fyi.length) out.push('', 'Nothing in the way this week.');
 
-  out.push('', '*RELEASE SCHEDULE*');
-  if (!report.releases.some((r) => r.was !== undefined || r.isNew)) out.push('No release dates changed.');
-  for (const row of releaseRows(changed)) {
-    out.push(`${STATUS_EMOJI[row.status]} *${row.what}*: ${row.change}. ${sentence(row.why)}`);
+  out.push('', '*Dates that changed*');
+  if (!dates.length) out.push('No dates changed.');
+  for (const d of dates) {
+    const when = d.was && d.now ? `~${d.was}~ → *${d.now}*` : d.shift.toLowerCase();
+    out.push(`• *${d.what}* ${when}${d.why ? `: ${sentence(d.why)}` : ''}`);
   }
-  if (unchanged.length) out.push(`On track, no change: ${unchanged.map((r) => `${r.title} ${r.done ? `launched ${r.date}` : r.date}`).join(', ')}.`);
-  const groups = report.dateGroups ?? dateGroups(report.dateChanges);
-  if (groups.length) {
-    out.push('_Work the releases wait on:_');
-    for (const g of groups) {
-      const when = g.changes.length === 1 ? ` (${g.changes[0]!.from} → ${g.changes[0]!.to})` : '';
-      out.push(`• *${g.what}*: ${g.shift.toLowerCase()}${when}${g.reason ? `. ${sentence(g.reason)}` : '.'}`);
-    }
-  }
+  if (dates.length && kept.length) out.push('Every other launch keeps its date.');
+
   const more = logOnlySummary(report);
-  if (more) out.push('', `_${more}${opts.link ? ' See the link above.' : ''}_`);
+  if (more) out.push('', `_${more}${opts.link ? ' See the full report.' : ''}_`);
   // Linked words become Slack links.
   return slackLinks(out.join('\n'));
 }
