@@ -1,4 +1,4 @@
-import { type Doc, type GoalReport, type Light, briefCounts, logOnlySummary, plainText, rangeLabel, reportBrief } from '@gantt/core';
+import { type Doc, type GoalReport, type Light, briefCounts, doneByArea, logOnlySummary, plainText, rangeLabel, reportBrief } from '@gantt/core';
 
 /**
  * The weekly report as a picture, to paste into Slack, as short as the report: what we did, what is in the way (asking
@@ -84,7 +84,7 @@ export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; br
   const TEXT_W = W - PX - TEXT_X;
   /** A row: a small label on the left, the words on the right. */
   const row = (left: string, body: string, opts2: { color?: string; dot?: string; ask?: string } = {}) => {
-    const lines = clamp(wrap(body, TEXT_W, 17), 4, TEXT_W, 17);
+    const lines = clamp(wrap(body, TEXT_W, 17), 4 * body.split("\n").length, TEXT_W, 17);
     const ask = opts2.ask ? clamp(wrap(opts2.ask, TEXT_W, 16, true), 2, TEXT_W, 16) : [];
     rule();
     if (opts2.dot) parts.push(`<circle cx="${PX + 6}" cy="${y + 28}" r="5" fill="${opts2.dot}"/>`);
@@ -99,7 +99,10 @@ export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; br
   label(y + 13, 'What we did');
   y += 21;
   if (!done.length) { rule(); text(PX, y + 34, 'Nothing delivered or decided this week.', 17, C.label); y += 52; }
-  for (const { area, item } of done) row(area, stop(`${item.kind === 'decided' ? 'Decided: ' : ''}${item.text}`));
+  for (const { area, items } of doneByArea({ done, help, fyi, dates, kept })) {
+    // One area, its things one under the other.
+    row(area, items.map((item) => stop(`${item.kind === 'decided' ? 'Decided: ' : ''}${item.text}`)).join('\n'));
+  }
   y += 40;
 
   // 2. In the way: what asks leaders for help first, then what is just so they know.

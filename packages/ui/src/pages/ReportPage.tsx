@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   type AddedLine, type BriefDate, type Concern, type Curation, type Day, type Doc, type InitiativeLine, type Issue, type NoteKind, type ReportItem,
   type UpdateStatus,
-  addSent, briefCounts, docToday, formatLong, goalReport, launchSnapshot, logOnlySummary, parse, periodOf, rangeLabel, reopenReport, reportBrief,
+  addSent, briefCounts, docToday, doneByArea, formatLong, goalReport, launchSnapshot, logOnlySummary, parse, periodOf, rangeLabel, reopenReport, reportBrief,
   reportPeriod, reportText, saveReview, shortDay,
 } from '@gantt/core';
 import { Icon } from '../icons';
@@ -51,7 +51,8 @@ function reviewOf(week: Day, d: Draft) {
   }
   const clean = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).filter(([, t]) => t.trim()).map(([k, t]) => [k, t.trim()]));
   const say = clean(d.say);
-  const need = clean(d.need);
+  // An empty ask is kept: it says there is none, even when the log has one.
+  const need = Object.fromEntries(Object.entries(d.need).map(([k, t]) => [k, t.trim()]));
   const added = d.added.filter((a) => a.text.trim());
   return {
     week, statuses, messages, ...(d.headline.trim() ? { headline: d.headline.trim() } : {}), ...(d.summary.trim() ? { summary: d.summary.trim() } : {}),
@@ -200,17 +201,22 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
   const rephrased = (it: ReportItem) => reviewing && it.logged && editing?.ref !== it.ref && <span className="rb-logged">Rephrased. In the log: <Linkify text={it.logged} /></span>;
 
   // ── 1. What we did ──
-  const doneRow = ({ area, item }: { area: string; item: ReportItem }) => (
-    <li className="rb-row" key={item.key}>
+  // An area once, and each thing it did under it.
+  const doneRow = ({ area, items }: { area: string; items: ReportItem[] }) => (
+    <li className="rb-row" key={area}>
       <span className="rb-area">{area}</span>
-      <div className="rb-body">
-        <div className="rb-line">
-          <span className="rb-text">{item.kind === 'decided' && <b>Decided: </b>}<Linkify text={item.text} /></span>
-          {controls(item)}
-        </div>
-        {itemEditor(item)}
-        {rephrased(item)}
-        {context(item)}
+      <div className="rb-body rb-things">
+        {items.map((item) => (
+          <div className="rb-thing" key={item.key}>
+            <div className="rb-line">
+              <span className="rb-text">{item.kind === 'decided' && <b>Decided: </b>}<Linkify text={item.text} /></span>
+              {controls(item)}
+            </div>
+            {itemEditor(item)}
+            {rephrased(item)}
+            {context(item)}
+          </div>
+        ))}
       </div>
     </li>
   );
@@ -386,7 +392,7 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
 
         <section aria-labelledby="rb-done">
           <h2 id="rb-done" className="rb-h">What we did</h2>
-          {brief.done.length ? <ul className="rb-list">{brief.done.map(doneRow)}</ul> : <p className="rb-empty">Nothing delivered or decided this week.</p>}
+          {brief.done.length ? <ul className="rb-list">{doneByArea(brief).map(doneRow)}</ul> : <p className="rb-empty">Nothing delivered or decided this week.</p>}
           {addForm('done')}
         </section>
 

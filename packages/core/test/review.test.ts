@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addSent, asks, computeIssues, goalReport, inBrief, launchSnapshot, parse, readNotes, readReviews, readSent, releasePath, reportText,
-  areasToConfirm, confidenceDelta, releaseRows, reportSections, linkParts, plainText, slackLinks, reopenReport, reviewFor, saveReview, sentFor, weekEntries,
+  areasToConfirm, reportBrief, confidenceDelta, releaseRows, reportSections, linkParts, plainText, slackLinks, reopenReport, reviewFor, saveReview, sentFor, weekEntries,
 } from '../src';
 
 const PLAN = `plan "Payments"
@@ -241,6 +241,12 @@ describe('the review', () => {
     const d2 = parse(saveReview(d, { week: WEEK, statuses: {}, need: { [legal.item.ref]: 'A push from the CTO' } }));
     const r = goalReport(d2, WEEK, computeIssues(d2));
     expect(reportSections(r).concerns.find((c) => c.item.ref === legal.item.ref)!.item.need).toBe('A push from the CTO');
+    // An empty ask: no ask, even though the log has one, so it is just so leaders know.
+    const sec = reportSections(r0).concerns.find((c) => c.item.text === 'No jump host')!;
+    const d3 = parse(saveReview(d, { week: WEEK, statuses: {}, need: { [legal.item.ref]: 'A push from the CTO', [sec.item.ref]: '' } }));
+    const b = reportBrief(goalReport(d3, WEEK, computeIssues(d3)));
+    expect(b.help.map((c) => c.item.ref)).toEqual([legal.item.ref]);
+    expect(b.fyi.map((c) => c.item.ref)).toContain(sec.item.ref);
   });
 
   it('links words to discussions and documents, as many as a line needs', () => {

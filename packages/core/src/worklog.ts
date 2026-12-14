@@ -316,7 +316,8 @@ function readReportTail(toks: Token[], k: number, s: Omit<SentUpdate, 'on' | 'li
       (s.releases ??= {})[ref] = call;
       continue;
     }
-    if (t.text === 'need' && ref && toks[k + 2]?.quoted) { if (toks[k + 2]!.text.trim()) (s.need ??= {})[ref] = toks[k + 2]!.text.trim(); k += 2; continue; }
+    // `need <ref> ""`: no ask, even when the log has one; the report shows it just so leaders know.
+    if (t.text === 'need' && ref && toks[k + 2]?.quoted) { (s.need ??= {})[ref] = toks[k + 2]!.text.trim(); k += 2; continue; }
     if (t.text === 'say' && ref && toks[k + 2]?.quoted) { if (toks[k + 2]!.text.trim()) (s.say ??= {})[ref] = toks[k + 2]!.text.trim(); k += 2; continue; }
     if ((t.text === 'keep' || t.text === 'drop') && ref) { (s.pick ??= {})[ref] = t.text === 'keep' ? 'in' : 'out'; k++; continue; }
     if (t.text === 'add' && ref && (NOTE_KINDS as string[]).includes(ref) && toks[k + 2] && !toks[k + 2]!.quoted && toks[k + 3]?.quoted) {
@@ -411,7 +412,7 @@ function reportTail(s: Omit<SentUpdate, 'on' | 'line'>): string[] {
     ...Object.entries(s.releases ?? {}).map(([id, r]) => `release ${id} ${r.status}${r.why?.trim() ? ` ${q(r.why)}` : ''}`),
     ...Object.entries(s.pick ?? {}).map(([ref, p]) => `${p === 'in' ? 'keep' : 'drop'} ${ref}`),
     ...Object.entries(s.say ?? {}).filter(([, t]) => t.trim()).map(([ref, t]) => `say ${ref} ${q(t)}`),
-    ...Object.entries(s.need ?? {}).filter(([, t]) => t.trim()).map(([ref, t]) => `need ${ref} ${q(t)}`),
+    ...Object.entries(s.need ?? {}).map(([ref, t]) => `need ${ref} ${q(t.trim())}`),
     ...(s.added ?? []).filter((a) => a.text.trim()).map((a) => `add ${a.kind} ${a.about ?? '-'} ${q(a.text)}`),
     ...Object.entries(s.launches ?? {}).map(([id, d]) => `launch ${id} ${isoDay(d)}`),
   ];

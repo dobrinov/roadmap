@@ -220,7 +220,8 @@ function curate(it: ReportItem, cur: Curation | undefined): ReportItem {
   const need = cur?.need?.[it.ref];
   return {
     ...it,
-    ...(need ? { need } : {}),
+    // The review's ask, or none at all when it left the ask empty.
+    ...(need !== undefined ? { need: need || undefined } : {}),
     ...(pick ? { brief: pick === 'in', choice: pick } : {}),
     ...(say && say !== it.text ? { text: say, logged: it.text } : {}),
   };
@@ -652,6 +653,16 @@ export function reportBrief(report: GoalReport): ReportBrief {
   };
 }
 
+/** What we did, one entry an area, in the order the areas first come. */
+export function doneByArea(b: ReportBrief): Array<{ area: string; items: ReportItem[] }> {
+  const out: Array<{ area: string; items: ReportItem[] }> = [];
+  for (const { area, item } of b.done) {
+    const at = out.find((x) => x.area === area);
+    if (at) at.items.push(item); else out.push({ area, items: [item] });
+  }
+  return out;
+}
+
 /** "4 done · 2 need your help · 3 to know about · 1 launch moved": the report at a glance. */
 export function briefCounts(b: ReportBrief): string[] {
   const n = (k: number, one: string, many = one) => (k ? `${k} ${k === 1 ? one : many}` : '');
@@ -713,7 +724,11 @@ export function reportText(doc: Doc, report: GoalReport, opts: { link?: string }
 
   out.push('', '*What we did*');
   if (!done.length) out.push('Nothing delivered or decided this week.');
-  for (const { area, item } of done) out.push(`• *${area}*: ${item.kind === 'decided' ? 'Decided: ' : ''}${sentence(item.text)}`);
+  const said = (item: ReportItem) => `${item.kind === 'decided' ? 'Decided: ' : ''}${sentence(item.text)}`;
+  for (const { area, items } of doneByArea({ done, help, fyi, dates, kept })) {
+    if (items.length === 1) out.push(`• *${area}*: ${said(items[0]!)}`);
+    else out.push(`• *${area}*`, ...items.map((i) => `    ◦ ${said(i)}`));
+  }
 
   if (help.length) {
     out.push('', '*Needs your help*');

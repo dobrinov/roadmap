@@ -1517,3 +1517,6 @@ button.wu-card:hover:not(:disabled) { background: var(--surface); border-color: 
   .rb-row { grid-template-columns: 1fr; }
   .rb-what { width: auto; }
 }
+.rb-things { gap: 10px; }
+.rb-thing { display: flex; flex-direction: column; gap: 4px; }
+.rb-thing + .rb-thing { padding-top: 10px; border-top: 1px dashed var(--line); }
