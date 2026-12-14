@@ -1339,17 +1339,23 @@ button.wu-card:hover:not(:disabled) { background: var(--surface); border-color: 
 .rp-share button { min-height: 30px; padding: 0 10px; font-size: 12px; gap: 6px; }
 .rp-note { font-size: 12px; color: var(--muted); }
 
-/* An initiative's lines by hand: + at every gap between lines, − on an empty line; shown while its name is hovered. */
+/* An initiative's lines by hand: a short mark at every gap between lines while its name is hovered; hovering one shows
+   the new line in the chart and an "Add line" button; an empty line offers "Remove line" while it is hovered. */
 .label-initiative { position: relative; }
-.lane-tools { position: absolute; top: 0; right: 0; bottom: 0; width: 14px; opacity: 0; pointer-events: none; }
+.lane-tools { position: absolute; top: 0; right: 0; bottom: 0; width: 22px; opacity: 0; pointer-events: none; }
 /* Only the buttons take clicks: the rest of the strip lets a press through to the grip, to reorder. */
-.label-initiative:hover .lane-tools, .lane-tools:focus-within { opacity: 1; }
-.label-initiative:hover .lane-tools button, .lane-tools:focus-within button { pointer-events: auto; }
+.label-initiative:hover .lane-tools, .lane-tools:focus-within, .lane-tools.showing { opacity: 1; }
+.label-initiative:hover .lane-tools button, .lane-tools:focus-within button, .lane-tools.showing button { pointer-events: auto; }
 .chart.busy .label:hover .lane-tools { opacity: 0; }
 .chart.busy .label:hover .lane-tools button { pointer-events: none; }
-.lane-tools button { position: absolute; right: 1px; width: 12px; height: 12px; min-height: 0; padding: 0; transform: translateY(-50%); pointer-events: none; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--muted); z-index: 2; }
-.lane-tools button:hover, .lane-tools button:focus-visible { color: var(--text); border-color: var(--muted); }
-.lane-tools .lane-remove:hover { color: var(--risk); border-color: var(--risk); }
+/* Narrow strips at the edge of the names; what they show may reach left past them. */
+.lane-tools button { position: absolute; right: 0; width: 22px; height: 10px; min-height: 0; padding: 0; transform: translateY(-50%); pointer-events: none; display: flex; align-items: center; justify-content: flex-end; border: 0; background: none; z-index: 3; overflow: visible; }
+.lane-tick { width: 12px; height: 2px; margin-right: 4px; border-radius: 1px; background: var(--faint); }
+.lane-add:hover .lane-tick, .lane-add:focus-visible .lane-tick { background: var(--accent); }
+.lane-pill { position: absolute; right: 2px; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px 0 7px; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.lane-add .lane-pill { background: var(--accent); color: var(--accent-text); box-shadow: 0 1px 2px rgba(0, 0, 0, .14); }
+.lane-remove .lane-pill { opacity: 0; background: var(--surface); border: 1px solid var(--line); color: var(--risk); }
+.lane-remove:hover .lane-pill, .lane-remove:focus-visible .lane-pill { opacity: 1; border-color: var(--risk); }
 
 /* The report as three questions: progress, risks and blockers, the release schedule. */
 .rp-subsection, .page h3.rp-subsection { margin: 20px 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }

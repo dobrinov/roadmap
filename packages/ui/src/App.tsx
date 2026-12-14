@@ -174,7 +174,19 @@ function Workspace({ platform }: { platform: Platform }) {
   const theme = useMemo(() => themeFor({ ...settings?.brand, ...doc?.brand }, settings?.theme ?? 'system', prefersDark), [doc?.brand, settings, prefersDark]);
   /** Company view: each plan's goals together, under the plan's name. */
   const sections = useMemo(() => company?.plans.map((p) => ({ id: p.team, title: p.name, visionIds: p.visionIds })), [company]);
-  const layout = useMemo(() => (doc ? computeLayout(doc, { ...view, editable: !!view.editable && editing, scale, sections }, issues) : null), [doc, view, issues, scale, sections, editing]);
+  const baseLayout = useMemo(() => (doc ? computeLayout(doc, { ...view, editable: !!view.editable && editing, scale, sections }, issues) : null), [doc, view, issues, scale, sections, editing]);
+  // Hovering where a line could be added: the chart is laid out as if it were there, so the work below moves down.
+  const [laneHint, setLaneHint] = useState<{ initiativeId: string; at: number } | null>(null);
+  const hintLayout = useMemo(() => {
+    if (!doc || !baseLayout || !laneHint) return null;
+    const info = baseLayout.rows.find((r) => r.kind === 'initiative' && r.initiativeId === laneHint.initiativeId)?.lanes;
+    if (!info) return null;
+    try {
+      const d = parse(insertLane(doc, laneHint.initiativeId, laneHint.at, new Map(Object.entries(info.placed)), info.count));
+      return computeLayout(d, { ...view, editable: !!view.editable && editing, scale, sections }, issues);
+    } catch { return null; }
+  }, [doc, baseLayout, laneHint, view, issues, scale, sections, editing]);
+  const layout = hintLayout ?? baseLayout;
   const board = useMemo(() => (doc && view.board ? buildBoard(doc, issues, view.board, docToday(doc), view.reach) : null), [doc, view.board, view.reach, issues]);
   /** New dates being tried in a phase's card: outlined on the chart until they're saved or dropped. */
   const [datePreview, setDatePreview] = useState<string | null>(null);
@@ -752,8 +764,9 @@ function Workspace({ platform }: { platform: Platform }) {
   };
   /** A line added to an initiative, or an empty one taken away: every phase keeps the line it is drawn on. */
   const onRelane = (initiativeId: string, kind: 'add' | 'remove', at: number) => {
+    setLaneHint(null);
     const ini = doc.initiatives.find((i) => i.id === initiativeId);
-    const info = layout?.rows.find((r) => r.kind === 'initiative' && r.initiativeId === initiativeId)?.lanes;
+    const info = baseLayout?.rows.find((r) => r.kind === 'initiative' && r.initiativeId === initiativeId)?.lanes;
     if (!ini || !info) return;
     const placed = new Map(Object.entries(info.placed));
     try {
@@ -1026,7 +1039,7 @@ function Workspace({ platform }: { platform: Platform }) {
               onSelectInitiative: (id: string) => select(`#${id}`),
               onSelectVision: (id: string) => select(`@${id}`),
               ...(editing ? {
-                onAddRow, onMove, onRelane, onMoveSeam, onAddAt, onMoveVision, onMoveInitiative, onMovePhase, onLink, onUnlink, onRename, onRenamePhase,
+                onAddRow, onMove, onRelane, laneHint, onLaneHint: setLaneHint, onMoveSeam, onAddAt, onMoveVision, onMoveInitiative, onMovePhase, onLink, onUnlink, onRename, onRenamePhase,
                 onQuestions: (t: string, m: string, id: string) => change(t, m, () => id),
               } : {}),
               ghost,
