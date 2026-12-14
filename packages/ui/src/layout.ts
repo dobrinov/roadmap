@@ -943,7 +943,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         // The diamond and its label apart: a line may leave the diamond's right corner, but not run through the label.
         const y = r.y + g.cy - g.size / 2 - 1;
         obstacles.push({ x: g.cx - g.size / 2 - 1, y, w: g.size + 2, h: g.size + 2 });
-        if (g.showLabel) obstacles.push({ x: msLabelX(g, k), y, w: msRight(g, k) - msLabelX(g, k), h: g.size + 2 });
+        // A label raised above the lines that leave the right corner (see Marks) only covers the upper half.
+        if (g.showLabel) obstacles.push({ x: msLabelX(g, k), y: g.lead ? r.y + g.cy - 14 * k : y, w: msRight(g, k) - msLabelX(g, k), h: g.lead ? 12 * k : g.size + 2 });
       } else if (g.kind === 'note') obstacles.push({ x: g.x, y: r.y + g.y - 11 * k, w: g.text.length * 6.2 * k, h: 14 * k });
     }
   }

@@ -1,4 +1,4 @@
-import { type Doc, type GoalReport, type Light, briefCounts, doneByArea, logOnlySummary, plainText, rangeLabel, reportBrief } from '@gantt/core';
+import { type Doc, type GoalReport, type Light, WAY_NAMES, askWho, briefCounts, doneByArea, openFor, logOnlySummary, plainText, rangeLabel, reportBrief } from '@gantt/core';
 
 /**
  * The weekly report as a picture, to paste into Slack, as short as the report: what we did, what is in the way (asking
@@ -109,9 +109,13 @@ export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; br
   label(y + 13, 'In the way');
   y += 21;
   if (!help.length && !fyi.length) { rule(); text(PX, y + 34, 'Nothing in the way this week.', 17, C.label); y += 52; }
-  for (const c of help) row(`Needs your help · ${c.area}`, stop(c.item.text), { dot: LIGHT.red.fill, ask: `Ask: ${stop(c.item.need!)}` });
-  for (const c of fyi) row(`${c.item.kind === 'unclear' ? 'Unclear' : c.item.kind === 'problem' ? 'Blocked' : 'Risk'} · ${c.area}`, stop(c.item.text),
-    { dot: c.item.kind === 'unclear' ? '#9CA3AF' : LIGHT.amber.fill });
+  const aged = (c: (typeof help)[number]) => { const o = openFor(c); return o ? ` · ${o}` : ''; };
+  for (const c of help) {
+    const who = askWho(c.item);
+    row(`Needs your help · ${c.area}${aged(c)}`, stop(c.item.text), { dot: LIGHT.red.fill, ask: `Ask${who ? ` (${who})` : ''}: ${stop(c.item.need!)}` });
+  }
+  for (const c of fyi) row(`${WAY_NAMES[c.item.kind] ?? 'Risk'} · ${c.area}${aged(c)}`, stop(c.item.text),
+    { dot: c.item.kind === 'unclear' ? '#9CA3AF' : c.item.kind === 'waiting' ? '#2563EB' : LIGHT.amber.fill });
   y += 40;
 
   // 3. Dates that changed.

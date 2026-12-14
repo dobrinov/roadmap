@@ -126,7 +126,7 @@ describe('the report as Slack text', () => {
     // What moved forward: an area once, with its things under it.
     expect(t).toContain('*What we did*\n• *Every slot on time*\n    ◦ Live in every store.\n    ◦ Decided: Weekend slots stay.');
     // What asks leaders for something, apart from what is just so they know.
-    expect(t).toContain('*Needs your help*\n:red_circle: *Electric vans*: Lease approval stuck. Finance is away. *Ask:* A yes from finance.');
+    expect(t).toContain('*Needs your help*\n:red_circle: *Electric vans* _(open 16 days)_: Lease approval stuck. Finance is away. *Ask:* A yes from finance.');
     expect(t).toContain('*To know about*\n:large_yellow_circle: *Slot engine* · Risk: Peak may overload it.');
     expect(t).toContain('*Dates that changed*\nNo dates changed.');
     // No areas, percentages or progress for quiet areas.

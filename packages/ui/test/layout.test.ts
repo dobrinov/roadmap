@@ -481,12 +481,12 @@ describe('collapsed groups', () => {
     expect(Number(m[3])).toBeLessThan(l.itemY.get('g')!);
   });
 
-  it('from a launch to later work on another line: out of its right corner, down, then into the left of the work', () => {
+  it('from a launch to later work on another line: straight out of its right corner (its label sits above), then down into the work', () => {
     const d = parse('plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nga Feb 1  a\n## J\nbuild Mar 1 .. Mar 26  g  after a\n');
     const l = computeLayout(d, { ...defaultView(d), collapseByDefault: false }, []);
     const dep = l.deps.find((x) => x.to === 'g')!;
-    // Out of the right corner, down, then along into the bar's start: straight pieces, rounded corners.
-    expect(dep.d).toMatch(/^M[\d.]+ ([\d.]+) L[\d.]+ \1 Q[\d. ]+ L([\d.]+) [\d.]+ Q[\d. ]+ L[\d.]+ [\d.]+$/);
+    // Straight along from the right corner, one rounded corner, then down onto the work.
+    expect(dep.d).toMatch(/^M[\d.]+ ([\d.]+) L[\d.]+ \1 Q[\d. ]+ L[\d.]+ [\d.]+$/);
   });
 
   it('two launches a few pixels apart (one at the end of its bar) are joined by one straight line', () => {

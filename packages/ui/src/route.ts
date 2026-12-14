@@ -112,6 +112,8 @@ const EXIT_COST = { right: 0, bottom: 6, top: 24, left: 40 } as const;
 /** A launch: out of its right corner (when its label leaves room) towards later work, else down or up. */
 const MS_EXIT_COST = { right: 0, bottom: 26, top: 32, left: 40 } as const;
 const ENTRY_COST = { left: 0, top: 6, bottom: 24, right: 40 } as const;
+/** A launch: from the top, where the eye reads down to it; from below only when nothing else works. */
+const MS_ENTRY_COST = { left: 50, top: 0, bottom: 60, right: 40 } as const;
 
 /** The ways into a shape, one per side: lines into it from several places can share one. */
 export function sharedEntries(t: DepShape): Array<{ x: number; y: number; dir: Dir }> {
@@ -150,7 +152,7 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
   const boxes = (ctx.obstacles ?? []).filter((o) => !covers(o, s) && !covers(o, t)).map((o) => ({ x: o.x - pad, y: o.y - pad, w: o.w + pad * 2, h: o.h + pad * 2 }));
 
   const exits = sides(s).map((p) => ({ x: p.x, y: p.y, dir: p.out, cost: (s.ms ? MS_EXIT_COST : EXIT_COST)[p.side] }));
-  let entries: Array<{ x: number; y: number; dir: Dir; cost: number }> = sides(t).filter((p) => !(t.ms && p.side === 'right')).map((p) => ({ x: p.x, y: p.y, dir: OPPOSITE[p.out], cost: ENTRY_COST[p.side] }));
+  let entries: Array<{ x: number; y: number; dir: Dir; cost: number }> = sides(t).filter((p) => !(t.ms && p.side === 'right')).map((p) => ({ x: p.x, y: p.y, dir: OPPOSITE[p.out], cost: (t.ms ? MS_ENTRY_COST : ENTRY_COST)[p.side] }));
   // Two launches a few pixels apart (one drawn at the end of its bar): meet on the slope of the lower one's corner,
   // so the line between them is straight instead of jogging.
   if (s.ms && t.ms) {
@@ -227,7 +229,8 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
       const d = dirOf(pts[i - 1]!, pts[i]!);
       if (!d) return;
       if (i === 1 && (d !== e.dir || lenOf(pts[0]!, pts[1]!) < MIN)) return;
-      if (i === pts.length - 1 && (d !== n.dir || (pts.length > 2 && lenOf(pts[i - 1]!, pts[i]!) < (d === 'left' || d === 'right' ? IN : 12)))) return;
+      // Into a launch's top, a short drop is enough: it often sits just under the work it waits on.
+      if (i === pts.length - 1 && (d !== n.dir || (pts.length > 2 && lenOf(pts[i - 1]!, pts[i]!) < (d === 'left' || d === 'right' ? IN : t.ms && d === 'down' ? 5 : 12)))) return;
       if (i > 1 && dirOf(pts[i - 2]!, pts[i - 1]!) === OPPOSITE[d]) return;
       if (i > 1 && i < pts.length - 1 && lenOf(pts[i - 1]!, pts[i]!) < 4) return;
     }
@@ -249,7 +252,7 @@ export function routeDep(s: DepShape, t: DepShape, ctx: {
       for (const n of entries) {
         const E: Pt = [e.x, e.y], N: Pt = [n.x, n.y];
         // A little way out of its side, and a little way before the side it arrives at.
-        const A = step(E, e.dir, OUT), B = step(N, OPPOSITE[n.dir], n.dir === 'left' || n.dir === 'right' ? IN : 14);
+        const A = step(E, e.dir, OUT), B = step(N, OPPOSITE[n.dir], n.dir === 'left' || n.dir === 'right' ? IN : t.ms && n.dir === 'down' ? 6 : 14);
         const via = (mid: Pt[]) => consider([E, A, ...mid, B, N], e, n);
         consider([E, N], e, n);
         consider([E, [N[0], E[1]], N], e, n);

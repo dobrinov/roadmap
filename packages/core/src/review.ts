@@ -196,7 +196,7 @@ export function inBrief(doc: Doc, e: Pick<WeekEntry, 'kind' | 'initiativeId' | '
     case 'reached': return true;
     case 'decided': return true;
     case 'delivered': return onRoadmap;
-    case 'problem': case 'risk': return onRoadmap || !!e.need;
+    case 'problem': case 'risk': case 'waiting': case 'unclear': return onRoadmap || !!e.need;
     case 'happened': return false;
     case 'moved': {
       const id = e.key.split(':')[2];

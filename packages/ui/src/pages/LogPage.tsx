@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  type Day, type Doc, type Issue, type LogItem, type WeekEntry, addNote, formatIso, groupDateMoves, parse, parseIso, dayLabel, docToday, readNotes, readTeam, removeNote, setDateChangeNote, setNote, weekEntries, weekLabel, weekOf,
+  type Day, type Doc, type Issue, type LogItem, type WeekEntry, addNote, formatIso, groupDateMoves, isConcern, parse, parseIso, dayLabel, docToday, readNotes, readTeam, removeNote, setDateChangeNote, setNote, weekEntries, weekLabel, weekOf,
 } from '@gantt/core';
 import type { Platform, Settings } from '../platform';
 import { Icon } from '../icons';
@@ -18,7 +18,7 @@ const VERBS: Record<string, string> = { delivered: 'delivered', problem: 'has a 
 const FILTERS: Array<{ id: string; label: string; kinds: string[] | null }> = [
   { id: 'all', label: 'All', kinds: null },
   { id: 'delivered', label: 'Delivered', kinds: ['delivered'] },
-  { id: 'problem', label: 'Problems & risks', kinds: ['problem', 'risk', 'unclear'] },
+  { id: 'problem', label: 'Problems & risks', kinds: ['problem', 'risk', 'waiting', 'unclear'] },
   { id: 'timeline', label: 'Date changes', kinds: ['moved', 'reached'] },
   { id: 'decided', label: 'Decisions', kinds: ['decided'] },
 ];
@@ -142,7 +142,7 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
             <span className={`log-verb ${e.kind}`}>{e.kind === 'moved' ? (many ? (e.by ? `moved ${g.moves.length} dates` : `${g.moves.length} dates moved`) : e.by ? 'moved a date' : 'a date moved') : e.kind === 'reached' ? 'milestone reached' : VERBS[e.kind]}</span>
             {line !== undefined && !isEditing && (
               <span className="log-acts">
-                {note && (note.kind === 'problem' || note.kind === 'risk' || note.kind === 'unclear') && (
+                {note && (isConcern(note.kind)) && (
                   <button className="link small" onClick={() => commit(setNote(doc, note.line, { ...note, resolved: !note.resolved }), note.resolved ? `Reopened a ${note.kind}` : `Marked a ${note.kind} resolved`)}>
                     {note.resolved ? 'Reopen' : 'Mark resolved'}
                   </button>
@@ -189,7 +189,7 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
           ) : isEditing && note ? (
             <div className="log-edit">
               <textarea aria-label="Text" rows={2} maxLength={280} value={editing.text} onChange={(ev) => setEditing({ ...editing, text: ev.target.value })} />
-              {(note.kind === 'problem' || note.kind === 'risk' || note.kind === 'unclear') && <input aria-label="What we're doing about it" placeholder="What are we doing about it?" maxLength={140} value={editing.doing} onChange={(ev) => setEditing({ ...editing, doing: ev.target.value })} />}
+              {(isConcern(note.kind)) && <input aria-label="What we're doing about it" placeholder="What are we doing about it?" maxLength={140} value={editing.doing} onChange={(ev) => setEditing({ ...editing, doing: ev.target.value })} />}
               {note.kind === 'problem' && <input aria-label="What would help" placeholder="What would help?" maxLength={140} value={editing.need} onChange={(ev) => setEditing({ ...editing, need: ev.target.value })} />}
               <label className="small muted row gap log-edit-date">Logged on
                 <input type="date" aria-label="Logged on" value={editing.on} max={formatIso(today)} onChange={(ev) => setEditing({ ...editing, on: ev.target.value })} />
@@ -212,9 +212,9 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
           {e.need && !isEditing && <p className="log-need"><b>Would help:</b> <Linkify text={e.need} /></p>}
           <div className="log-meta">
             {e.initiativeName
-              ? <><span>{e.kind === 'delivered' ? 'Moves forward' : e.kind === 'problem' || e.kind === 'risk' || e.kind === 'unclear' ? 'Affects' : move ? 'On' : 'About'}</span><span className="about-chip">{e.initiativeName}</span></>
+              ? <><span>{e.kind === 'delivered' ? 'Moves forward' : isConcern(e.kind) ? 'Affects' : move ? 'On' : 'About'}</span><span className="about-chip">{e.initiativeName}</span></>
               : <><span>Not on the roadmap</span><span className="about-chip off">{e.topic ?? 'Other'}</span></>}
-            {(e.kind === 'problem' || e.kind === 'risk' || e.kind === 'unclear') && <span className={e.resolved ? 'ok-text' : 'risk-text'}>{e.resolved ? 'Resolved' : 'Open'}</span>}
+            {(isConcern(e.kind)) && <span className={e.resolved ? 'ok-text' : 'risk-text'}>{e.resolved ? 'Resolved' : 'Open'}</span>}
           </div>
         </div>
       </article>

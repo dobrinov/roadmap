@@ -179,7 +179,8 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
             strokeWidth={s.waiting ? 2 : 1.5} strokeDasharray={s.fixed ? undefined : '2.5 2'}
           />
           {s.showLabel && (
-            <text x={s.cx + half + 7 * k + (s.lead ?? 0)} y={s.cy + 4 * k} fontSize={11 * k} fontWeight="500" fill={s.colors.text}>
+            // When lines leave from its right corner, the label sits above them, so they run straight out.
+            <text x={s.cx + half + 7 * k + (s.lead ?? 0)} y={s.lead ? s.cy - 4 * k : s.cy + 4 * k} fontSize={11 * k} fontWeight="500" fill={s.colors.text}>
               {s.label}
             </text>
           )}

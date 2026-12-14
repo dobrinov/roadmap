@@ -20,7 +20,7 @@ export type Light = 'green' | 'amber' | 'red' | 'none';
 export type ReportKind = WeekEntry['kind'];
 
 /** The order a group's lines are read in. */
-export const REPORT_KINDS: ReportKind[] = ['delivered', 'problem', 'risk', 'unclear', 'decided', 'moved', 'reached', 'happened'];
+export const REPORT_KINDS: ReportKind[] = ['delivered', 'problem', 'risk', 'waiting', 'unclear', 'decided', 'moved', 'reached', 'happened'];
 
 export interface ReportItem {
   key: string;
@@ -33,6 +33,9 @@ export interface ReportItem {
   by?: string;
   doing?: string;
   need?: string;
+  /** Who is asked, and by when, as the review says. */
+  askTo?: string;
+  askBy?: string;
   context?: string;
   sources: NoteSource[];
   move?: WeekEntry['move'];
@@ -218,8 +221,13 @@ function curate(it: ReportItem, cur: Curation | undefined): ReportItem {
   const pick = cur?.pick?.[it.ref];
   const say = cur?.say?.[it.ref];
   const need = cur?.need?.[it.ref];
+  const ask = cur?.ask?.[it.ref];
+  const kind = cur?.kind?.[it.ref];
   return {
     ...it,
+    ...(kind ? { kind } : {}),
+    ...(ask?.to ? { askTo: ask.to } : {}),
+    ...(ask?.by ? { askBy: ask.by } : {}),
     // The review's ask, or none at all when it left the ask empty.
     ...(need !== undefined ? { need: need || undefined } : {}),
     ...(pick ? { brief: pick === 'in', choice: pick } : {}),
@@ -353,7 +361,7 @@ export function goalReport(doc: Doc, week: Day, issues: Issue[] = [], end: Day =
   const rv = review as { headline?: string; summary?: string; on?: Day } | undefined;
   return {
     week, end, goals, offRoadmap, dateChanges, dateGroups: groups, droppedDates,
-    curation: { ...(cur?.areas ? { areas: cur.areas } : {}), ...(cur?.suggest ? { suggest: cur.suggest } : {}), ...(cur?.releases ? { releases: cur.releases } : {}), ...(cur?.say ? { say: cur.say } : {}), ...(cur?.need ? { need: cur.need } : {}), ...(cur?.pick ? { pick: cur.pick } : {}), ...(cur?.added ? { added: cur.added } : {}) }, moreDates: allDates.filter((c) => !launches.has(idOf(c))).length - dateChanges.length, through,
+    curation: { ...(cur?.areas ? { areas: cur.areas } : {}), ...(cur?.suggest ? { suggest: cur.suggest } : {}), ...(cur?.releases ? { releases: cur.releases } : {}), ...(cur?.say ? { say: cur.say } : {}), ...(cur?.need ? { need: cur.need } : {}), ...(cur?.ask ? { ask: cur.ask } : {}), ...(cur?.kind ? { kind: cur.kind } : {}), ...(cur?.pick ? { pick: cur.pick } : {}), ...(cur?.added ? { added: cur.added } : {}) }, moreDates: allDates.filter((c) => !launches.has(idOf(c))).length - dateChanges.length, through,
     ...(rv?.headline ? { headline: rv.headline } : {}), ...(rv?.summary ? { summary: rv.summary } : {}),
     ...(sent && rv?.on !== undefined ? { sentOn: rv.on } : {}),
     reviewed: !!review && (Object.keys(calls).length > 0 || !!rv?.headline || !!rv?.summary),
@@ -506,7 +514,7 @@ export function rangeLabel(from: Day, to: Day): string {
 
 /** What each kind of line is called in the report. */
 export const REPORT_KIND_NAMES: Record<ReportKind, string> = {
-  delivered: 'Delivered', problem: 'Problem', risk: 'Risk', unclear: 'Unclear', decided: 'Decision', moved: 'Date moved', reached: 'Milestone', happened: 'Also',
+  delivered: 'Delivered', problem: 'Problem', risk: 'Risk', waiting: 'Waiting', unclear: 'Unclear', decided: 'Decision', moved: 'Date moved', reached: 'Milestone', happened: 'Also',
 };
 export const LIGHT_NAMES: Record<Light | 'off', string> = { green: 'Green', amber: 'Amber', red: 'Red', none: 'No update', off: 'Not on the roadmap' };
 
@@ -566,6 +574,8 @@ export interface Concern {
   area: string;
   item: ReportItem;
   isNew: boolean;
+  /** Days since it was logged, up to the end of the week: how long it has been in the way. */
+  days: number;
 }
 
 /**
@@ -583,7 +593,7 @@ export function reportSections(report: GoalReport): {
   const named = (g: ReportGoal) => g.groups.flatMap((grp) => grp.items.map((item) => ({ name: grp.name && grp.id !== 'other' ? grp.name : g.name, item })));
   const progress = report.goals.map((goal) => ({ goal, items: named(goal).filter((x) => PROGRESS.includes(x.item.kind)) }));
   const concerns = [...report.goals, ...report.offRoadmap].flatMap((g) => named(g).filter((x) => isConcern(x.item.kind))
-    .map((x) => ({ area: x.name, item: x.item, isNew: !x.item.carried })));
+    .map((x) => ({ area: x.name, item: x.item, isNew: !x.item.carried, days: Math.max(0, report.end - x.item.on) })));
   // New first; blockers before risks; ones that need help before the rest.
   concerns.sort((a, b) => Number(b.isNew) - Number(a.isNew) || Number(b.item.kind === 'problem') - Number(a.item.kind === 'problem') || Number(!!b.item.need) - Number(!!a.item.need));
   // A release gets its own line when its date changed, or when it isn't on track: leaders should hear why.
@@ -653,6 +663,19 @@ export function reportBrief(report: GoalReport): ReportBrief {
   };
 }
 
+/** "Open 11 days": how long something has been in the way, once it is more than a few days. Empty while it's new. */
+export function openFor(c: Pick<Concern, 'isNew' | 'days'>): string {
+  return c.isNew || c.days < 3 ? '' : `open ${c.days} days`;
+}
+
+/** Who is asked and by when: "CTO, by Fri 18 Dec". */
+export function askWho(it: Pick<ReportItem, 'askTo' | 'askBy'>): string {
+  return [it.askTo, it.askBy ? `by ${it.askBy}` : ''].filter(Boolean).join(', ');
+}
+
+/** What each kind of thing in the way is called in the report. */
+export const WAY_NAMES: Record<string, string> = { problem: 'Blocked', risk: 'Risk', waiting: 'Waiting', unclear: 'Unclear' };
+
 /** What we did, one entry an area, in the order the areas first come. */
 export function doneByArea(b: ReportBrief): Array<{ area: string; items: ReportItem[] }> {
   const out: Array<{ area: string; items: ReportItem[] }> = [];
@@ -720,7 +743,6 @@ export function reportText(doc: Doc, report: GoalReport, opts: { link?: string }
   if (report.summary) out.push(report.summary);
   if (opts.link) out.push(`Full report: ${opts.link}`);
   const { done, help, fyi, dates, kept } = reportBrief(report);
-  const KIND: Record<string, string> = { problem: 'Blocked', risk: 'Risk', unclear: 'Unclear' };
 
   out.push('', '*What we did*');
   if (!done.length) out.push('Nothing delivered or decided this week.');
@@ -732,11 +754,18 @@ export function reportText(doc: Doc, report: GoalReport, opts: { link?: string }
 
   if (help.length) {
     out.push('', '*Needs your help*');
-    for (const c of help) out.push(`:red_circle: *${c.area}*: ${sentence(c.item.text)} *Ask:* ${sentence(c.item.need!)}`);
+    for (const c of help) {
+      const who = askWho(c.item);
+      const open = openFor(c);
+      out.push(`:red_circle: *${c.area}*${open ? ` _(${open})_` : ''}: ${sentence(c.item.text)} *Ask${who ? ` (${who})` : ''}:* ${sentence(c.item.need!)}`);
+    }
   }
   if (fyi.length) {
     out.push('', '*To know about*');
-    for (const c of fyi) out.push(`${c.item.kind === 'unclear' ? ':white_circle:' : ':large_yellow_circle:'} *${c.area}* · ${KIND[c.item.kind] ?? 'Risk'}: ${sentence(c.item.text)}`);
+    for (const c of fyi) {
+      const open = openFor(c);
+      out.push(`${c.item.kind === 'unclear' ? ':white_circle:' : ':large_yellow_circle:'} *${c.area}* · ${WAY_NAMES[c.item.kind] ?? 'Risk'}: ${sentence(c.item.text)}${open ? ` _(${open})_` : ''}`);
+    }
   }
   if (!help.length && !fyi.length) out.push('', 'Nothing in the way this week.');
 

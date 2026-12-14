@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { type Day, type Doc, type Note, type NoteKind, type Team, formatIso, parseIso, weekLabel, weekOf } from '@gantt/core';
+import { type Day, type Doc, type Note, type NoteKind, type Team, formatIso, isConcern, parseIso, weekLabel, weekOf } from '@gantt/core';
 import { Combobox, type ComboOption } from '../Combobox';
 import { Icon } from '../icons';
 import { pasteLink } from '../Linkify';
@@ -9,6 +9,7 @@ export const LOG_KINDS: Array<{ kind: NoteKind; label: string; question: string;
   { kind: 'delivered', label: 'Delivered', question: 'What did you get done?', placeholder: 'e.g. Customers can now pay by bank transfer at checkout, so the January launch can go ahead.' },
   { kind: 'problem', label: 'Problem', question: 'What’s in the way?', placeholder: 'e.g. The supplier pushed delivery to late February, so the pilot can’t start on time.' },
   { kind: 'risk', label: 'Risk', question: 'What might go wrong?', placeholder: 'e.g. Certification takes ten days and would run into the December freeze, so the January beta may slip.' },
+  { kind: 'waiting', label: 'Waiting', question: 'Who are we waiting on, and for what?', placeholder: 'e.g. Apple hasn’t approved in-app provisioning yet; the beta can’t start without it.' },
   { kind: 'unclear', label: 'Unclear', question: 'What isn’t settled yet?', placeholder: 'e.g. We haven’t agreed how to bill for cards; Zlatan is trying one option and we meet again on Thursday.' },
   { kind: 'decided', label: 'Decision', question: 'What was decided, and why?', placeholder: 'e.g. We’ll pause the store-picker redesign until Q2 so the team can finish checkout first.' },
   { kind: 'happened', label: 'Note', question: 'What should people know?', placeholder: 'e.g. A new partner signed, which lets us launch in two more countries.' },
@@ -40,7 +41,7 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
   const [text, setText] = useState(initial?.text ?? '');
   const [need, setNeed] = useState('');
   const [doing, setDoing] = useState('');
-  const concern = kind === 'problem' || kind === 'risk' || kind === 'unclear';
+  const concern = isConcern(kind);
   const [about, setAbout] = useState(initial?.about ?? '');
   const [offRoadmap, setOffRoadmap] = useState(false);
   const [topic, setTopic] = useState(topics.includes('Other work') ? 'Other work' : topics[0] ?? 'Other work');

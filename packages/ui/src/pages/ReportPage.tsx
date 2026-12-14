@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   type AddedLine, type BriefDate, type Concern, type Curation, type Day, type Doc, type InitiativeLine, type Issue, type NoteKind, type ReportItem,
   type UpdateStatus,
-  addSent, briefCounts, docToday, doneByArea, formatLong, goalReport, launchSnapshot, logOnlySummary, parse, periodOf, rangeLabel, reopenReport, reportBrief,
+  addSent, askWho, briefCounts, docToday, doneByArea, openFor, formatLong, goalReport, launchSnapshot, logOnlySummary, parse, periodOf, rangeLabel, reopenReport, reportBrief,
   reportPeriod, reportText, saveReview, shortDay,
 } from '@gantt/core';
 import { Icon } from '../icons';
@@ -30,6 +30,8 @@ interface Draft {
   releases: Record<string, { status: UpdateStatus; why?: string }>;
   say: Record<string, string>;
   need: Record<string, string>;
+  ask: Record<string, { to?: string; by?: string }>;
+  kind: Record<string, NoteKind>;
   pick: Record<string, 'in' | 'out'>;
   added: AddedLine[];
 }
@@ -38,7 +40,7 @@ function draftOf(lines: InitiativeLine[], headline = '', summary = '', cur: Cura
   return {
     headline, summary,
     calls: Object.fromEntries(lines.filter((l) => l.chosen).map((l) => [l.id, { status: l.status, message: l.message ?? '' }])),
-    areas: cur.areas, suggest: cur.suggest, releases: { ...cur.releases }, say: { ...cur.say }, need: { ...cur.need }, pick: { ...cur.pick }, added: [...(cur.added ?? [])],
+    areas: cur.areas, suggest: cur.suggest, releases: { ...cur.releases }, say: { ...cur.say }, need: { ...cur.need }, ask: { ...cur.ask }, kind: { ...cur.kind }, pick: { ...cur.pick }, added: [...(cur.added ?? [])],
   };
 }
 
@@ -54,19 +56,29 @@ function reviewOf(week: Day, d: Draft) {
   // An empty ask is kept: it says there is none, even when the log has one.
   const need = Object.fromEntries(Object.entries(d.need).map(([k, t]) => [k, t.trim()]));
   const added = d.added.filter((a) => a.text.trim());
+  // Who is asked and by when, for the lines that ask for something.
+  const ask: Record<string, { to?: string; by?: string }> = {};
+  for (const [k, a] of Object.entries(d.ask)) {
+    const to = a.to?.trim();
+    const by = a.by?.trim();
+    if (need[k] && (to || by)) ask[k] = { ...(to ? { to } : {}), ...(by ? { by } : {}) };
+  }
   return {
     week, statuses, messages, ...(d.headline.trim() ? { headline: d.headline.trim() } : {}), ...(d.summary.trim() ? { summary: d.summary.trim() } : {}),
     ...(d.areas && Object.keys(d.areas).length ? { areas: d.areas } : {}), ...(d.suggest && Object.keys(d.suggest).length ? { suggest: d.suggest } : {}),
     ...(Object.keys(d.releases).length ? { releases: d.releases } : {}),
     ...(Object.keys(say).length ? { say } : {}), ...(Object.keys(need).length ? { need } : {}),
+    ...(Object.keys(ask).length ? { ask } : {}), ...(Object.keys(d.kind).length ? { kind: d.kind } : {}),
     ...(Object.keys(d.pick).length ? { pick: d.pick } : {}), ...(added.length ? { added } : {}),
   };
 }
 
 const DONE_KINDS: Array<{ kind: NoteKind; label: string }> = [{ kind: 'delivered', label: 'Done' }, { kind: 'decided', label: 'Decided' }];
-const WAY_KINDS: Array<{ kind: NoteKind; label: string }> = [{ kind: 'problem', label: 'Blocked' }, { kind: 'risk', label: 'Risk' }, { kind: 'unclear', label: 'Unclear' }];
+const WAY_KINDS: Array<{ kind: NoteKind; label: string }> = [
+  { kind: 'problem', label: 'Blocked' }, { kind: 'risk', label: 'Risk' }, { kind: 'waiting', label: 'Waiting' }, { kind: 'unclear', label: 'Unclear' },
+];
 const TAG: Record<string, { label: string; tone: string }> = {
-  problem: { label: 'Blocked', tone: 'amber' }, risk: { label: 'Risk', tone: 'amber' }, unclear: { label: 'Unclear', tone: 'grey' },
+  problem: { label: 'Blocked', tone: 'amber' }, risk: { label: 'Risk', tone: 'amber' }, waiting: { label: 'Waiting', tone: 'blue' }, unclear: { label: 'Unclear', tone: 'grey' },
 };
 
 export function ReportPage({ doc, issues, path, platform, font, logo, startWeek, commit, onClose }: {
@@ -168,9 +180,21 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
     </button>
   ));
 
-  /** Rephrase and Leave out (or Remove, for a line the review added). */
+  /** What a line is told as: done or decided, or how it is in the way. The log keeps its own kind. */
+  const setKind = (it: ReportItem, k: NoteKind) => {
+    if (!draft) return;
+    if (it.added !== undefined) { setAdded(it.added, { ...draft.added[it.added]!, kind: k }); return; }
+    setDraft({ ...draft, kind: { ...draft.kind, [it.ref]: k } });
+  };
+  /** Rephrase and Leave out (or Remove, for a line the review added), and what kind of line it is. */
   const controls = (it: ReportItem) => reviewing && editing?.ref !== it.ref && (
     <span className="rp-curate">
+      {it.kind !== 'moved' && it.kind !== 'reached' && (
+        <select className="rb-kind" aria-label="Tell it as" title="Tell it as" value={it.kind} onChange={(e) => setKind(it, e.target.value as NoteKind)}>
+          {[...DONE_KINDS, ...WAY_KINDS].map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
+          {it.kind === 'happened' && <option value="happened">Note</option>}
+        </select>
+      )}
       <button className="small" onClick={() => setEditing({ ref: it.ref, text: it.text })}>Rephrase</button>
       {it.added !== undefined
         ? <button className="small" onClick={() => setAdded(it.added!, null)}>Remove</button>
@@ -228,24 +252,37 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
     const ref = c.item.ref;
     const value = draft.need[ref] ?? c.item.need ?? '';
     const set = (v: string) => setDraft({ ...draft, need: { ...draft.need, [ref]: v } });
+    const ask = draft.ask[ref] ?? { to: c.item.askTo, by: c.item.askBy };
+    const setAsk = (a: { to?: string; by?: string }) => setDraft({ ...draft, need: { ...draft.need, [ref]: value }, ask: { ...draft.ask, [ref]: { ...ask, ...a } } });
     return (
-      <label className="rb-ask-edit">
-        <span>Ask leaders for</span>
-        <input value={value} maxLength={200} placeholder="Nothing: it’s just so they know" aria-label={`${c.area}: what leaders are asked for`}
-          onChange={(e) => set(e.target.value)} onPaste={(e) => pasteLink(e, set)} />
-      </label>
+      <div className="rb-ask-edit">
+        <label className="rb-ask-what">
+          <span>Ask leaders for</span>
+          <input value={value} maxLength={200} placeholder="Nothing: it’s just so they know" aria-label={`${c.area}: what leaders are asked for`}
+            onChange={(e) => set(e.target.value)} onPaste={(e) => pasteLink(e, set)} />
+        </label>
+        {value.trim() && <>
+          <label><span>Who</span><input value={ask.to ?? ''} maxLength={40} placeholder="e.g. CTO" aria-label="Who is asked" onChange={(e) => setAsk({ to: e.target.value })} /></label>
+          <label><span>By</span><input value={ask.by ?? ''} maxLength={30} placeholder="e.g. Fri 18 Dec" aria-label="By when" onChange={(e) => setAsk({ by: e.target.value })} /></label>
+        </>}
+      </div>
     );
   };
   const since = (c: Concern) => (c.isNew ? 'new' : `since ${shortDay(c.item.on)}`);
+  /** How long it has been in the way, louder the longer it gets. */
+  const age = (c: Concern) => {
+    const open = openFor(c);
+    return open ? <span className={`rb-age${c.days >= 7 ? ' long' : ''}`}>{open[0]!.toUpperCase() + open.slice(1)}</span> : <span className="rb-since">{since(c)}</span>;
+  };
   const helpCard = (c: Concern) => (
     <article className="rb-help" key={c.item.key}>
       <div className="rb-line">
-        <span className="rb-tags"><span className="rb-tag red">Needs your help</span><span className="rb-meta">{c.area} · {since(c)}</span></span>
+        <span className="rb-tags"><span className="rb-tag red">Needs your help</span><span className="rb-meta">{c.area}</span>{age(c)}</span>
         {controls(c.item)}
       </div>
       <p className="rb-text"><Linkify text={c.item.text} /></p>
       {itemEditor(c.item)}
-      {reviewing ? askEditor(c) : <p className="rb-ask"><b>Ask:</b> <Linkify text={c.item.need!} /></p>}
+      {reviewing ? askEditor(c) : <p className="rb-ask"><b>Ask{askWho(c.item) ? ` (${askWho(c.item)})` : ''}:</b> <Linkify text={c.item.need!} /></p>}
       {rephrased(c.item)}
       {context(c.item)}
     </article>
@@ -257,7 +294,7 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
         <span className={`rb-tag ${tag.tone}`}>{tag.label}</span>
         <div className="rb-body">
           <div className="rb-line">
-            <span className="rb-text"><b>{c.area}.</b> <Linkify text={c.item.text} /> <span className="rb-since">{since(c)}</span></span>
+            <span className="rb-text"><b>{c.area}.</b> <Linkify text={c.item.text} /> {age(c)}</span>
             {controls(c.item)}
           </div>
           {itemEditor(c.item)}

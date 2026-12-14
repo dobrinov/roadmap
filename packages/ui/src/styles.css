@@ -1520,3 +1520,11 @@ button.wu-card:hover:not(:disabled) { background: var(--surface); border-color: 
 .rb-things { gap: 10px; }
 .rb-thing { display: flex; flex-direction: column; gap: 4px; }
 .rb-thing + .rb-thing { padding-top: 10px; border-top: 1px dashed var(--line); }
+.rb-tag.blue { background: color-mix(in srgb, #2563eb 10%, transparent); color: #2563eb; }
+.rb-age { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.rb-age.long { color: var(--risk); }
+.rb-kind { min-height: 26px; padding: 0 6px; font-size: 12px; }
+.rb-ask-edit { flex-wrap: wrap; }
+.rb-ask-edit label { display: flex; align-items: center; gap: 6px; }
+.rb-ask-edit .rb-ask-what { flex: 1 1 320px; }
+.rb-ask-edit label:not(.rb-ask-what) input { width: 110px; }

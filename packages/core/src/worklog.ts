@@ -28,12 +28,15 @@ import type { Doc } from './types';
  * never look like these.
  */
 
-/** `unclear`: something not decided or understood yet that could affect the plan (how to bill for cards). */
-export type NoteKind = 'delivered' | 'problem' | 'risk' | 'unclear' | 'happened' | 'decided';
-export const NOTE_KINDS: NoteKind[] = ['delivered', 'problem', 'risk', 'unclear', 'happened', 'decided'];
+/**
+ * `unclear`: something not decided or understood yet that could affect the plan (how to bill for cards).
+ * `waiting`: in the way, but in someone else's hands (an approval from Apple, an answer from a partner).
+ */
+export type NoteKind = 'delivered' | 'problem' | 'risk' | 'waiting' | 'unclear' | 'happened' | 'decided';
+export const NOTE_KINDS: NoteKind[] = ['delivered', 'problem', 'risk', 'waiting', 'unclear', 'happened', 'decided'];
 
 /** Problems and risks stay open until marked resolved, whenever they were logged. */
-export const isConcern = (kind: string): boolean => kind === 'problem' || kind === 'risk' || kind === 'unclear';
+export const isConcern = (kind: string): boolean => kind === 'problem' || kind === 'risk' || kind === 'waiting' || kind === 'unclear';
 
 /** A link to where a note came from: a Slack thread, a pull request, a ticket. */
 export interface NoteSource {
@@ -140,6 +143,10 @@ export interface Curation {
   say?: Record<string, string>;
   /** What leaders are asked for on a line (`need <ref> "…"`), in place of the log's. */
   need?: Record<string, string>;
+  /** Who is asked and by when (`need <ref> "…" to "CTO" by "Fri 18 Dec"`). */
+  ask?: Record<string, { to?: string; by?: string }>;
+  /** A line told as another kind than the log's (`kind <ref> waiting`): a problem that is really waiting on a partner. */
+  kind?: Record<string, NoteKind>;
   /** In the report whatever the app would decide (`keep <ref>`), or left out of it (`drop <ref>`). */
   pick?: Record<string, 'in' | 'out'>;
   /** Lines added in the review. */
@@ -317,7 +324,19 @@ function readReportTail(toks: Token[], k: number, s: Omit<SentUpdate, 'on' | 'li
       continue;
     }
     // `need <ref> ""`: no ask, even when the log has one; the report shows it just so leaders know.
-    if (t.text === 'need' && ref && toks[k + 2]?.quoted) { (s.need ??= {})[ref] = toks[k + 2]!.text.trim(); k += 2; continue; }
+    if (t.text === 'need' && ref && toks[k + 2]?.quoted) {
+      (s.need ??= {})[ref] = toks[k + 2]!.text.trim();
+      k += 2;
+      // Who is asked, and by when.
+      const ask: { to?: string; by?: string } = {};
+      while ((toks[k + 1]?.text === 'to' || toks[k + 1]?.text === 'by') && !toks[k + 1]!.quoted && toks[k + 2]?.quoted) {
+        if (toks[k + 2]!.text.trim()) ask[toks[k + 1]!.text as 'to' | 'by'] = toks[k + 2]!.text.trim();
+        k += 2;
+      }
+      if (ask.to || ask.by) (s.ask ??= {})[ref] = ask;
+      continue;
+    }
+    if (t.text === 'kind' && ref && (NOTE_KINDS as string[]).includes(toks[k + 2]?.text ?? '') && !toks[k + 2]!.quoted) { (s.kind ??= {})[ref] = toks[k + 2]!.text as NoteKind; k += 2; continue; }
     if (t.text === 'say' && ref && toks[k + 2]?.quoted) { if (toks[k + 2]!.text.trim()) (s.say ??= {})[ref] = toks[k + 2]!.text.trim(); k += 2; continue; }
     if ((t.text === 'keep' || t.text === 'drop') && ref) { (s.pick ??= {})[ref] = t.text === 'keep' ? 'in' : 'out'; k++; continue; }
     if (t.text === 'add' && ref && (NOTE_KINDS as string[]).includes(ref) && toks[k + 2] && !toks[k + 2]!.quoted && toks[k + 3]?.quoted) {
@@ -412,7 +431,8 @@ function reportTail(s: Omit<SentUpdate, 'on' | 'line'>): string[] {
     ...Object.entries(s.releases ?? {}).map(([id, r]) => `release ${id} ${r.status}${r.why?.trim() ? ` ${q(r.why)}` : ''}`),
     ...Object.entries(s.pick ?? {}).map(([ref, p]) => `${p === 'in' ? 'keep' : 'drop'} ${ref}`),
     ...Object.entries(s.say ?? {}).filter(([, t]) => t.trim()).map(([ref, t]) => `say ${ref} ${q(t)}`),
-    ...Object.entries(s.need ?? {}).map(([ref, t]) => `need ${ref} ${q(t.trim())}`),
+    ...Object.entries(s.need ?? {}).map(([ref, t]) => `need ${ref} ${q(t.trim())}${s.ask?.[ref]?.to ? ` to ${q(s.ask[ref]!.to!)}` : ''}${s.ask?.[ref]?.by ? ` by ${q(s.ask[ref]!.by!)}` : ''}`),
+    ...Object.entries(s.kind ?? {}).map(([ref, k]) => `kind ${ref} ${k}`),
     ...(s.added ?? []).filter((a) => a.text.trim()).map((a) => `add ${a.kind} ${a.about ?? '-'} ${q(a.text)}`),
     ...Object.entries(s.launches ?? {}).map(([id, d]) => `launch ${id} ${isoDay(d)}`),
   ];

@@ -247,6 +247,13 @@ describe('the review', () => {
     const b = reportBrief(goalReport(d3, WEEK, computeIssues(d3)));
     expect(b.help.map((c) => c.item.ref)).toEqual([legal.item.ref]);
     expect(b.fyi.map((c) => c.item.ref)).toContain(sec.item.ref);
+    // Who is asked and by when; and a line told as another kind than the log's.
+    const d4 = parse(saveReview(d, { week: WEEK, statuses: {}, need: { [legal.item.ref]: 'An answer', [sec.item.ref]: '' }, ask: { [legal.item.ref]: { to: 'CTO', by: 'Fri 18 Dec' } }, kind: { [sec.item.ref]: 'waiting' } }));
+    expect(d4.text).toContain(`need ${legal.item.ref} "An answer" to "CTO" by "Fri 18 Dec"`);
+    expect(d4.text).toContain(`kind ${sec.item.ref} waiting`);
+    const r4 = goalReport(d4, WEEK, computeIssues(d4));
+    expect(reportText(d4, r4)).toContain('*Ask (CTO, by Fri 18 Dec):* An answer.');
+    expect(reportText(d4, r4)).toContain('· Waiting: No jump host.');
   });
 
   it('links words to discussions and documents, as many as a line needs', () => {
