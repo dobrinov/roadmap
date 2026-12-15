@@ -79,3 +79,20 @@ export function DoneAsk({ titles, onAnswer }: { titles: string[]; onAnswer: (log
     </div>
   );
 }
+
+/** Everything in a goal is done: put it away? It leaves the chart and the weekly reports, and stays in the file. */
+export function ArchiveAsk({ titles, onAnswer }: { titles: string[]; onAnswer: (archive: boolean) => void }) {
+  const one = titles.length === 1;
+  return (
+    <div className="log-ask" role="dialog" aria-label="Archive finished goals">
+      <div className="log-ask-text">
+        <b>{one ? `Everything in ${titles[0]} is done` : `Everything in ${titles.join(' and ')} is done`}</b>
+        <span className="muted">Archive {one ? 'the goal' : 'them'}? {one ? 'It leaves' : 'They leave'} the chart and the weekly reports; the log keeps what happened. Show done brings {one ? 'it' : 'them'} back.</span>
+      </div>
+      <div className="log-ask-actions">
+        <button className="small" onClick={() => onAnswer(false)}>Keep {one ? 'it' : 'them'}</button>
+        <button className="small primary" onClick={() => onAnswer(true)}>Archive</button>
+      </div>
+    </div>
+  );
+}

@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type Company, type Day, type Doc, type TeamRef, addInitiative, addVision, buildCompany, deleteInitiative, deleteItem, deleteVision, setItemLabel, renameVision, renameInitiative, moveVision, moveVisionBy, moveInitiative, moveInitiativeBy, moveItem, moveItemBy, setItemLane, insertLane, removeLane, moveLane, setItemDates, addDependency, removeDependency, waitsOn, companyIssues, computeIssues, formatShort, insertItem,
   isSpacePath, itemTitle, parse, parseSpace, openBefore, replaceLines, setBlocked, setDone, setDoneWithBefore, setFixed, shiftItem,
-  setAudience, splitCompanyId, teamIdFor, docToday, type DateMove, type DateLogNotes, describeDateChange, findDateMoves, findNewItems, findNewlyDone, logDateChanges, mergeDateMoves, whatWaitsOn,
+  setAudience, splitCompanyId, teamIdFor, docToday, type DateMove, type DateLogNotes, describeDateChange, findDateMoves, findNewItems, findNewlyDone, logDateChanges, mergeDateMoves, whatWaitsOn, findNewlyFinishedGoals, goalFinished, setVisionArchived,
 } from '@gantt/core';
-import { DoneAsk, LogAsk } from './LogAsk';
+import { ArchiveAsk, DoneAsk, LogAsk } from './LogAsk';
 import { Chart } from './Chart';
 import { computeLayout, defaultView, phaseRows, screenScale, setAllGroups, setBoard, setZoom, toggleGroup, ZOOMS, type ViewState, type Zoom } from './layout';
 import { ViewSwitch } from './ViewSwitch';
@@ -35,7 +35,7 @@ import { Presentation } from './Presentation';
 import { Welcome } from './Welcome';
 import { Updates } from './Updates';
 import { AgentButton, ClaudeChip, ClaudeSetupDialog } from './ClaudeSetup';
-import { type LogTab, LogPage, QuickLog } from './pages/LogPage';
+import { LogPage, QuickLog } from './pages/LogPage';
 import { installTips } from './tips';
 import { TeamPage } from './pages/TeamPage';
 import { ReportPage } from './pages/ReportPage';
@@ -43,9 +43,9 @@ import { meIn } from './pages/people';
 import { readTeam } from '@gantt/core';
 
 /** The plan's pages: the chart, the work log (with the weekly reports, each opening over it), and the team. */
-type Page = 'chart' | 'log' | 'team';
+type Page = 'chart' | 'log' | 'reports' | 'team';
 const PAGES: Array<{ key: Page; name: string }> = [
-  { key: 'chart', name: 'Chart' }, { key: 'log', name: 'Log' }, { key: 'team', name: 'Team' },
+  { key: 'chart', name: 'Chart' }, { key: 'log', name: 'Log' }, { key: 'reports', name: 'Reports' }, { key: 'team', name: 'Team' },
 ];
 
 /** Side panels beside the chart. Details for the selection open there too, when nothing else is open. */
@@ -102,10 +102,9 @@ function Workspace({ platform }: { platform: Platform }) {
   const [multi, setMulti] = useState<string[]>([]);
   const [side, setSide] = useState<Side>(null);
   const [page, setPage] = useState<Page>('chart');
-  const [logTab, setLogTab] = useState<LogTab>('log');
   // A week's update opens over the weekly updates, like a card brought forward: `false` when closed.
   const [updateWeek, setUpdateWeek] = useState<number | undefined | false>(false);
-  const openUpdate = (week?: number) => { setUpdateWeek(week); setLogTab('updates'); setPage('log'); };
+  const openUpdate = (week?: number) => { setUpdateWeek(week); setPage('reports'); };
   // Drafts live on this computer, not in the plan: closing one tells the weeks to look again.
   const [updatesSeen, setUpdatesSeen] = useState(0);
   const closeUpdate = () => { setUpdateWeek(false); setUpdatesSeen((n) => n + 1); };
@@ -126,6 +125,8 @@ function Workspace({ platform }: { platform: Platform }) {
   const [toLog, setToLog] = useState<{ path: string; moves: DateMove[] } | null>(null);
   /** Phases just marked done in the open plan: the person is offered to log them (or not). */
   const [doneAsk, setDoneAsk] = useState<{ path: string; ids: string[] } | null>(null);
+  /** Goals a change finished: asked whether to archive them, after what was done is logged. */
+  const [archiveAsk, setArchiveAsk] = useState<{ path: string; ids: string[] } | null>(null);
   /** The log dialog, opened from that offer, filled in for what was done. */
   const [quickLog, setQuickLog] = useState<{ kind: 'delivered'; text: string; about?: string } | null>(null);
   /** Phases made in this session ("path\nid"): setting their first dates isn't a change to log. */
@@ -265,7 +266,7 @@ function Workspace({ platform }: { platform: Platform }) {
     setAllDeps(!!saved.allDeps);
     setCompare(!spaceFile && !!saved.compare);
     // Back on the page it was left on (chart, log, update or team); the company view only has the chart.
-    setPage(!spaceFile && !opts.focusInitiative && PAGES.some((p) => p.key === saved.page) ? (saved.page as Page) : saved.page === 'update' ? 'log' : 'chart');
+    setPage(!spaceFile && !opts.focusInitiative && PAGES.some((p) => p.key === saved.page) ? (saved.page as Page) : saved.page === 'update' ? 'reports' : 'chart');
     // Goals open and closed as they were left; with nothing remembered, they start collapsed.
     groupsChecked.current = null;
     if (spaceFile) setView(withSaved({ zoom: 'month', collapsed: {}, collapseByDefault: true, hiddenPhases: {}, company: true }, saved));
@@ -289,9 +290,9 @@ function Workspace({ platform }: { platform: Platform }) {
       if (linked.allDeps !== undefined) setAllDeps(linked.allDeps);
       if (!spaceFile && linked.compare !== undefined) setCompare(linked.compare);
       // Log and Team are pages for working on the plan: a link to one opens it ready to edit.
-      if (!spaceFile && (linked.page === 'log' || linked.page === 'team')) { setPage(linked.page); setEditing(true); }
+      if (!spaceFile && (linked.page === 'log' || linked.page === 'reports' || linked.page === 'team')) { setPage(linked.page); setEditing(true); }
       // A link to a week's report opens it over Log › Reports.
-      else if (!spaceFile && linked.page === 'report') { setUpdateWeek(linked.week); setLogTab('updates'); setPage('log'); setEditing(true); }
+      else if (!spaceFile && linked.page === 'report') { setUpdateWeek(linked.week); setPage('reports'); setEditing(true); }
       else if (linked.page) setPage('chart');
     }
     setSelected(null);
@@ -373,6 +374,8 @@ function Workspace({ platform }: { platform: Platform }) {
     if (meta.source !== 'revert' && meta.source !== 'log' && path === fileRef.current?.path && !isSpacePath(path)) {
       const done = findNewlyDone(prev, next);
       if (done.length) setDoneAsk((p) => ({ path, ids: [...new Set([...(p?.path === path ? p.ids : []), ...done])] }));
+      const finished = findNewlyFinishedGoals(prev, next);
+      if (finished.length) setArchiveAsk((p) => ({ path, ids: [...new Set([...(p?.path === path ? p.ids : []), ...finished])] }));
     }
     if (path === fileRef.current?.path) setText(next);
     else setTeams((ts) => ts.map((t) => (t.file?.path === path ? { ...t, file: { ...t.file, text: next } } : t)));
@@ -993,9 +996,9 @@ function Workspace({ platform }: { platform: Platform }) {
 
       <div className="body">
         <main className="main">
-          {!onChart && page === 'log' ? (
+          {!onChart && (page === 'log' || page === 'reports') ? (
             <LogPage doc={doc} path={file.path} platform={platform} settings={settings} issues={issues} font={theme.font} logo={logo}
-              tab={logTab} onTab={setLogTab} onOpenUpdate={openUpdate} draftsSeen={updatesSeen}
+              tab={page === 'reports' ? 'updates' : 'log'} onOpenUpdate={openUpdate} draftsSeen={updatesSeen}
               commit={(t, m) => void commit(t, { author: 'you', source: 'log', message: m })} />
           ) : !onChart && page === 'team' ? (
             <TeamPage doc={doc} path={file.path} platform={platform}
@@ -1042,7 +1045,7 @@ function Workspace({ platform }: { platform: Platform }) {
               renderPhaseUpdates: (id: string) => {
                 const it = doc.itemById.get(id);
                 return it ? <PhaseUpdates doc={doc} it={it} me={meIn(readTeam(doc), settings?.yourName)?.id}
-                  commit={editing ? (t, m) => change(t, m, () => it.id) : undefined} onOpenLog={() => { setLogTab('log'); setPage('log'); }} /> : null;
+                  commit={editing ? (t, m) => change(t, m, () => it.id) : undefined} onOpenLog={() => setPage('log')} /> : null;
               },
               ...(editing ? { onPhaseCommit: (t: string, m: string, id: string) => change(t, m, (d) => (d.itemById.has(id) ? id : d.items.find((x) => x.line === doc.itemById.get(id)?.line)?.id ?? null)), onPreview: setDatePreview } : {}),
               onIssueOptions: (i: { id: string }) => { setHealthFocus(i.id); setSide('health'); },
@@ -1057,7 +1060,7 @@ function Workspace({ platform }: { platform: Platform }) {
             })}
           />)}
           </div>)}
-          {!onChart && page === 'log' && updateWeek !== false && (
+          {!onChart && page === 'reports' && updateWeek !== false && (
             // A week's update, brought forward over the weekly updates: Esc, the close button or a click outside puts it back.
             <div className="focus-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) closeUpdate(); }}>
               <div className="focus-modal update-modal" role="dialog" aria-modal="true" aria-label="Weekly report"
@@ -1067,7 +1070,7 @@ function Workspace({ platform }: { platform: Platform }) {
               </div>
             </div>
           )}
-          {!company && (page === 'chart' || page === 'log') && (connected || proposal) && (
+          {!company && (page === 'chart' || page === 'log' || page === 'reports') && (connected || proposal) && (
             <AskBar doc={doc} platform={platform} path={file.path} text={text} selected={onChart ? selected : null} proposal={proposal} connected={connected}
               me={meIn(readTeam(doc), settings?.yourName)?.id}
               onProposal={propose} onApply={applyProposal} onDiscard={() => setProposal(null)} />
@@ -1133,6 +1136,18 @@ function Workspace({ platform }: { platform: Platform }) {
         return <DoneAsk titles={titles} onAnswer={(log) => {
           setDoneAsk(null);
           if (log) setQuickLog({ kind: 'delivered', text: `${titles.join(', ')} ${titles.length === 1 ? 'is' : 'are'} done. `, ...(inis.length === 1 ? { about: `ini:${inis[0]}` } : {}) });
+        }} />;
+      })()}
+      {archiveAsk && !company && !doneAsk && !quickLog && !(logAsk && logAsk.length) && archiveAsk.path === file.path && (() => {
+        // Only goals still finished and not archived yet (a phase reopened, or undone, drops it out).
+        const goals = archiveAsk.ids.map((id) => doc.visions.find((v) => v.id === id)).filter((v): v is NonNullable<typeof v> => !!v && !v.archived && goalFinished(v));
+        if (!goals.length) return null;
+        return <ArchiveAsk titles={goals.map((v) => v.title)} onAnswer={(archive) => {
+          setArchiveAsk(null);
+          if (!archive) return;
+          let t = text;
+          for (const v of goals) t = setVisionArchived(parse(t), v.id, true);
+          void commit(t, { author: 'you', source: 'chart', message: `Archived ${goals.map((v) => v.title).join(' and ')}` });
         }} />;
       })()}
       {quickLog && !company && (

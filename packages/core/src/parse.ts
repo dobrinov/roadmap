@@ -435,7 +435,9 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
       const level = heading[1]!.length;
       let titleText = heading[2]!.replace(/\s+\/\/.*$/, '').trim();
       if (level === 1) {
-        vision = { id: headingId(slugify(titleText)), title: titleText, line: ln, initiatives: [] };
+        const archived = /\s+archived$/.exec(titleText);
+        if (archived) titleText = titleText.slice(0, archived.index).trim();
+        vision = { id: headingId(slugify(titleText)), title: titleText, line: ln, initiatives: [], ...(archived ? { archived: true } : {}) };
         visions.push(vision);
         sections[sections.length - 1]?.visionIds.push(vision.id);
         initiative = undefined;

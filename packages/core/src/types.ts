@@ -150,6 +150,8 @@ export interface Vision {
   description?: string;
   /** Who leads the whole goal: a `lead "id"` line under its heading (a person's id from the team). */
   lead?: string;
+  /** `# Title  archived`: everything in it is done and put away. It stays in the file and the log, and leaves the chart (until finished work is shown) and the weekly reports. */
+  archived?: boolean;
   line: number;
   initiatives: Initiative[];
 }

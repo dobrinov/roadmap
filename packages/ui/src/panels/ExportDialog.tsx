@@ -19,6 +19,7 @@ const FORMATS: Array<{ kind: ExportKind; name: string; desc: string }> = [
 export function describeShared(v: SavedView, company = false): string {
   const parts: string[] = [];
   if (v.page === 'log') parts.push('Log');
+  if (v.page === 'reports') parts.push('Reports');
   else if (v.page === 'team') parts.push('Team');
   else {
     parts.push(v.board === 'external' ? 'Customers view' : v.board === 'high' ? 'Management view' : `${company ? 'Company chart' : 'Chart'} · ${ZOOM_NAMES[v.zoom ?? 'month']}`);

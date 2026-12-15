@@ -60,10 +60,11 @@ function tally(entries: WeekEntry[]): string {
  * roadmap's initiatives or about things that aren't on it, week by week. Date moves and milestones from the chart
  * show here too. Logging opens a dialog, and can be for any day up to today.
  */
-export function LogPage({ doc, path, platform, settings, issues, font, logo, tab, onTab, commit, onOpenUpdate, draftsSeen = 0 }: {
+export function LogPage({ doc, path, platform, settings, issues, font, logo, tab, commit, onOpenUpdate, draftsSeen = 0 }: {
   doc: Doc; path: string; platform: Platform; settings: Settings | null;
   issues: Issue[]; font: string; logo: string | null;
-  tab: LogTab; onTab: (tab: LogTab) => void;
+  /** Which page this is: the log, or the weekly reports. */
+  tab: LogTab;
   commit: (text: string, message: string) => void;
   /** Opens a week's update (this week's when left out). */
   onOpenUpdate: (week?: number) => void;
@@ -229,25 +230,17 @@ export function LogPage({ doc, path, platform, settings, issues, font, logo, tab
 
   return (
     <div className="page log-page">
-      <div className="log-tabs-row">
-        <div className="log-tabs" role="tablist" aria-label="Log and reports">
-          <button role="tab" id="tab-log" aria-selected={tab === 'log'} aria-controls="panel-log" tabIndex={tab === 'log' ? 0 : -1}
-            onClick={() => onTab('log')} onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { onTab('updates'); document.getElementById('tab-updates')?.focus(); } }}>
-            Log
-          </button>
-          <button role="tab" id="tab-updates" aria-selected={tab === 'updates'} aria-controls="panel-updates" tabIndex={tab === 'updates' ? 0 : -1}
-            onClick={() => onTab('updates')} onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { onTab('log'); document.getElementById('tab-log')?.focus(); } }}>
-            Reports
-          </button>
+      {tab === 'log' && !nothingYet && (
+        <div className="log-tabs-row">
+          <button className="primary log-open" onClick={() => setLogging(true)}>Log</button>
         </div>
-        {tab === 'log' && <button className="primary log-open" onClick={() => setLogging(true)}>Log</button>}
-      </div>
+      )}
       {tab === 'updates' ? (
-        <div className="wu-wrap" role="tabpanel" id="panel-updates" aria-labelledby="tab-updates">
+        <div className="wu-wrap">
           <WeeklyUpdates doc={doc} path={path} issues={issues} font={font} logo={logo} weeks={weeks} onOpen={onOpenUpdate} />
         </div>
       ) : (
-        <div className="log-col" role="tabpanel" id="panel-log" aria-labelledby="tab-log">
+        <div className="log-col">
           {nothingYet ? (
             <div className="log-empty">
               <b>Nothing logged yet</b>

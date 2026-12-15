@@ -10,7 +10,7 @@ import { formatDateFor, formatRangeFor, formatWhen, keepDates, replaceLines, rew
 import { audienceLine, headingFlags, parse, slugify, tokenize } from './parse';
 import { phaseLine } from './templates';
 import { worklogLine } from './worklog';
-import type { Doc, Freeze, Initiative, Item, Phase, PhaseStyle, Snooze } from './types';
+import type { Doc, Freeze, Initiative, Item, Phase, PhaseStyle, Snooze, Vision } from './types';
 
 const HEADER_WORDS = ['plan', 'gantt', 'range', 'today', 'year', 'lanes', 'brand', 'rule'];
 
@@ -548,7 +548,20 @@ export function renameVision(doc: Doc, visionId: string, title: string): string 
   if (!v || v.line < 0 || !/^\s*#\s/.test(doc.lines[v.line] ?? '')) throw new Error('That goal has no heading to rename');
   const line = doc.lines[v.line]!;
   const c = /\s+\/\/.*$/.exec(line)?.[0] ?? '';
-  return replaceLines(doc.text, new Map([[v.line, `# ${title.trim()}${c}`]]));
+  return replaceLines(doc.text, new Map([[v.line, `# ${title.trim()}${v.archived ? '  archived' : ''}${c}`]]));
+}
+
+/** Archives a goal (`# Title  archived`), or brings it back. */
+export function setVisionArchived(doc: Doc, visionId: string, archived: boolean): string {
+  const v = doc.visions.find((x) => x.id === visionId);
+  if (!v || v.line < 0 || !/^\s*#\s/.test(doc.lines[v.line] ?? '')) throw new Error('That goal has no heading to archive');
+  const c = /\s+\/\/.*$/.exec(doc.lines[v.line]!)?.[0] ?? '';
+  return replaceLines(doc.text, new Map([[v.line, `# ${v.title}${archived ? '  archived' : ''}${c}`]]));
+}
+
+/** Whether everything planned in a goal is done: each initiative has work and all of it is finished (one with no work yet is still ahead). */
+export function goalFinished(v: Vision): boolean {
+  return v.initiatives.length > 0 && v.initiatives.every((i) => i.items.length > 0 && i.items.every((it) => it.done));
 }
 
 export function renameInitiative(doc: Doc, initiativeId: string, title: string): string {

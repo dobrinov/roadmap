@@ -1,7 +1,7 @@
 import { type Day, MONTHS, ymd } from './dates';
 import { docToday, parse } from './parse';
 import { replaceLines } from './edit';
-import { ensureExplicitId } from './authoring';
+import { ensureExplicitId, goalFinished } from './authoring';
 import { isEvent, itemTitle } from './checks';
 import type { DateChange, DateSpan, Doc, Item } from './types';
 import { LOG_HEADER, appendToLog } from './worklog';
@@ -143,6 +143,16 @@ export function findDateMoves(beforeText: string, afterText: string): DateMove[]
 export function findNewlyDone(beforeText: string, afterText: string): string[] {
   if (beforeText === afterText) return [];
   return [...matchItems(parse(beforeText), parse(afterText))].filter(([it, was]) => it.done && was && !was.done).map(([it]) => it.id);
+}
+
+/** The goals an edit finished: everything in them is done now and wasn't before. Archived goals aren't asked about. */
+export function findNewlyFinishedGoals(beforeText: string, afterText: string): string[] {
+  if (beforeText === afterText) return [];
+  const before = parse(beforeText);
+  return parse(afterText).visions.filter((v) => !v.archived && goalFinished(v)).filter((v) => {
+    const was = before.visions.find((x) => x.id === v.id);
+    return !!was && !goalFinished(was);
+  }).map((v) => v.id);
 }
 
 /** The phases an edit added, so a phase made moments ago isn't asked about while its dates are being set. */

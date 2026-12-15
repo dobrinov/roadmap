@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type AddedLine, type BriefDate, type Concern, type Curation, type Day, type Doc, type InitiativeLine, type Issue, type NoteKind, type ReportItem,
   type UpdateStatus,
@@ -368,6 +368,15 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
   const shareBrief = reportBrief(report);
   const shareable = SHARE_SECTIONS.filter((s) => (s.id === 'help' ? shareBrief.help.length : s.id === 'fyi' ? shareBrief.fyi.length : true));
   const sections = SHARE_SECTIONS.map((s) => s.id).filter((id) => !shareOut.includes(id));
+  // Share: the sections to include and every way to share, in one menu that closes on a click outside it.
+  const [shareOpen, setShareOpen] = useState(false);
+  const shareRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!shareOpen) return;
+    const away = (e: PointerEvent) => { if (!shareRef.current?.contains(e.target as Node)) setShareOpen(false); };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [shareOpen]);
   const savePicture = async () => {
     try { if (await platform.saveExport(`${fileName}.png`, 'png', await svgToPng(reportSvg(doc, report, { font, brand: doc.brand.name, logo, sections }), 2))) flash('Picture saved'); } catch { flash('Couldn’t make the picture'); }
   };
@@ -459,23 +468,29 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
         <div className="rp-share" role="group" aria-label={posted ? 'Share the report' : 'Post the report'}>
           {posted ? <>
             <span className="rp-posted"><Icon name="check" size={12} /> Posted {formatLong(report.sentOn!)}</span>
-            <button className="small" onClick={() => void savePicture()}><Icon name="image" size={13} /> Download PNG</button>
-            <button className="small" title="The post: the plan's name and the link. Attach the picture to it." onClick={() => void copy(reportPost(doc, link ? { link } : {}), 'Post copied. Paste it, attach the picture, then copy the reply for its thread.')}><Icon name="copy" size={13} /> Copy post</button>
-            <button className="small" title="The report, for a reply in the post's thread" onClick={() => void copy(reportText(doc, report, link ? { link, sections } : { sections }), 'Reply copied. Paste it in the post\u2019s thread.')}><Icon name="copy" size={13} /> Copy thread reply</button>
-            {link && <button className="small" onClick={() => void copy(link, 'Link copied. It opens this report.')}><Icon name="share" size={13} /> Copy link</button>}
             <span className="grow" />
             <button className="link small" onClick={reopen} title="Takes it back to a draft you can change and post again">Edit</button>
-            <div className="rp-include" role="group" aria-label="What the picture and the Slack text include">
-              <span className="small muted">Include</span>
-              {shareable.map((s) => {
-                const on = !shareOut.includes(s.id);
-                return (
-                  <button key={s.id} className="rp-chip" aria-pressed={on}
-                    onClick={() => setShareOut(on ? [...shareOut, s.id] : shareOut.filter((x) => x !== s.id))}>
-                    {on && <Icon name="check" size={11} />}{s.name}
-                  </button>
-                );
-              })}
+            <div className="menu-anchor" ref={shareRef}>
+              <button className="small primary" aria-haspopup="menu" aria-expanded={shareOpen} onClick={() => setShareOpen((o) => !o)}><Icon name="share" size={13} /> Share</button>
+              {shareOpen && (
+                <div className="menu rp-share-menu" role="menu" aria-label="Share the report" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setShareOpen(false); } }}>
+                  <div className="menu-h">Include</div>
+                  {shareable.map((s) => {
+                    const on = !shareOut.includes(s.id);
+                    return (
+                      <button key={s.id} className="menu-item" role="menuitemcheckbox" aria-checked={on}
+                        onClick={() => setShareOut(on ? [...shareOut, s.id] : shareOut.filter((x) => x !== s.id))}>
+                        <span className="rp-check" aria-hidden>{on && <Icon name="check" size={12} />}</span>{s.name}
+                      </button>
+                    );
+                  })}
+                  <div className="menu-sep" />
+                  <button className="menu-item" role="menuitem" onClick={() => { setShareOpen(false); void savePicture(); }}><Icon name="image" size={14} /> Download picture</button>
+                  <button className="menu-item" role="menuitem" title="The plan's name and the link. Attach the picture to it." onClick={() => { setShareOpen(false); void copy(reportPost(doc, link ? { link } : {}), 'Post copied. Paste it, attach the picture, then copy the reply for its thread.'); }}><Icon name="copy" size={14} /> Copy Slack post</button>
+                  <button className="menu-item" role="menuitem" title="The report, for a reply in the post's thread" onClick={() => { setShareOpen(false); void copy(reportText(doc, report, link ? { link, sections } : { sections }), 'Reply copied. Paste it in the post\u2019s thread.'); }}><Icon name="copy" size={14} /> Copy Slack thread reply</button>
+                  {link && <button className="menu-item" role="menuitem" onClick={() => { setShareOpen(false); void copy(link, 'Link copied. It opens this report.'); }}><Icon name="share" size={14} /> Copy link</button>}
+                </div>
+              )}
             </div>
           </> : <>
             <div className="segmented" role="group" aria-label="View">

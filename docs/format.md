@@ -111,6 +111,7 @@ The switch at the top of the plan sets how much detail it shows:
 Share › Present asks who's in the room (the team, R&D, leadership or customers) and picks the slides to match.
 
 - `# Title` starts a **vision**, a long-term goal.
+- `# Title  archived` is a goal whose work is all done and put away. It stays in the file and the log, but leaves the chart (Show done brings it back) and the weekly report's areas. The app asks to archive a goal when its last phase is marked done.
 - `## Title` starts an **initiative**, a way of reaching the vision. Initiatives can overlap in time.
 - `## Title maybe Jan .. Mar` is an **undecided** initiative with a rough window. Use `## Title maybe` when there's no date at all.
 - Every other line is an **item**:

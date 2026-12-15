@@ -915,3 +915,13 @@ describe('links to finished work', () => {
     expect(bc.d).not.toBe('');
   });
 });
+
+describe('archived goals', () => {
+  it('leave the chart until finished work is shown', () => {
+    const t = 'plan "P"\nrange Nov 2026 .. Mar 2027\ntoday Dec 7 2026\n\n# Billing  archived\n## Deposits\nbuild Nov 2 .. Nov 20  bill  done\n\n# Cards\n## Company cards\nbuild Dec 1 .. Jan 10  cc\n';
+    const d = parse(t);
+    const goals = (v: ViewState) => computeLayout(d, v, []).rows.filter((r) => r.kind === 'vision').map((r) => r.title);
+    expect(goals(expandedView(d))).toEqual(['Cards']);
+    expect(goals({ ...expandedView(d), showDone: true })).toEqual(['Billing', 'Cards']);
+  });
+});

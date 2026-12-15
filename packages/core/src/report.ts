@@ -80,6 +80,8 @@ export interface ReportGoal {
   name: string;
   /** A goal of the roadmap (with a light), or a topic that isn't on it. */
   onRoadmap: boolean;
+  /** An archived goal: what was logged about it still shows, but it has no area line and needs no call. */
+  archived?: boolean;
   /** Null for a topic that isn't on the roadmap. */
   light: Light | null;
   /** Why it has its light, in a sentence or two. */
@@ -324,7 +326,7 @@ export function goalReport(doc: Doc, week: Day, issues: Issue[] = [], end: Day =
     // The reviewer's light wins; its reason is theirs, below 70% at least.
     const light = call ? LIGHT_OF_STATUS[call.status] : derived.light;
     const why = call?.why ?? derived.why;
-    return { id: v.id, name: v.title, onRoadmap: true, light, why, groups, counts: countOf(groups), initiatives, ...(call ? { call } : {}), suggested, history };
+    return { id: v.id, name: v.title, onRoadmap: true, ...(v.archived ? { archived: true } : {}), light, why, groups, counts: countOf(groups), initiatives, ...(call ? { call } : {}), suggested, history };
   });
 
   // Topics with open problems first, then risks, then the rest, each in the order they were first logged.
@@ -409,7 +411,7 @@ const CONFIDENCE_FOR: Record<UpdateStatus, number> = { 'on-track': 90, done: 90,
 
 /** Areas still to confirm before the report can be posted: no call, or under 70% without a reason. */
 export function areasToConfirm(report: GoalReport): ReportGoal[] {
-  return report.goals.filter((g) => !g.call || (g.call.confidence < CONFIDENCE_NEEDS_WHY && !g.call.why?.trim()));
+  return report.goals.filter((g) => !g.archived).filter((g) => !g.call || (g.call.confidence < CONFIDENCE_NEEDS_WHY && !g.call.why?.trim()));
 }
 
 /** How an area's confidence moved since the last posted report: "↓ 30", "no change", or null when there's none to compare. */
@@ -838,7 +840,7 @@ const SEVERITY: UpdateStatus[] = ['at-risk', 'watch', 'on-track', 'done'];
 
 /** The areas the team works on, most at risk first, then least sure. */
 export function areaOverview(report: GoalReport): AreaLine[] {
-  return report.goals.filter((g) => g.onRoadmap).map((g) => {
+  return report.goals.filter((g) => g.onRoadmap && !g.archived).map((g) => {
     const call = g.call ?? g.suggested;
     const next = (g.launches ?? []).filter((l) => !l.done).sort((a, b) => a.day - b.day)[0];
     return {

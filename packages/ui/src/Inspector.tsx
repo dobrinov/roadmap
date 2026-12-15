@@ -5,8 +5,7 @@ import {
   addDependency, addInitiative, blockedItems, deleteInitiative, deleteItem, deleteVision, movableVisions, moveVisionBy, moveInitiativeBy, setItemLane, dependentsOf, docRange, docToday,
   formatShort, insertItem, isEvent, itemTitle, moveInitiative, openBefore, parse, readDate, removeDependency,
   renameInitiative, renameVision, setAudience, setBlocked, setDescription, setDone, setDoneWithBefore, setFixed, setInitiativeWindow, setItemBy, setItemDates,
-  setItemLabel, setLanes, setReady, shiftItem, ymd, linkClash, waitsOn, whatWaitsOn,
-} from '@gantt/core';
+  setItemLabel, setLanes, setReady, shiftItem, ymd, linkClash, waitsOn, whatWaitsOn, goalFinished, setVisionArchived } from '@gantt/core';
 import { Icon } from './icons';
 import { deleteNote } from './PhaseActions';
 
@@ -437,6 +436,15 @@ function VisionPanel({ doc, visionId, commit, onClose }: { doc: Doc; visionId: s
             <button className="small" disabled={i === movable.length - 1} title="Move down (⌥↓)" onClick={() => commit(moveVisionBy(doc, v.id, 1)!, `Moved ${v.title} down`, () => `@${v.id}`)}>Move down</button>
           </div>
           <span className="muted small">Or drag the goal’s name. Undecided always stays at the bottom.</span>
+        </div>
+      )}
+      {editable && (v.archived || goalFinished(v)) && (
+        <div className="field"><label>Archive</label>
+          {v.archived
+            ? <><span className="muted small">Archived: it is off the chart and the weekly reports.</span>
+                <div><button className="small" onClick={() => commit(setVisionArchived(doc, v.id, false), `Brought back ${v.title}`, () => `@${v.id}`)}>Unarchive</button></div></>
+            : <><span className="muted small">Everything in it is done. Archiving takes it off the chart and the weekly reports; the log keeps what happened.</span>
+                <div><button className="small" onClick={() => commit(setVisionArchived(doc, v.id, true), `Archived ${v.title}`, () => null)}>Archive goal</button></div></>}
         </div>
       )}
       {editable && (

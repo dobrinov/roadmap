@@ -781,7 +781,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     ? [...sections.flatMap((sec) => undecidedLast(sec.visionIds.map((id) => doc.visions.find((v) => v.id === id)).filter((v): v is Vision => !!v))),
       ...undecidedLast(doc.visions.filter((v) => !sectionOf.has(v.id)))]
     : undecidedLast(doc.visions);
-  const visions = view.onlyVision ? ordered.filter((v) => v.id === view.onlyVision) : ordered;
+  // Archived goals are put away: they come back with finished work (to bring them back), or when asked for by name.
+  const visions = view.onlyVision ? ordered.filter((v) => v.id === view.onlyVision) : ordered.filter((v) => !v.archived || view.showDone);
   const keep = (ini: Initiative) => !finished(ini) && !(view.hideUndecided && ini.maybe) && (!view.attention || needsAttention(ini))
     && (!view.window || !!ini.maybe || ini.items.some(inWindow)) && (!only || ini.items.some((it) => only.has(it.id)));
   let lastSection: string | null = null;
