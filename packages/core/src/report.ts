@@ -754,70 +754,71 @@ export const SHARE_SECTIONS: Array<{ id: ShareSection; name: string }> = [
 /** Whether a share shows a section: every section unless a list is given. */
 export const shows = (sections: readonly ShareSection[] | undefined, s: ShareSection) => !sections || sections.includes(s);
 
+/** The Slack post itself: the plan's name and the link, with the picture attached. The report goes in its thread. */
+export function reportPost(doc: Doc, opts: { link?: string } = {}): string {
+  return [`*${(doc.title ?? 'Plan').toUpperCase()}*`, ...(opts.link ? [`Full report: ${opts.link}`] : [])].join('\n');
+}
+
+/** The report as a reply in the post's thread: each section under a heading in capitals, most at risk first. */
 export function reportText(doc: Doc, report: GoalReport, opts: { link?: string; sections?: readonly ShareSection[] } = {}): string {
-  const out: string[] = [`*${doc.title ?? 'Plan'} · week of ${shortDay(report.week)}*`];
-  if (report.headline) out.push(report.headline);
-  if (report.summary) out.push(report.summary);
-  if (opts.link) out.push(`Full report: ${opts.link}`);
+  const out: string[] = [];
+  if (opts.link) out.push(`[Full report](${opts.link})`);
   const brief = reportBrief(report);
   const { done, dates, kept } = brief;
   const on = (x: ShareSection) => shows(opts.sections, x);
   const help = on('help') ? brief.help : [];
   const fyi = on('fyi') ? brief.fyi : [];
+  const section = (title: string) => { if (out.length) out.push(''); out.push(`*${title.toUpperCase()}*`); };
 
   // Each area at a glance, most at risk first.
   const areas = on('areas') ? areaOverview(report) : [];
   if (areas.length) {
-    out.push('', '*Where each area is*');
+    section('Where each area is');
     const DOT: Record<UpdateStatus, string> = { 'at-risk': ':large_orange_circle:', watch: ':large_yellow_circle:', 'on-track': ':large_green_circle:', done: ':white_check_mark:' };
-    const NAME: Record<UpdateStatus, string> = { 'at-risk': 'At risk', watch: 'Watch', 'on-track': 'On track', done: 'Done' };
-    for (const a of areas) {
-      const state = `${NAME[a.status]}${a.confidence !== undefined ? ` ${a.confidence}%` : ''}`;
-      out.push(`${DOT[a.status]} *${a.name}* · ${state}${a.next ? ` · next launch ${a.next.date}` : ''}: ${sentence(a.why)}`);
-    }
+    for (const a of areas) out.push(`${DOT[a.status]} *${a.name}${a.next ? ` · next launch ${a.next.date}` : ''}:* ${sentence(a.why)}`);
   }
 
   if (on('done')) {
-    out.push('', '*What we did*');
+    section('What we did');
     if (!done.length) out.push('Nothing delivered or decided this week.');
     const said = (item: ReportItem) => `${item.kind === 'decided' ? 'Decided: ' : ''}${sentence(item.text)}`;
     for (const { area, items } of doneByArea(brief)) {
-      if (items.length === 1) out.push(`• *${area}*: ${said(items[0]!)}`);
-      else out.push(`• *${area}*`, ...items.map((i) => `    ◦ ${said(i)}`));
+      if (items.length === 1) out.push(`• ${area}: ${said(items[0]!)}`);
+      else out.push(`• ${area}`, ...items.map((i) => `    ◦ ${said(i)}`));
     }
   }
 
   if (help.length) {
-    out.push('', '*We need your help*');
+    section('We need your help');
     for (const c of help) {
       const who = askWho(c.item);
       const open = openFor(c);
-      out.push(`:raised_hand: *${c.area}*${open ? ` _(${open})_` : ''}: ${sentence(c.item.text)} *Ask${who ? ` (${who})` : ''}:* ${sentence(c.item.need!)}`);
+      out.push(`• *${c.area}${open ? ` (${open})` : ''}*: ${sentence(c.item.text)} Ask${who ? ` (${who})` : ''}: ${sentence(c.item.need!)}`);
     }
   }
   if (fyi.length) {
-    out.push('', '*To know about*');
+    section('To know about');
     for (const c of fyi) {
       const open = openFor(c);
-      out.push(`${c.item.kind === 'unclear' ? ':white_circle:' : c.item.kind === 'waiting' ? ':large_blue_circle:' : ':large_yellow_circle:'} *${c.area}* · ${WAY_NAMES[c.item.kind] ?? 'Risk'}: ${sentence(c.item.text)}${open ? ` _(${open})_` : ''}`);
+      out.push(`• *${c.area}* · ${WAY_NAMES[c.item.kind] ?? 'Risk'}: ${sentence(c.item.text)}${open ? ` (${open})` : ''}`);
     }
   }
   if (on('help') && on('fyi') && !help.length && !fyi.length) out.push('', 'Nothing in the way this week.');
 
   if (on('dates')) {
-    out.push('', '*Launch dates*');
+    section('Launch dates');
     if (!dates.length) out.push(kept.length ? 'Every launch keeps its date.' : 'No dates changed.');
     for (const d of dates) {
-      const when = d.was && d.now ? `~${d.was}~ → *${d.now}*` : d.shift.toLowerCase();
-      out.push(`• *${d.what}* ${when}${d.why ? `: ${sentence(d.why)}` : ''}`);
+      const when = d.was && d.now ? `~${d.was}~ → ${d.now}` : d.shift.toLowerCase();
+      out.push(d.why ? `• *${d.what} ${when}:* ${sentence(d.why)}` : `• *${d.what} ${when}*`);
     }
-    if (dates.length && kept.length) out.push(`Every other launch keeps its date: ${kept.map((r) => `${r.title} ${r.date}`).join(', ')}.`);
+    const tail: string[] = [];
+    if (dates.length && kept.length) tail.push(`Every other launch keeps its date: ${kept.map((r) => `${r.title} ${r.date}`).join(', ')}.`);
     const moved = workMoved(report);
-    if (moved.length) out.push(`${moved.length === 1 ? '1 phase of work' : `${moved.length} phases of work`} also moved without moving a launch.`);
+    if (moved.length) tail.push(`${moved.length === 1 ? '1 phase of work' : `${moved.length} phases of work`} also moved without moving a launch.`);
+    if (tail.length) out.push(tail.join(' '));
   }
 
-  const more = logOnlySummary(report);
-  if (more) out.push('', `_${more}${opts.link ? ' See the full report.' : ''}_`);
   // Linked words become Slack links.
   return slackLinks(out.join('\n'));
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addNote, assessInitiative, dateChangesSummary, dateGroups, goalReport, reportDateChanges, noteLine, parse, periodOf, rangeLabel, readNotes, reportPeriod, reportText, sentFor, weekEntries } from '../src';
+import { addNote, assessInitiative, reportPost, dateChangesSummary, dateGroups, goalReport, reportDateChanges, noteLine, parse, periodOf, rangeLabel, readNotes, reportPeriod, reportText, sentFor, weekEntries } from '../src';
 
 const PLAN = `plan "Delivery"
 range Aug 2026 .. Jul 2027
@@ -121,21 +121,22 @@ describe('the report as Slack text', () => {
   it('is short: what we did, what is in the way (asking for help, or just so they know), and dates that changed', () => {
     const d = parse(PLAN);
     const t = reportText(d, goalReport(d, WEEK), { link: 'https://x/r' });
-    expect(t.split('\n')[0]).toBe('*Delivery · week of 30 Nov*');
-    expect(t).toContain('Full report: https://x/r');
+    // The post is the plan's name and the link; the report goes in its thread, the link first.
+    expect(reportPost(d, { link: 'https://x/r' })).toBe('*DELIVERY*\nFull report: https://x/r');
+    expect(t.split('\n')[0]).toBe('<https://x/r|Full report>');
     // What moved forward: an area once, with its things under it.
-    expect(t).toContain('*What we did*\n• *Every slot on time*\n    ◦ Live in every store.\n    ◦ Decided: Weekend slots stay.');
+    expect(t).toContain('*WHAT WE DID*\n• Every slot on time\n    ◦ Live in every store.\n    ◦ Decided: Weekend slots stay.');
     // What asks leaders for something, apart from what is just so they know.
-    expect(t).toContain('*We need your help*\n:raised_hand: *Electric vans* _(open 16 days)_: Lease approval stuck. Finance is away. *Ask:* A yes from finance.');
-    expect(t).toContain('*To know about*\n:large_yellow_circle: *Slot engine* · Risk: Peak may overload it.');
-    expect(t).toContain('*Launch dates*\nNo dates changed.');
-    expect(t).toContain('*Where each area is*');
+    expect(t).toContain('*WE NEED YOUR HELP*\n• *Electric vans (open 16 days)*: Lease approval stuck. Finance is away. Ask: A yes from finance.');
+    expect(t).toContain('*TO KNOW ABOUT*\n• *Slot engine* · Risk: Peak may overload it.');
+    expect(t).toContain('*LAUNCH DATES*\nNo dates changed.');
+    expect(t).toContain('*WHERE EACH AREA IS*');
     // No areas, percentages or progress for quiet areas.
     expect(t).not.toContain('% sure');
     expect(t).not.toContain('No progress logged');
     // The event off the roadmap stays in the log, and is counted.
     expect(t).not.toContain('Two engineers joined');
-    expect(t).toContain('_1 more thing in the log. See the full report._');
+    expect(t).not.toContain('more thing in the log');
   });
 });
 

@@ -135,11 +135,10 @@ describe('the review', () => {
     expect(goalReport(d3, WEEK, computeIssues(d3)).releases.find((x) => x.id === 'cc-ga')).toMatchObject({ status: 'on-track', chosen: false });
 
     const slack = reportText(d2, r);
-    expect(slack).toContain('Wallet approvals slip\nGA dates hold.');
     // A launch that moved, with the dates and why; the others keep theirs.
-    expect(slack).toContain('• *EFT PAD CA* ~14 Dec~ → *1 Feb*');
+    expect(slack).toContain('• *EFT PAD CA ~14 Dec~ → 1 Feb');
     expect(slack).toContain('Every other launch keeps its date: ');
-    expect(slack).toContain('*We need your help*');
+    expect(slack).toContain('*WE NEED YOUR HELP*');
   });
 
   it('becomes the sent line when it is sent, with the launch dates, so the next report says what moved', () => {
@@ -261,12 +260,12 @@ describe('the review', () => {
   it('shares only the sections chosen', () => {
     const r = goalReport(d, WEEK, computeIssues(d));
     const all = reportText(d, r);
-    expect(all).toContain('*Where each area is*');
+    expect(all).toContain('*WHERE EACH AREA IS*');
     const some = reportText(d, r, { sections: ['done', 'help'] });
-    expect(some).toContain('*What we did*');
-    expect(some).not.toContain('*Where each area is*');
-    expect(some).not.toContain('*Launch dates*');
-    expect(some).not.toContain('*To know about*');
+    expect(some).toContain('*WHAT WE DID*');
+    expect(some).not.toContain('*WHERE EACH AREA IS*');
+    expect(some).not.toContain('*LAUNCH DATES*');
+    expect(some).not.toContain('*TO KNOW ABOUT*');
     expect(some).not.toContain('Nothing in the way');
   });
 
@@ -287,7 +286,7 @@ describe('the review', () => {
     expect(d4.text).toContain(`need ${legal.item.ref} "An answer" to "CTO" by "Fri 18 Dec"`);
     expect(d4.text).toContain(`kind ${sec.item.ref} waiting`);
     const r4 = goalReport(d4, WEEK, computeIssues(d4));
-    expect(reportText(d4, r4)).toContain('*Ask (CTO, by Fri 18 Dec):* An answer.');
+    expect(reportText(d4, r4)).toContain('Ask (CTO, by Fri 18 Dec): An answer.');
     expect(reportText(d4, r4)).toContain('· Waiting: No jump host.');
   });
 

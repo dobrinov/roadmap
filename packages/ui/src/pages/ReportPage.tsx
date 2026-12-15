@@ -3,7 +3,7 @@ import {
   type AddedLine, type BriefDate, type Concern, type Curation, type Day, type Doc, type InitiativeLine, type Issue, type NoteKind, type ReportItem,
   type UpdateStatus,
   addSent, askWho, briefCounts, plainText, docToday, doneByArea, openFor, formatLong, goalReport, launchSnapshot, logOnlySummary, parse, periodOf, rangeLabel, reopenReport, reportBrief,
-  reportPeriod, reportText, saveReview, shortDay,
+  reportPeriod, reportPost, reportText, saveReview, shortDay,
   areaOverview, workMoved, type AreaLine, SHARE_SECTIONS, type ShareSection,
 } from '@gantt/core';
 import { Icon } from '../icons';
@@ -460,7 +460,8 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
           {posted ? <>
             <span className="rp-posted"><Icon name="check" size={12} /> Posted {formatLong(report.sentOn!)}</span>
             <button className="small" onClick={() => void savePicture()}><Icon name="image" size={13} /> Download PNG</button>
-            <button className="small" onClick={() => void copy(reportText(doc, report, link ? { link, sections } : { sections }), 'Copied for Slack. Paste it into a message.')}><Icon name="copy" size={13} /> Copy for Slack</button>
+            <button className="small" title="The post: the plan's name and the link. Attach the picture to it." onClick={() => void copy(reportPost(doc, link ? { link } : {}), 'Post copied. Paste it, attach the picture, then copy the reply for its thread.')}><Icon name="copy" size={13} /> Copy post</button>
+            <button className="small" title="The report, for a reply in the post's thread" onClick={() => void copy(reportText(doc, report, link ? { link, sections } : { sections }), 'Reply copied. Paste it in the post\u2019s thread.')}><Icon name="copy" size={13} /> Copy thread reply</button>
             {link && <button className="small" onClick={() => void copy(link, 'Link copied. It opens this report.')}><Icon name="share" size={13} /> Copy link</button>}
             <span className="grow" />
             <button className="link small" onClick={reopen} title="Takes it back to a draft you can change and post again">Edit</button>
