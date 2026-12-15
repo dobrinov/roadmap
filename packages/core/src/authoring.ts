@@ -142,6 +142,16 @@ export function removeLane(doc: Doc, initiativeId: string, at: number, placed: M
   return relane(doc, initiativeId, placed, (l) => (l > at ? l - 1 : l), count - 1);
 }
 
+/**
+ * Moves a line of an initiative, with everything on it, to another place among its lines (0 is the top); the lines
+ * between move up or down one to make room.
+ */
+export function moveLane(doc: Doc, initiativeId: string, from: number, to: number, placed: Map<string, number>, count: number): string {
+  if (from === to) return doc.text;
+  const move = (l: number) => (l === from ? to : from < to && l > from && l <= to ? l - 1 : from > to && l >= to && l < from ? l + 1 : l);
+  return relane(doc, initiativeId, placed, move, count);
+}
+
 function relane(doc: Doc, initiativeId: string, placed: Map<string, number>, move: (lane: number) => number, count: number): string {
   const ini = doc.initiatives.find((i) => i.id === initiativeId);
   if (!ini) throw new Error(`No initiative with id "${initiativeId}"`);

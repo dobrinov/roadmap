@@ -59,10 +59,13 @@ export interface ChartProps {
   /** `place`: onto a line of an initiative (Months), or before one of its phases / last (Weeks). */
   /** `join`: dropped so it meets a neighbour on its line, so `to` now waits on `from`. */
   /** Adds an empty line to an initiative at `at` (0 = above the first), or removes the empty line `at`. */
-  onRelane?: (initiativeId: string, change: 'add' | 'remove', at: number) => void;
+  onRelane?: (initiativeId: string, change: 'add' | 'remove' | 'move', at: number, to?: number) => void;
   /** Where a line would be added, while that spot is hovered: the layout already has it, empty. */
   laneHint?: { initiativeId: string; at: number } | null;
   onLaneHint?: (hint: { initiativeId: string; at: number } | null) => void;
+  /** A line being dragged up or down within its initiative. */
+  laneDrag?: { initiativeId: string; from: number; to: number } | null;
+  onLaneDrag?: (drag: { initiativeId: string; from: number; to: number } | null) => void;
   onMove?: (id: string, startDelta: number, endDelta: number, place?: { initiativeId: string; lane?: number; before?: string | null }, join?: { from: string; to: string }) => void;
   /** Dragging the seam between two joined phases where `to` waits on `from`: `from` ends, and `to` starts, `days` later. */
   onMoveSeam?: (from: string, to: string, days: number) => void;
@@ -975,7 +978,7 @@ export function Chart(props: ChartProps) {
         {layout.rows.map((r) => (
           <Label key={r.key} row={r} theme={theme} onToggle={props.onToggle} onOpen={r.kind === 'vision' && props.canOpenGroup && !props.canOpenGroup(r.visionId) ? undefined : props.onOpenGroup}
             team={r.kind === 'initiative' && r.initiativeId ? props.teamOf?.(r.initiativeId) ?? null : null} openLabel={props.openGroupLabel} onLanes={props.onLanes} defaultLanes={doc.lanes}
-            onRelane={props.onRelane} laneGeom={{ first: layout.rowH.initiative / 2, h: layout.laneH }} laneHint={props.laneHint ?? null} onLaneHint={props.onLaneHint}
+            onRelane={props.onRelane} laneGeom={{ first: layout.rowH.initiative / 2, h: layout.laneH }} laneHint={props.laneHint ?? null} onLaneHint={props.onLaneHint} laneDrag={props.laneDrag ?? null} onLaneDrag={props.onLaneDrag}
             onSelectInitiative={(id) => { if (!nameClick.current) props.onSelectInitiative?.(id); }} onSelectVision={(id) => { if (!nameClick.current) props.onSelectVision?.(id); }} onAddRow={props.onAddRow}
             onGrab={grabFor(r)} dragging={reorder?.key === r.key}
             onRename={props.readOnly ? undefined
@@ -1032,7 +1035,7 @@ export function Chart(props: ChartProps) {
             <MarkDefs layout={layout} theme={theme} />
             {lane && <rect x={0} y={lane.y} width={layout.width} height={lane.h} fill={theme.hover} style={{ pointerEvents: 'none' }} />}
             <Grid layout={layout} theme={theme} onFreeze={props.readOnly ? undefined : props.onFreeze} />
-            {props.onRelane && <LaneSlots layout={layout} theme={theme} hint={props.laneHint ?? null} />}
+            {props.onRelane && <LaneSlots layout={layout} theme={theme} hint={props.laneHint ?? null} drag={props.laneDrag ?? null} />}
             {layout.todayX !== null && <line x1={layout.todayX} x2={layout.todayX} y1={0} y2={layout.height + 8} stroke={theme.text} strokeWidth="1" opacity="0.7" />}
             <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="under" onJump={selectItem} />
             {(props.baseline || props.ghost) && <Overlays doc={doc} layout={layout} theme={theme} ghost={props.ghost ?? null} baseline={props.baseline ?? null} />}
@@ -1298,7 +1301,7 @@ function AddHere({ doc, theme, at, onPick, onClose }: {
 /** Left padding for a row: initiatives line up with their goal's name, which sits after the 24px chevron and a 6px gap. */
 const indent = (depth: number) => 8 + (depth ? 30 + (depth - 1) * 18 : 0);
 
-function Label({ row, theme, onToggle, onOpen, openLabel = 'Open', onLanes, defaultLanes = 'auto', onRelane, laneGeom, laneHint, onLaneHint, onSelectInitiative, onSelectVision, onAddRow, on, onGrab, dragging, onHover, lit, onRename, editValue, editPlaceholder, onSelectTask, team }: {
+function Label({ row, theme, onToggle, onOpen, openLabel = 'Open', onLanes, defaultLanes = 'auto', onRelane, laneGeom, laneHint, onLaneHint, laneDrag, onLaneDrag, onSelectInitiative, onSelectVision, onAddRow, on, onGrab, dragging, onHover, lit, onRename, editValue, editPlaceholder, onSelectTask, team }: {
   row: Row; theme: Theme; onToggle: (id: string) => void; onOpen?: (id: string) => void; openLabel?: string;
   onGrab?: (row: Row, e: React.PointerEvent) => void; dragging?: boolean;
   onHover?: (over: boolean) => void; lit?: boolean; onRename?: (title: string) => void;
@@ -1306,8 +1309,9 @@ function Label({ row, theme, onToggle, onOpen, openLabel = 'Open', onLanes, defa
   editValue?: string; editPlaceholder?: string; onSelectTask?: () => void;
   team?: { name: string; open: () => void } | null;
   onLanes?: (id: string, mode: LaneMode | null) => void; defaultLanes?: LaneMode;
-  onRelane?: (initiativeId: string, change: 'add' | 'remove', at: number) => void; laneGeom?: { first: number; h: number };
+  onRelane?: (initiativeId: string, change: 'add' | 'remove' | 'move', at: number, to?: number) => void; laneGeom?: { first: number; h: number };
   laneHint?: { initiativeId: string; at: number } | null; onLaneHint?: (hint: { initiativeId: string; at: number } | null) => void;
+  laneDrag?: { initiativeId: string; from: number; to: number } | null; onLaneDrag?: (drag: { initiativeId: string; from: number; to: number } | null) => void;
   onSelectInitiative?: (id: string) => void; onSelectVision?: (id: string) => void; onAddRow?: (visionId: string | null) => void; on?: boolean;
 }) {
   if (row.kind === 'add') {
@@ -1351,7 +1355,8 @@ function Label({ row, theme, onToggle, onOpen, openLabel = 'Open', onLanes, defa
         : <span className="label-text" title={row.description}>{row.title}</span>}
       {row.blocked !== undefined && <span className="blocked-tag" tabIndex={0} data-tip={row.blocked ? `Blocked: ${row.blocked}` : 'Blocked (no reason given)'}>Blocked</span>}
       {onLanes && row.lanes && <LanesMenu row={row} defaultMode={defaultLanes} onLanes={onLanes} />}
-      {onRelane && laneGeom && row.lanes && row.initiativeId && <LaneTools row={row} geom={laneGeom} onRelane={onRelane} hint={laneHint?.initiativeId === row.initiativeId ? laneHint.at : null} onHint={onLaneHint} />}
+      {onRelane && laneGeom && row.lanes && row.initiativeId && <LaneTools row={row} geom={laneGeom} onRelane={onRelane} hint={laneHint?.initiativeId === row.initiativeId ? laneHint.at : null} onHint={onLaneHint}
+        drag={laneDrag?.initiativeId === row.initiativeId ? laneDrag : null} onDrag={onLaneDrag} />}
       {team && <button className="team-tag" title={`From ${team.name}. Click to open that plan.`} onClick={(e) => { e.stopPropagation(); team.open(); }}>{team.name}</button>}
       {flag && (() => {
         // A parent row lists every problem under it; a single one reads as it is.
@@ -1379,14 +1384,52 @@ function Label({ row, theme, onToggle, onOpen, openLabel = 'Open', onLanes, defa
  * moves down) and offers "Add line". An empty line offers "Remove line" while it is hovered. A line with work on it
  * can't be removed: move the work off it first.
  */
-function LaneTools({ row, geom, onRelane, hint, onHint }: {
-  row: Row; geom: { first: number; h: number }; onRelane: (initiativeId: string, change: 'add' | 'remove', at: number) => void;
+function LaneTools({ row, geom, onRelane, hint, onHint, drag, onDrag }: {
+  row: Row; geom: { first: number; h: number }; onRelane: (initiativeId: string, change: 'add' | 'remove' | 'move', at: number, to?: number) => void;
   /** The gap being previewed in this initiative: the layout already has an empty line there. */
   hint: number | null; onHint?: (hint: { initiativeId: string; at: number } | null) => void;
+  drag: { from: number; to: number } | null; onDrag?: (drag: { initiativeId: string; from: number; to: number } | null) => void;
 }) {
   const { count, used } = row.lanes!;
   const id = row.initiativeId!;
   const stop = (e: React.PointerEvent | React.MouseEvent) => e.stopPropagation();
+  const grab = useRef<{ from: number; y: number; to: number } | null>(null);
+  // A handle on each line: drag it up or down (the chart shows it moved while the pointer is down), or use the arrow keys.
+  const grips = count > 1 && onDrag ? Array.from({ length: count }, (_, n) => {
+    const shown = drag ? (n === drag.from ? drag.to : drag.from < drag.to && n > drag.from && n <= drag.to ? n - 1 : drag.from > drag.to && n >= drag.to && n < drag.from ? n + 1 : n) : n;
+    return (
+      <button key={`g${n}`} className={`lane-grip${drag?.from === n ? ' dragging' : ''}`} style={{ top: geom.first + shown * geom.h, height: geom.h - 8 }}
+        aria-label={`Move line ${n + 1} of ${row.title} up or down`} title="Drag to move this line, or use the arrow keys"
+        onPointerDown={(e) => {
+          stop(e); e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          grab.current = { from: n, y: e.clientY, to: n };
+        }}
+        onPointerMove={(e) => {
+          const g = grab.current;
+          if (!g) return;
+          const to = Math.max(0, Math.min(count - 1, g.from + Math.round((e.clientY - g.y) / geom.h)));
+          if (to !== g.to) { g.to = to; onDrag({ initiativeId: id, from: g.from, to }); }
+        }}
+        onPointerUp={(e) => {
+          stop(e);
+          const g = grab.current;
+          grab.current = null;
+          if (g && g.to !== g.from) onRelane(id, 'move', g.from, g.to); else onDrag(null);
+        }}
+        onPointerCancel={() => { grab.current = null; onDrag(null); }}
+        onKeyDown={(e) => {
+          const to = e.key === 'ArrowUp' ? n - 1 : e.key === 'ArrowDown' ? n + 1 : null;
+          if (to === null || to < 0 || to >= count) return;
+          e.preventDefault(); e.stopPropagation();
+          onRelane(id, 'move', n, to);
+        }}>
+        <Icon name="grip" size={12} />
+      </button>
+    );
+  }) : null;
+  const gripBox = grips && <div className={`lane-grips${drag ? ' showing' : ''}`}>{grips}</div>;
+  if (drag) return gripBox;
   if (hint !== null) {
     // The preview: one button on the new line, tall enough that the pointer that opened it stays on it.
     return (
@@ -1400,6 +1443,8 @@ function LaneTools({ row, geom, onRelane, hint, onHint }: {
     );
   }
   return (
+    <>
+    {gripBox}
     <div className="lane-tools">
       {Array.from({ length: count + 1 }, (_, n) => (
         <button key={`a${n}`} className="lane-add" onPointerDown={stop} style={{ top: geom.first + (n - 0.5) * geom.h }}
@@ -1417,15 +1462,21 @@ function LaneTools({ row, geom, onRelane, hint, onHint }: {
         </button>
       ))}
     </div>
+    </>
   );
 }
 
 /** Empty lines in the chart, dashed; and the line that would be added, while its spot in the names is hovered. */
-function LaneSlots({ layout, theme, hint }: { layout: Layout; theme: Theme; hint: { initiativeId: string; at: number } | null }) {
+function LaneSlots({ layout, theme, hint, drag }: { layout: Layout; theme: Theme; hint: { initiativeId: string; at: number } | null; drag: { initiativeId: string; from: number; to: number } | null }) {
   const out: ReactNode[] = [];
   const h = layout.laneH;
   for (const r of layout.rows) {
     if (r.kind !== 'initiative' || !r.lanes || !r.initiativeId) continue;
+    if (drag?.initiativeId === r.initiativeId) {
+      // The line being moved, where it would go.
+      const y = r.y + layout.rowH.initiative / 2 + drag.to * h - h / 2 + 2;
+      out.push(<rect key={`${r.key}:drag`} x={4} y={y} width={Math.max(0, layout.width - 8)} height={h - 4} rx={6} fill={theme.accent} fillOpacity={0.06} stroke={theme.accent} strokeWidth={1.5} />);
+    }
     r.lanes.used.forEach((u, n) => {
       const isNew = !!hint && hint.initiativeId === r.initiativeId && hint.at === n;
       if (u && !isNew) return;

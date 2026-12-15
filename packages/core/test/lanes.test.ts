@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { headingFlags, insertLane, parse, removeLane, setLanes } from '../src';
+import { headingFlags, insertLane, moveLane, parse, removeLane, setLanes } from '../src';
 
 const SRC = 'plan "A"\nrange Jan 2027 .. Jun 2027\n\n# G\n## I\nbuild Jan 4 .. Jan 29  a\nbeta Feb 1 .. Feb 26  b\nbuild Jan 11 .. Jan 22  c  lane 2\n';
 const lanes = (text: string) => Object.fromEntries(parse(text).items.map((i) => [i.label ?? i.id, i.lane]));
@@ -33,5 +33,17 @@ describe('lines by hand', () => {
     expect(lanes(out)).toEqual({ a: 1, b: 1, c: 2 });
     expect(out).toContain("## I  lanes 2");
     expect(() => removeLane(d, d.initiatives[0]!.id, 0, placed, 3)).toThrow(/empty/);
+  });
+});
+
+describe('moving a line within an initiative', () => {
+  it('takes everything on it along, and the lines between make room', () => {
+    const d = parse(`plan "x"\ntoday 2026-12-15\n\n# Cards\n\n## Employee cards  lanes 3\nbuild  Jan 1 .. Jan 5  a  lane 1\nbuild  Jan 1 .. Jan 5  b  lane 2\nbuild  Jan 1 .. Jan 5  c  lane 3\n`);
+    const placed = new Map([['a', 0], ['b', 1], ['c', 2]]);
+    const down = parse(moveLane(d, 'employee-cards', 0, 2, placed, 3));
+    expect(['a', 'b', 'c'].map((id) => down.itemById.get(id)!.lane)).toEqual([3, 1, 2]);
+    const up = parse(moveLane(d, 'employee-cards', 2, 0, placed, 3));
+    expect(['a', 'b', 'c'].map((id) => up.itemById.get(id)!.lane)).toEqual([2, 3, 1]);
+    expect(moveLane(d, 'employee-cards', 1, 1, placed, 3)).toBe(d.text);
   });
 });
