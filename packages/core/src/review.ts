@@ -67,6 +67,8 @@ export function assessLaunch(doc: Doc, launch: Item, issues: Issue[]): Assessmen
   if (error) return { status: 'at-risk', reason: bare(error.title) };
   const inis = new Set(chain.map((c) => c.initiativeId));
   const open = readNotes(doc).filter((n) => isConcern(n.kind) && !n.resolved && n.about && inis.has(n.about));
+  const soon = mine.find((i) => i.atRisk);
+  if (soon) return { status: 'at-risk', reason: bare(soon.title) };
   const needy = open.find((n) => n.kind === 'problem' && n.need);
   if (needy) return { status: 'at-risk', reason: `a problem needs help: ${bare(needy.text)}` };
   const warning = mine.find((i) => i.severity === 'warning');

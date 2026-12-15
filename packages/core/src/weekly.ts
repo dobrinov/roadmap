@@ -217,6 +217,9 @@ export function assessInitiative(doc: Doc, initiativeId: string, entries: WeekEn
   // What plan health says about it (blocked, late, a clash) counts as much as what was logged.
   const health = ini && issues.length ? initiativeStatus(doc, ini, issues) : undefined;
   if (health?.tone === 'risk') return { status: 'at-risk', reason: lower(health.text) };
+  // Work that needs something sooner than it usually takes (6 to 8 weeks): at risk, though not wrong.
+  const soon = ini ? issues.find((i) => i.atRisk && i.initiativeId === ini.id && i.severity === 'warning') : undefined;
+  if (soon) return { status: 'at-risk', reason: lower(soon.title) };
   const mine = entries.filter((e) => e.initiativeId === initiativeId);
   // Problems and risks stay open until marked resolved, whenever they were logged.
   const open = readNotes(doc).filter((n) => isConcern(n.kind) && !n.resolved && n.about === initiativeId);

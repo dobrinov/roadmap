@@ -272,6 +272,10 @@ describe('a length that is a range (6 to 8 weeks)', () => {
   const latest = (d: Doc) => formatIso(d.itemById.get('apple')!.latest!);
 
   it('reads a length or a date as the latest end, after the likely one', () => {
+    const u = parse(PLAN('Dec 19 +6w..8w'));
+    expect(dates(u, 'apple')).toBe('2026-12-19 2027-01-29');
+    expect(formatIso(u.itemById.get('apple')!.latest!)).toBe('2027-02-12');
+    expect(warnings(u)).toEqual([]);
     const a = parse(PLAN('Dec 19 +6w ~+8w'));
     expect(dates(a, 'apple')).toBe('2026-12-19 2027-01-29');
     expect(latest(a)).toBe('2027-02-12');
@@ -287,21 +291,25 @@ describe('a length that is a range (6 to 8 weeks)', () => {
   });
 
   it('keeps the range when the bar moves', () => {
-    const a = parse(PLAN('Dec 19 +6w ~+8w'));
+    const a = parse(PLAN('Dec 19 +6w..8w'));
     const moved = parse(setItemDates(a, 'apple', iso('2027-01-02'), iso('2027-02-12')));
-    expect(moved.lines.find((l) => l.includes('apple'))).toContain('Jan 2 +6w ~+8w');
+    expect(moved.lines.find((l) => l.includes('apple'))).toContain('Jan 2 +6w..8w');
     const b = parse(PLAN('Dec 19 .. Jan 30 ~Feb 13'));
     const later = parse(setItemDates(b, 'apple', iso('2026-12-26'), iso('2027-02-06')));
     expect(later.lines.find((l) => l.includes('apple'))).toContain('Dec 26 .. Feb 6 ~Feb 20');
   });
 
-  it('says what may start before it can finish', () => {
-    const d = parse(PLAN('Dec 19 .. Jan 15 ~Feb 13'));
-    const may = computeIssues(d).filter((i) => i.kind === 'dependency');
-    expect(may.map((i) => [i.itemId, i.severity])).toEqual([['beta-ca', 'warning']]);
-    expect(may[0]!.title).toBe('Beta CA may start before Apple Pay approval finishes');
-    // Before the likely end, it is the usual error.
-    const late = parse(PLAN('Dec 19 .. Jan 30 ~Feb 13'));
-    expect(computeIssues(late).filter((i) => i.kind === 'dependency').map((i) => [i.itemId, i.severity])).toEqual([['beta-ca', 'error']]);
+  it('puts what needs it sooner than usual at risk, what starts in the usual window to watch, and only what starts before it in error', () => {
+    const deps = (when: string) => computeIssues(parse(PLAN(when))).filter((i) => i.kind === 'dependency');
+    // Beta CA starts 18 Jan, 4 weeks in: before the usual 6 to 8 weeks, so at risk, not wrong.
+    const soon = deps('Dec 19 +6w..8w');
+    expect(soon.map((i) => [i.itemId, i.severity, !!i.atRisk])).toEqual([['beta-ca', 'warning', true]]);
+    expect(soon[0]!.title).toBe('Beta CA needs Apple Pay approval by Jan 17 2027, sooner than usual');
+    expect(soon[0]!.detail).toContain('usually takes 6 to 8 weeks');
+    // Inside the window: to watch.
+    const may = deps('Dec 19 .. Jan 15 ~Feb 13');
+    expect(may.map((i) => [i.itemId, i.severity, !!i.atRisk])).toEqual([['beta-ca', 'warning', false]]);
+    // Starting before it even starts can't work.
+    expect(deps('Jan 20 +6w..8w').filter((i) => i.itemId === 'beta-ca').map((i) => i.severity)).toEqual(['error']);
   });
 });

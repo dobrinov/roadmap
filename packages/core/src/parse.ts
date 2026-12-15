@@ -221,6 +221,17 @@ function parseWhenOnly(tokens: Token[], i: number, win: YearWindow): WhenHit | s
     };
   }
   const { first, last } = daysOf(a, a.year ?? resolveYear(a.month0, a.date, win));
+  // Usually takes a range of time, and could be sooner: `+6w..8w` (or `+6..8w`).
+  const usual = sep && !sep.quoted ? /^\+(\d+)([dwm])?\.\.(\d+)([dwm])$/.exec(sep.text) : null;
+  if (usual) {
+    const lo = parseDuration(`${usual[1]}${usual[2] ?? usual[4]}`)!, hi = parseDuration(`${usual[3]}${usual[4]}`)!;
+    const end = first + Math.max(1, lo) - 1, latest = first + Math.max(1, hi) - 1;
+    return {
+      start: first, end, ...(latest > end ? { latest } : {}), softEnd: false, tentative: a.tentative, form: 'duration',
+      next: a.next + 1, span: [spanStart, sep!.end],
+      ...(latest > end ? {} : { warning: `The longest (${usual[3]}${usual[4]}) isn't longer than the shortest, so it is read as ${usual[1]}${usual[2] ?? usual[4]}` }),
+    };
+  }
   if (sep && !sep.quoted && /^\+\d+[dwm]$/.test(sep.text)) {
     const len = parseDuration(sep.text.slice(1))!;
     return {

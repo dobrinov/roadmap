@@ -78,7 +78,11 @@ export function formatWhen(doc: Doc, it: Pick<Item, 'phase' | 'form' | 'softEnd'
   const latest = it.latest !== undefined && it.end !== undefined ? it.latest + (end - it.end) : undefined;
   const dur = (n: number) => (n % 7 === 0 ? `${n / 7}w` : `${n}d`);
   if (it.form === 'duration') {
-    return `${formatDateFor(doc, start)}${q} +${dur(len)}${latest !== undefined ? ` ~+${dur(latest - start + 1)}` : ''}`;
+    if (latest !== undefined) {
+      const hi = latest - start + 1;
+      return len % 7 === 0 && hi % 7 === 0 ? `${formatDateFor(doc, start)}${q} +${len / 7}w..${hi / 7}w` : `${formatDateFor(doc, start)}${q} +${len}d..${hi}d`;
+    }
+    return `${formatDateFor(doc, start)}${q} +${dur(len)}`;
   }
   return `${formatRangeFor(doc, start, end, it.softEnd ? '~' : '')}${q}${latest !== undefined ? ` ~${formatAfter(doc, end, latest)}` : ''}`;
 }

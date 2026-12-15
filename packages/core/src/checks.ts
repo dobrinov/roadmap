@@ -29,6 +29,11 @@ export interface Issue {
   causeOf?: string;
   /** A dependency problem: the item whose dates cause it (for an agreed date, the start of the chain). */
   causeItemId?: string;
+  /**
+   * Not wrong, but at risk: it waits on something that usually takes a range of time (6 to 8 weeks) and starts
+   * before that range, so it holds only if that is quicker than usual. A warning, which the review reads as at risk.
+   */
+  atRisk?: boolean;
 }
 
 /**
@@ -201,9 +206,19 @@ export function computeIssues(doc: Doc, today: Day = docToday(doc)): Issue[] {
           issues.push({
             id: `dep-may-${s.id}-${t.id}`, severity: 'warning', kind: 'dependency', causeItemId: s.id, itemId: t.id, initiativeId: t.initiativeId, line: t.line, days: worst,
             title: `${name(t)} may ${isMilestone(doc, t) ? 'be' : 'start'} before ${name(s)} ${isMilestone(doc, s) ? '' : 'finishes'}`.trim(),
-            detail: `${capital(startsText(doc, t))}. ${name(s)} likely ends ${formatShort(s.end)}, but it can take until ${formatShort(s.latest!)}.`,
+            detail: `${capital(startsText(doc, t))}. ${name(s)} usually takes ${usualLength(s)}, so it's likely done ${formatShort(s.end)} – ${formatShort(s.latest!)}: it holds if that's on the quick side.`,
           });
         }
+        continue;
+      }
+      if (s.latest !== undefined && !s.done && !t.fixed && t.start > s.start) {
+        // It usually takes a range of time but could be sooner: starting before the range is a risk, not a mistake.
+        const by = isMilestone(doc, t) ? t.start : t.start - 1;
+        issues.push({
+          id: `dep-soon-${s.id}-${t.id}`, severity: 'warning', kind: 'dependency', atRisk: true, causeItemId: s.id, itemId: t.id, initiativeId: t.initiativeId, line: t.line, days,
+          title: `${name(t)} needs ${name(s)} by ${formatShort(by)}, sooner than usual`,
+          detail: `${name(s)} usually takes ${usualLength(s)}, so it's likely done ${formatShort(s.end)} – ${formatShort(s.latest)}. ${capital(startsText(doc, t))}, so it holds only if that's quicker than usual.`,
+        });
         continue;
       }
       if (s.done) {
@@ -488,4 +503,11 @@ export function initiativeStatus(doc: Doc, ini: Initiative, issues: Issue[], tod
 /** Issues that count toward "N issues" (notes are informational only, accepted warnings have been dealt with, snoozed ones wait). */
 export function countable(issues: Issue[]): Issue[] {
   return issues.filter((i) => i.severity !== 'note' && i.severity !== 'accepted' && i.severity !== 'snoozed');
+}
+
+/** "6 to 8 weeks": how long something that takes a range of time usually takes, from its start. */
+export function usualLength(it: Item): string {
+  const a = it.end - it.start + 1, b = (it.latest ?? it.end) - it.start + 1;
+  const wk = a % 7 === 0 && b % 7 === 0;
+  return wk ? `${a / 7} to ${b / 7} weeks` : `${a} to ${b} days`;
 }

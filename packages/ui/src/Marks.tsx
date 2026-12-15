@@ -41,7 +41,7 @@ export function MarkDefs({ layout, theme }: { layout: Layout; theme: Theme }) {
   const soft = new Map<string, string>();
   for (const r of layout.rows) for (const s0 of r.segs) {
     const s = themedSeg(s0, theme);
-    if (s.kind === 'bar' && s.style === 'hatched') hatch.set(safeId(s.colors.border), s.colors);
+    if (s.kind === 'bar' && (s.style === 'hatched' || s.upTo)) hatch.set(safeId(s.colors.border), s.upTo ? { fill: s.colors.soft, border: s.colors.border } : s.colors);
     if (s.kind === 'bar' && s.soft) soft.set(safeId(s.colors.fill), s.colors.fill);
   }
   return (
@@ -110,11 +110,13 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
     case 'bar': {
       const sel = !s.compact && ((!!h.selected && s.itemIds.includes(h.selected)) || s.itemIds.some((id) => !!h.multi?.has(id)));
       const r = s.compact ? 3 : 5;
-      const fill = s.style === 'hatched' ? `url(#hatch-${safeId(s.colors.border)})` : s.soft ? `url(#soft-${safeId(s.colors.fill)})` : s.colors.fill;
+      // Usually takes 6 to 8 weeks, could be sooner: until the shortest it's in progress and could end any day, pale and
+      // dashed; the usual window after it is solid.
+      const fill = s.style === 'hatched' || s.upTo ? `url(#hatch-${safeId(s.colors.border)})` : s.soft ? `url(#soft-${safeId(s.colors.fill)})` : s.colors.fill;
       // Waiting on blocked work: its own colour inside a red dashed outline (the blocked work itself is filled red).
       // Runs into a release freeze that stops it: an amber outline (red waiting outlines win).
       const stroke = s.waiting ? theme.risk : s.frozen ? theme.watch : s.colors.border;
-      const dash = s.waiting ? '4 2.5' : s.style === 'dashed' ? '4 3' : undefined;
+      const dash = s.waiting ? '4 2.5' : s.style === 'dashed' || s.upTo ? '4 3' : undefined;
       const strokeW = s.waiting || s.frozen ? 2 : 1.5;
       const picked = s.compact ? {} : pick(s.itemIds[0]!, s.x, s.top + s.h, s.top);
       const full = s.full;
@@ -129,9 +131,13 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
           {!quiet && !(s.full && h.onTip) && <title>{s.tip}</title>}
           {sel && <rect x={s.x - 3} y={s.top - 3} width={s.w + 6} height={s.h + 6} rx={r + 2} fill="none" stroke={theme.text} strokeWidth="1.5" />}
           {!!s.upTo && (
-            // How much longer it can take: a faint dashed tail from the likely end to the latest.
-            <rect x={s.x + s.w - r - 0.75} y={s.top + 0.75} width={s.upTo + r} height={s.h - 1.5} rx={r}
-              fill={s.colors.soft} fillOpacity="0.7" stroke={s.colors.border} strokeOpacity="0.7" strokeWidth="1.2" strokeDasharray="3 3" />
+            // The usual window: when it's usually done.
+            <g style={{ pointerEvents: 'none' }}>
+              <rect x={s.x + s.w - 0.75} y={s.top + 0.75} width={s.upTo} height={s.h - 1.5} rx={r} fill={s.colors.fill} stroke={s.colors.border} strokeWidth="1.5" />
+              {s.upToLabel && s.upTo >= s.upToLabel.length * 6.2 * k + 10 && (
+                <text x={s.x + s.w + s.upTo / 2} y={s.top + s.h / 2 + 4 * k} textAnchor="middle" fontSize={11 * k} fontWeight="600" fill={s.colors.text}>{s.upToLabel}</text>
+              )}
+            </g>
           )}
           {s.compact
             // Thin bars (a collapsed group's stacked chart) are filled solid; dashed and striped phases a little lighter.
@@ -149,7 +155,7 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
                 />}
           {s.label && (
             <text x={s.label === '…' ? s.x + s.w / 2 : s.x + 8} textAnchor={s.label === '…' ? 'middle' : undefined} y={s.top + s.h / 2 + 4 * k} fontSize={11 * k} fontWeight="500" fill={s.colors.text} style={{ pointerEvents: 'none' }}
-              {...(s.style === 'hatched' ? { stroke: s.colors.fill, strokeWidth: 3, strokeLinejoin: 'round' as const, paintOrder: 'stroke' } : {})}>{s.label}</text>
+              {...(s.style === 'hatched' || s.upTo ? { stroke: s.colors.fill, strokeWidth: 3, strokeLinejoin: 'round' as const, paintOrder: 'stroke' } : {})}>{s.label}</text>
           )}
           {s.late && (() => {
             const bw = (s.late.length * 6 + 12) * k;
