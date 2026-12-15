@@ -128,6 +128,11 @@ function SegMark({ s: s0, theme, h, rowY, quiet, k = 1 }: { s: Seg; theme: Theme
         <g {...handlers} {...(drag ? { 'data-drag': s.itemIds[0], style: { cursor: 'grab' } } : {})} opacity={s.done ? 0.6 : 1} aria-label={s.compact ? undefined : s.tip} aria-hidden={s.compact || undefined}>
           {!quiet && !(s.full && h.onTip) && <title>{s.tip}</title>}
           {sel && <rect x={s.x - 3} y={s.top - 3} width={s.w + 6} height={s.h + 6} rx={r + 2} fill="none" stroke={theme.text} strokeWidth="1.5" />}
+          {!!s.upTo && (
+            // How much longer it can take: a faint dashed tail from the likely end to the latest.
+            <rect x={s.x + s.w - r - 0.75} y={s.top + 0.75} width={s.upTo + r} height={s.h - 1.5} rx={r}
+              fill={s.colors.soft} fillOpacity="0.7" stroke={s.colors.border} strokeOpacity="0.7" strokeWidth="1.2" strokeDasharray="3 3" />
+          )}
           {s.compact
             // Thin bars (a collapsed group's stacked chart) are filled solid; dashed and striped phases a little lighter.
             ? <path d={roundedBar(s.x, s.top, Math.max(1, s.w), s.h, Math.min(6, s.h / 2), s.ends ?? { l: true, r: true })} 

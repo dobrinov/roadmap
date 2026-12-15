@@ -20,7 +20,13 @@ export interface InspectorActions {
 }
 
 const fmt = (d: Day, ref: Day) => `${formatShort(d)}${ymd(d).year !== ymd(ref).year ? ` ${ymd(d).year}` : ''}`;
-const weeks = (s: Day, e: Day) => { const n = e - s + 1; return n % 7 === 0 ? `${n / 7} week${n === 7 ? '' : 's'}` : `${n} day${n === 1 ? '' : 's'}`; };
+/** "6 weeks", or "6 to 8 weeks" when it can run up to a latest end. */
+const weeks = (s: Day, e: Day, latest?: Day) => {
+  const a = e - s + 1, b = latest !== undefined ? latest - s + 1 : a;
+  const wk = a % 7 === 0 && b % 7 === 0;
+  const unit = wk ? 'week' : 'day', x = wk ? a / 7 : a, y = wk ? b / 7 : b;
+  return b > a ? `${x} to ${y} ${unit}s` : `${x} ${unit}${x === 1 ? '' : 's'}`;
+};
 
 /** A date with its year when that isn't this year's ("Mar 1", "Jan 18 2028"), so a field never hides a jump. */
 const fmtDay = (doc: Doc, d: Day) => fmt(d, docToday(doc));
@@ -203,7 +209,7 @@ function ItemPanel({ doc, it, issues, commit, select, onOptions, onClose }: { do
         {ms
           ? <DateField doc={doc} value={it.start} label="Date" onCommit={setStart} />
           : <div className="two"><DateField doc={doc} value={it.start} label="Start" onCommit={setStart} /><DateField doc={doc} value={it.end} label="End" from={it.start} onCommit={setEnd} /></div>}
-        {!ms && <span className="faint small">{weeks(it.start, it.end)}{it.softEnd ? ' · soft end' : ''}{it.tentative ? ' · tentative' : ''}</span>}
+        {!ms && <span className="faint small">{weeks(it.start, it.end, it.latest)}{it.softEnd ? ' · soft end' : ''}{it.tentative ? ' · tentative' : ''}</span>}
         <div className="row gap">
           <button className="small" onClick={() => move(-7, -7, 'moved a week earlier')}>− 1 week</button>
           <button className="small" onClick={() => move(7, 7, 'moved a week later')}>+ 1 week</button>

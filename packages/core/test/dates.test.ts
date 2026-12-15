@@ -266,3 +266,42 @@ ga Nov 26 z
     expect(upsertDirective('plan "A"', ['brand', 'name'], 'Acme Web')).toBe('plan "A"\nbrand name "Acme Web"');
   });
 });
+
+describe('a length that is a range (6 to 8 weeks)', () => {
+  const PLAN = (when: string) => `plan "x"\ntoday 2026-12-15\n\n# Cards\n\n## Employee cards\nwait   ${when}   apple  "Apple Pay approval"  by Apple\nbeta   Jan 18 .. Feb 23   beta-ca  "Beta CA"  after apple\nbeta   Mar 1 .. Mar 20   beta-uk  "Beta UK"  after apple\n`;
+  const latest = (d: Doc) => formatIso(d.itemById.get('apple')!.latest!);
+
+  it('reads a length or a date as the latest end, after the likely one', () => {
+    const a = parse(PLAN('Dec 19 +6w ~+8w'));
+    expect(dates(a, 'apple')).toBe('2026-12-19 2027-01-29');
+    expect(latest(a)).toBe('2027-02-12');
+    const b = parse(PLAN('Dec 19 .. Jan 30 ~Feb 13'));
+    expect(dates(b, 'apple')).toBe('2026-12-19 2027-01-30');
+    expect(latest(b)).toBe('2027-02-13');
+    expect(b.itemById.get('apple')!.label).toBe('Apple Pay approval');
+    expect(warnings(b)).toEqual([]);
+    // A latest end before the likely one is left out, with a warning.
+    const c = parse(PLAN('Dec 19 .. Jan 30 ~Jan 10'));
+    expect(c.itemById.get('apple')!.latest).toBeUndefined();
+    expect(warnings(c).length).toBe(1);
+  });
+
+  it('keeps the range when the bar moves', () => {
+    const a = parse(PLAN('Dec 19 +6w ~+8w'));
+    const moved = parse(setItemDates(a, 'apple', iso('2027-01-02'), iso('2027-02-12')));
+    expect(moved.lines.find((l) => l.includes('apple'))).toContain('Jan 2 +6w ~+8w');
+    const b = parse(PLAN('Dec 19 .. Jan 30 ~Feb 13'));
+    const later = parse(setItemDates(b, 'apple', iso('2026-12-26'), iso('2027-02-06')));
+    expect(later.lines.find((l) => l.includes('apple'))).toContain('Dec 26 .. Feb 6 ~Feb 20');
+  });
+
+  it('says what may start before it can finish', () => {
+    const d = parse(PLAN('Dec 19 .. Jan 15 ~Feb 13'));
+    const may = computeIssues(d).filter((i) => i.kind === 'dependency');
+    expect(may.map((i) => [i.itemId, i.severity])).toEqual([['beta-ca', 'warning']]);
+    expect(may[0]!.title).toBe('Beta CA may start before Apple Pay approval finishes');
+    // Before the likely end, it is the usual error.
+    const late = parse(PLAN('Dec 19 .. Jan 30 ~Feb 13'));
+    expect(computeIssues(late).filter((i) => i.kind === 'dependency').map((i) => [i.itemId, i.severity])).toEqual([['beta-ca', 'error']]);
+  });
+});

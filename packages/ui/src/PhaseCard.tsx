@@ -22,7 +22,13 @@ export interface PhaseInfo {
   when: string;
 }
 
-const length = (s: Day, e: Day) => { const n = e - s + 1; return n % 7 === 0 ? `${n / 7} week${n === 7 ? '' : 's'}` : `${n} day${n === 1 ? '' : 's'}`; };
+/** "6 weeks", or "6 to 8 weeks" when it can run up to a latest end. */
+const length = (s: Day, e: Day, latest?: Day) => {
+  const a = e - s + 1, b = latest !== undefined ? latest - s + 1 : a;
+  const wk = a % 7 === 0 && b % 7 === 0;
+  const unit = wk ? 'week' : 'day', x = wk ? a / 7 : a, y = wk ? b / 7 : b;
+  return b > a ? `${x} to ${y} ${unit}s` : `${x} ${unit}${x === 1 ? '' : 's'}`;
+};
 
 /**
  * The card for a phase or launch picked on the chart. At rest it says where it stands (status, what's in the way),
@@ -202,7 +208,7 @@ export function PhaseCard({ doc, info, theme, grab, onClose, readOnly, onCommit,
               {editable && !it.ready
                 ? <button className="pc-when-btn" onClick={openDates} title="Change the dates">{info.when}</button>
                 : <span className="pc-when-text">{it.ready ? `When ready · ${info.when}` : info.when}</span>}
-              {!ms && <span className="faint">{length(it.start, it.end)}{it.softEnd ? ', soft end' : ''}</span>}
+              {!ms && <span className="faint">{length(it.start, it.end, it.latest)}{it.softEnd ? ', soft end' : ''}</span>}
             </div>
             {clashes.length > 0 && !it.done && (
               <div className="pc-clash">
@@ -222,7 +228,7 @@ export function PhaseCard({ doc, info, theme, grab, onClose, readOnly, onCommit,
                 <div className="field"><span className="lab">End</span><DateField doc={doc} value={draft.end} label="End" from={draft.start} onCommit={setEnd} /></div>
               </div>
             )}
-            {!ms && changed && <span className="small muted">{length(draft.start, draft.end)}, was {length(it.start, it.end)}</span>}
+            {!ms && changed && <span className="small muted">{length(draft.start, draft.end)}, was {length(it.start, it.end, it.latest)}</span>}
             {all.length > 0 && (
               <div className="pc-ripple">
                 <div className="pc-ripple-head">

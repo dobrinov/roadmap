@@ -194,7 +194,18 @@ export function computeIssues(doc: Doc, today: Day = docToday(doc)): Issue[] {
       const s = doc.itemById.get(ref);
       if (!s || (inLoop.has(s.id) && inLoop.has(t.id))) continue;
       const days = earliestAfter(doc, s, t) - t.start;
-      if (days <= 0) continue;
+      if (days <= 0) {
+        // On time if it takes as long as it likely will, but not if it takes as long as it can (6 to 8 weeks).
+        const worst = s.latest !== undefined && !s.done ? earliestAfter(doc, s, t, s.start, s.latest) - t.start : 0;
+        if (worst > 0) {
+          issues.push({
+            id: `dep-may-${s.id}-${t.id}`, severity: 'warning', kind: 'dependency', causeItemId: s.id, itemId: t.id, initiativeId: t.initiativeId, line: t.line, days: worst,
+            title: `${name(t)} may ${isMilestone(doc, t) ? 'be' : 'start'} before ${name(s)} ${isMilestone(doc, s) ? '' : 'finishes'}`.trim(),
+            detail: `${capital(startsText(doc, t))}. ${name(s)} likely ends ${formatShort(s.end)}, but it can take until ${formatShort(s.latest!)}.`,
+          });
+        }
+        continue;
+      }
       if (s.done) {
         // Done, but its dates still overlap: either it finished early and its dates are stale, or the plan is impossible.
         issues.push({

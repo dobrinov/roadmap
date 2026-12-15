@@ -39,6 +39,11 @@ export interface Item {
   /** Inclusive end day. Equals start for milestones / single days. */
   end: Day;
   softEnd: boolean;
+  /**
+   * How long it can take at most, when that's a range ("6 to 8 weeks": `Dec 19 +6w ~+8w` or `Dec 19 .. Jan 30 ~Feb 13`).
+   * `end` is the likely end, what the plan schedules by; the work after it is at risk until this day.
+   */
+  latest?: Day;
   tentative: boolean;
   form: WhenForm;
   label?: string;

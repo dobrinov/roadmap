@@ -78,7 +78,7 @@ export interface Colors { fill: string; border: string; text: string; soft: stri
 
 export type Seg =
   /** `neutral`: drawn in the theme's quiet grey instead of a phase colour (collapsed groups). */
-  | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; fixed: boolean; done: boolean; comments: number; compact: boolean; /** Open questions about its work: a "?" on its corner. */ questions?: number; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean; /** Blocked: drawn red, its late badge too. */ blocked?: boolean; /** Waits (directly or further back) on a blocked initiative: red too, with a dashed outline. */ waiting?: boolean; /** Runs into a release freeze that stops its kind of work: an amber outline. */ frozen?: boolean }
+  | { kind: 'bar'; x: number; w: number; top: number; h: number; itemIds: string[]; label: string; /** For the hover tooltip: the whole name, and its dates and length. */ full?: string; when?: string; tip: string; colors: Colors; style: 'solid' | 'dashed' | 'hatched'; soft: boolean; /** How far past its likely end it can run (6 to 8 weeks): a faint, dashed tail this wide. */ upTo?: number; fixed: boolean; done: boolean; comments: number; compact: boolean; /** Open questions about its work: a "?" on its corner. */ questions?: number; late?: string; ends?: { l: boolean; r: boolean }; /** Joined to the bar before it and waits on it: a marker on the seam. */ linked?: boolean; problem?: boolean; neutral?: boolean; /** Blocked: drawn red, its late badge too. */ blocked?: boolean; /** Waits (directly or further back) on a blocked initiative: red too, with a dashed outline. */ waiting?: boolean; /** Runs into a release freeze that stops its kind of work: an amber outline. */ frozen?: boolean }
   | { kind: 'ms'; cx: number; cy: number; size: number; itemId: string; label: string; tip: string; colors: Colors; tentative: boolean; fixed: boolean; done: boolean; showLabel: boolean; /** Extra room before its label, where lines to the work that waits on it leave from its right corner. */ lead?: number; /** Open questions about it: a "?" on its corner. */ questions?: number; neutral?: boolean; /** Joined to the bar it ends and waits on it. */ linked?: boolean; /** Waits on a blocked initiative: a red outline. */ waiting?: boolean; /** Labels to try, longest first, when there is room (see placeLabels). */ labels?: string[]; /** Lands in a release freeze: an amber ring. */ frozen?: boolean }
   | { kind: 'tail'; x: number; w: number; top: number; h: number; itemId: string; label: string; tip: string; /** Blocked work is late in red, not amber. */ blocked?: boolean }
   /** A summary bar, tinted by the worst health of the work under it. */
@@ -491,7 +491,7 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
 
   const whenText = (it: Item) => (isMs(it) || it.start === it.end
     ? `${formatShort(it.start)}${it.tentative ? ' (tentative)' : ''}`
-    : `${formatShort(it.start)} – ${it.softEnd ? '~' : ''}${formatShort(it.end)}`);
+    : `${formatShort(it.start)} – ${it.softEnd ? '~' : ''}${formatShort(it.end)}${it.latest !== undefined ? `, up to ${formatShort(it.latest)}` : ''}`);
   const openQuestions = (it: Item) => it.questions.filter((q) => !q.answer).length;
   const flagText = (it: Item) => [
     it.fixed ? (dateAtRisk(it) ? 'agreed date at risk' : 'agreed by all stakeholders') : '',
@@ -517,8 +517,9 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
     const late = lateBy > 0 ? `+${lateBy}d` : undefined;
     const badgeW = late ? (late.length * 6 + 16) * k : 0;
     const shown = compact ? '' : fit(label, w - badgeW);
+    const upTo = !compact && !allDone && group.length === 1 && it.latest !== undefined ? X(it.latest + 1) - (x + w) : 0;
     return {
-      kind: 'bar', x, w, top: Math.round((rowH - h) / 2), h, itemIds: group.map((g) => g.id), late,
+      kind: 'bar', x, w, top: Math.round((rowH - h) / 2), h, itemIds: group.map((g) => g.id), late, ...(upTo > 0 ? { upTo } : {}),
       label: shown, full: compact ? undefined : titles.join(' + '), when: compact ? undefined : `${whenText(it)}${flags ? ` · ${flags}` : ''}`, tip: `${titles.join(' + ')} · ${whenText(it)}${flags ? ` · ${flags}` : ''}`,
       colors: allDone ? DONE_COLORS : group.some((g) => isBlocked(g) || !!waitingOn(g)) ? BLOCKED_COLORS : group.some(dateAtRisk) ? AT_RISK_COLORS : group.some((g) => !g.done && overdue.has(g.id)) ? LATE_COLORS : phaseColors(ph.color), style: ph.style === 'milestone' || allDone ? 'solid' : ph.style, soft: it.softEnd && !allDone,
       fixed: group.some((g) => g.fixed), done: allDone, blocked: !allDone && group.some(isBlocked), waiting: !allDone && !group.some(isBlocked) && group.some((g) => !!waitingOn(g)), frozen: !allDone && group.some((g) => frozen.has(g.id)) || undefined,

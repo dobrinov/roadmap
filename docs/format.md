@@ -130,6 +130,7 @@ A label that only repeats its initiative's name is treated as no label.
 | `Nov 9 .. Dec 7` | From–to, both days included |
 | `Nov 9 +4w` | A duration: `d` days, `w` weeks, `m` months (30 days) |
 | `Nov 9 .. ~Dec 7` | A soft end: the bar fades out |
+| `Dec 19 +6w ~+8w`, `Dec 19 .. Jan 30 ~Feb 13` | Takes 6 to 8 weeks: the bar ends where it likely will, and a faint dashed tail runs on to the latest it can end. The plan schedules by the likely end; work that waits on it and starts before the latest is flagged "may start before it finishes", so its date shows as at risk |
 | `Mar 1?` | Tentative |
 | `Jan 2027`, `Jan .. Mar` | Whole months |
 | `2026-11-09` | ISO dates also work |

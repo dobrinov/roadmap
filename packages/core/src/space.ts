@@ -300,7 +300,7 @@ export function buildCompany(space: Space, teams: TeamPlan[], opts: { today?: Da
         const milestone = tdoc.phaseById.get(it.phase)?.style === 'milestone';
         const when = milestone || it.start === it.end
           ? `${formatIso(it.start)}${it.tentative ? '?' : ''}`
-          : `${formatIso(it.start)} .. ${it.softEnd ? '~' : ''}${formatIso(it.end)}${it.tentative ? '?' : ''}`;
+          : `${formatIso(it.start)} .. ${it.softEnd ? '~' : ''}${formatIso(it.end)}${it.tentative ? '?' : ''}${it.latest !== undefined ? ` ~${formatIso(it.latest)}` : ''}`;
         const after: string[] = [];
         for (const ref of it.after) {
           const r = resolveRef(t, ref);

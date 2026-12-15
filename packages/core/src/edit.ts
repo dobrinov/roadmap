@@ -66,15 +66,28 @@ export function keepDates(before: Doc, text: string): string {
   return repl.size ? replaceLines(text, repl) : text;
 }
 
-export function formatWhen(doc: Doc, it: Pick<Item, 'phase' | 'form' | 'softEnd' | 'tentative'>, start: Day, end: Day): string {
+/**
+ * An item's dates as the plan writes them. A latest end (`~+8w`, `~Feb 13`) keeps how far it runs past the likely
+ * end, so moving or stretching the bar moves it along.
+ */
+export function formatWhen(doc: Doc, it: Pick<Item, 'phase' | 'form' | 'softEnd' | 'tentative'> & { end?: Day; latest?: Day }, start: Day, end: Day): string {
   const milestone = doc.phaseById.get(it.phase)?.style === 'milestone';
   const q = it.tentative ? '?' : '';
   if (milestone || (it.form === 'single' && start === end)) return `${formatDateFor(doc, start)}${q}`;
   const len = end - start + 1;
+  const latest = it.latest !== undefined && it.end !== undefined ? it.latest + (end - it.end) : undefined;
+  const dur = (n: number) => (n % 7 === 0 ? `${n / 7}w` : `${n}d`);
   if (it.form === 'duration') {
-    return len % 7 === 0 ? `${formatDateFor(doc, start)}${q} +${len / 7}w` : `${formatDateFor(doc, start)}${q} +${len}d`;
+    return `${formatDateFor(doc, start)}${q} +${dur(len)}${latest !== undefined ? ` ~+${dur(latest - start + 1)}` : ''}`;
   }
-  return `${formatRangeFor(doc, start, end, it.softEnd ? '~' : '')}${q}`;
+  return `${formatRangeFor(doc, start, end, it.softEnd ? '~' : '')}${q}${latest !== undefined ? ` ~${formatAfter(doc, end, latest)}` : ''}`;
+}
+
+/** A day written after another, as the parser reads it there: its year only when it isn't the first one round. */
+function formatAfter(doc: Doc, from: Day, day: Day): string {
+  const f = ymd(from), d = ymd(day);
+  const [, y] = rangeYears({ month0: f.month0, date: f.date, year: f.year }, { month0: d.month0 }, doc.yearWindow);
+  return y === d.year ? short(day) : `${short(day)} ${d.year}`;
 }
 
 /** Applies replacements keyed by 0-based line index. `null` deletes the line. */

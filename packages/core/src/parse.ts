@@ -130,6 +130,8 @@ export interface WhenHit {
   start: Day;
   end: Day;
   softEnd: boolean;
+  /** The latest it can end, when the end is a range (`~Feb 13` or `~+8w` after it). */
+  latest?: Day;
   tentative: boolean;
   form: WhenForm;
   next: number;
@@ -166,6 +168,38 @@ export function readDate(win: YearWindow, text: string, from?: Day): Day | null 
  * (see `resolveYear`); a range's end is placed relative to its start.
  */
 export function parseWhen(tokens: Token[], i: number, win: YearWindow): WhenHit | string {
+  const w = parseWhenOnly(tokens, i, win);
+  if (typeof w === 'string' || w.start === w.end && w.form === 'single') return w;
+  return withLatest(tokens, w, win);
+}
+
+/**
+ * The latest end after a range or duration: `~Feb 13` (a date) or `~+8w` (a length from the start), so
+ * `Dec 19 +6w ~+8w` takes 6 to 8 weeks. Before the likely end it's a mistake, and is left out with a warning.
+ */
+function withLatest(tokens: Token[], w: WhenHit, win: YearWindow): WhenHit {
+  const tok = tokens[w.next];
+  if (!tok || tok.quoted || !tok.text.startsWith('~')) return w;
+  let latest: Day | undefined;
+  let next = w.next + 1;
+  const dur = /^~\+(\d+[dwm])$/.exec(tok.text);
+  if (dur) latest = w.start + Math.max(1, parseDuration(dur[1]!)!) - 1;
+  else {
+    const h = parseDateAt(tokens, w.next);
+    if (!h || !h.soft) return w;
+    const e = ymd(w.end);
+    const [, year] = rangeYears({ month0: e.month0, date: e.date, year: e.year }, h, win);
+    latest = daysOf(h, year).last;
+    next = h.next;
+  }
+  const span: [number, number] = [w.span[0], tokens[next - 1]!.end];
+  if (latest <= w.end) {
+    return { ...w, next, span, warning: w.warning ?? `The latest end (${formatLong(latest)}) isn't after the likely end (${formatLong(w.end)}), so it is left out` };
+  }
+  return { ...w, latest, next, span };
+}
+
+function parseWhenOnly(tokens: Token[], i: number, win: YearWindow): WhenHit | string {
   const a = parseDateAt(tokens, i);
   if (!a) return 'Expected a date like "Nov 9", "2026-11-09" or "Nov 9 .. Dec 7"';
   const spanStart = tokens[i]!.start;
@@ -600,7 +634,7 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
     } else usedIds.add(id);
     const item: Item = {
       id, explicitId, phase: phase.id, start: w.start, end: phase.style === 'milestone' ? w.start : w.end,
-      softEnd: w.softEnd, tentative: w.tentative, form: w.form, label, by, lane, after, ...(also.length ? { also } : {}), done, fixed, accepted, ...(snoozed ? { snoozed } : {}), questions: [], line: ln,
+      softEnd: w.softEnd, ...(w.latest !== undefined && phase.style !== 'milestone' ? { latest: w.latest } : {}), tentative: w.tentative, form: w.form, label, by, lane, after, ...(also.length ? { also } : {}), done, fixed, accepted, ...(snoozed ? { snoozed } : {}), questions: [], line: ln,
       whenSpan: w.span, initiativeId: ini.id, visionId: ini.visionId, ...(ready ? { ready: true } : {}),
     };
     ini.items.push(item);
