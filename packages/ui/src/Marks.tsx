@@ -15,6 +15,8 @@ export interface MarkHandlers {
   onTip?: (tip: { text: string; when?: string; x: number; y: number; w: number } | null) => void;
   /** While hovering: the hovered item and everything linked to it. The rest fades back. */
   related?: Set<string> | null;
+  /** Of those, the selection and what it's directly linked to: shown in full; the rest of the chain is quieter. */
+  near?: Set<string> | null;
   /** Bars and launches can be dragged (the chart handles the pointer); bars get a handle on their right end. */
   draggable?: boolean;
 }
@@ -261,9 +263,12 @@ export function RowMarks({ row, theme, handlers = {}, drag, scale = 1 }: { row: 
         const lift = dragged ? drag!.dy ?? 0 : 0;
         const rel = handlers.related;
         // The timeframe track behind phases is background and never fades.
-        const dim = !!rel && !(s.kind === 'band' && s.variant === 'track') && !(s.kind === 'note' && s.tone === 'risk') && !segIds(s, row).some((id) => rel.has(id));
+        const keep = !(s.kind === 'band' && s.variant === 'track') && !(s.kind === 'note' && s.tone === 'risk');
+        const dim = !!rel && keep && !segIds(s, row).some((id) => rel.has(id));
+        // In the chain, but two steps or more from the selection.
+        const quiet = !dim && !!handlers.near && keep && (s.kind === 'bar' || s.kind === 'ms') && !segIds(s, row).some((id) => handlers.near!.has(id));
         return (
-          <g key={i} className={`mark${dragged ? ' dragging' : ''}`} opacity={dim ? 0.18 : 1} transform={shift || lift ? `translate(${shift},${lift})` : undefined}>
+          <g key={i} className={`mark${dragged ? ' dragging' : ''}`} opacity={dim ? 0.18 : quiet ? 0.45 : 1} transform={shift || lift ? `translate(${shift},${lift})` : undefined}>
             <SegMark s={s} theme={theme} h={handlers} rowY={row.y} quiet={!!row.spots && !!handlers.onPick} k={scale} />
           </g>
         );
@@ -314,7 +319,7 @@ export function slackText(d: { slack?: number; done?: boolean }): string | null 
  * with a chip naming the other end (clicking it goes there), unless every line is asked for. Labels and chips go in a
  * layer of their own ("labels") above every line, so no line ever crosses one; without a layer they're drawn last.
  */
-export function DepLines({ layout, theme, focus, peek, all, related, layer, onJump }: { layout: Layout; theme: Theme; focus?: string | null; peek?: string | null; all?: boolean; related?: Set<string> | null; layer?: 'under' | 'over' | 'labels'; onJump?: (id: string) => void }) {
+export function DepLines({ layout, theme, focus, peek, all, related, near, layer, onJump }: { layout: Layout; theme: Theme; focus?: string | null; peek?: string | null; all?: boolean; related?: Set<string> | null; near?: Set<string> | null; layer?: 'under' | 'over' | 'labels'; onJump?: (id: string) => void }) {
   // A link is part of the chain when both its ends are. Hovering (peek) shows a phase's own links without fading anything.
   const inChain = (d: { from: string; to: string }) => !!related && related.has(d.from) && related.has(d.to);
   const peeked = (d: { from: string; to: string }) => !!peek && (d.from === peek || d.to === peek);
@@ -322,7 +327,7 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer, onJu
   const own = peek ?? focus ?? null;
   const direct = (d: { from: string; to: string }) => !!own && (d.from === own || d.to === own);
   const isHot = (d: { from: string; to: string }) => inChain(d) || peeked(d) || (!related && !!focus && (d.from === focus || d.to === focus));
-  const shown = layout.deps.filter((d) => !d.touching && (all || inChain(d) || peeked(d) || (focus && (d.from === focus || d.to === focus)))
+  const shown = layout.deps.filter((d) => !d.touching && !d.hidden && (all || inChain(d) || peeked(d) || (focus && (d.from === focus || d.to === focus)))
     && (!layer || layer === 'labels' || (layer === 'over') === isHot(d)));
   const k = layout.scale;
   const STUB = 16 * k;
@@ -356,22 +361,25 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer, onJu
         const hot = isHot(d);
         const tone = depTone(d);
         // Colour only where there is something to act on: too late or blocked in red, no room to spare in amber.
-        const c = tone === 'late' || tone === 'blocked' ? theme.risk : tone === 'tight' ? theme.watch : tone === 'done' ? theme.faint : hot ? theme.text : theme.faint;
         const faded = !!related && !inChain(d) && !peeked(d);
-        const dash = tone === 'blocked' ? '5 4' : undefined;
+        // The selection's chain beyond its own links, two steps or more away: quieter and plainer, a thin grey line
+        // with no colour for late or tight and no days, so the selection's own links are what reads.
+        const beyond = !faded && !!near && !!focus && inChain(d) && d.from !== focus && d.to !== focus && !peeked(d);
+        const c = beyond ? theme.muted : tone === 'late' || tone === 'blocked' ? theme.risk : tone === 'tight' ? theme.watch : tone === 'done' ? theme.faint : hot ? theme.text : theme.faint;
+        const dash = tone === 'blocked' && !beyond ? '5 4' : undefined;
         if (d.far && !all && d.end) {
           const { end, far } = d;
           const s = far.start;
           const gap = slackText(d);
           return {
             line: (
-              <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : 1}>
+              <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : beyond ? 0.3 : 1}>
                 <path d={`M${end.x - end.dx * STUB} ${end.y - end.dy * STUB}L${end.x} ${end.y}`} strokeWidth={direct(d) ? 2 : undefined} strokeDasharray={dash} />
                 <Arrow end={end} color={c} size={4.6} />
                 <path d={`M${s.x} ${s.y}L${s.x + s.dx * STUB} ${s.y + s.dy * STUB}`} strokeWidth={direct(d) ? 2 : undefined} strokeDasharray={dash} />
               </g>
             ),
-            labels: (
+            labels: beyond ? null : (
               <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : 1}>
               {chip('in', end.x - end.dx * (STUB + 2), end.y - end.dy * (STUB + 2), -end.dx, -end.dy, `${far.fromLabel}${gap ? ` · ${gap}` : ''}`, c, d.from)}
               {chip('out', s.x + s.dx * (STUB + 2), s.y + s.dy * (STUB + 2), s.dx, s.dy, `→ ${far.toLabel}`, c, d.to, true)}
@@ -390,7 +398,7 @@ export function DepLines({ layout, theme, focus, peek, all, related, layer, onJu
         }
         return {
           line: (
-            <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : hot ? 1 : 0.6}>
+            <g key={`${d.from}-${d.to}`} stroke={c} opacity={faded ? 0.18 : beyond ? 0.3 : hot ? 1 : 0.6}>
               <path d={d.d} strokeWidth={direct(d) ? 2 : undefined} strokeDasharray={dash} />
               {/* One size for every arrowhead: the selection's own links stand out by their heavier line alone. */}
               {d.end && <Arrow end={d.end} color={c} size={4.6} />}

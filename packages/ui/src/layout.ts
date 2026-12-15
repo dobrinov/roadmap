@@ -147,6 +147,8 @@ export interface Dep {
   blocked: boolean;
   /** Neighbours that touch on one line: no line is drawn, but the link still counts for highlighting. */
   touching?: boolean;
+  /** To or from finished work: kept for highlighting, never drawn. */
+  hidden?: boolean;
   /** Where the line arrives, heading which way: its arrowhead points into the work that waits. */
   end?: { x: number; y: number; dx: number; dy: number };
   /** Days between the first day the waiting work could start and the day it does: below 0, it starts too early. */
@@ -992,6 +994,8 @@ export function computeLayout(doc: Doc, view: ViewState, issues: Issue[], commen
         // easier to follow as a line, even across goals.
         const far = !summarised && goalOf(s) !== goalOf(t) && Math.abs(y1 - y2) > 400 * k;
         const done = summarised ? undefined : s.done;
+        // Links to or from finished work stay in the plan, and still light up what's related, but aren't drawn: noise.
+        if (s.done || t.done) { deps.push({ from, to, blocked, d: '', hidden: true, slack, done }); continue; }
         const ss = shapes.get(s.id) ?? (isMs(s) ? msShape(X(drawnDay(doc, s)), y1, 9) : { ms: false, l: X(s.start), r: X(s.end + 1), cy: y1, top: y1 - 9, bottom: y1 + 9 });
         const ts = shapes.get(t.id) ?? (isMs(t) ? msShape(X(drawnDay(doc, t)), y2, 9) : { ms: false, l: X(t.start), r: X(t.end + 1), cy: y2, top: y2 - 9, bottom: y2 + 9 });
         // Neighbours on the same line that touch already read as one after the other; a line would only cross the bar.

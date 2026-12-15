@@ -376,7 +376,7 @@ export function Chart(props: ChartProps) {
   const seams = useMemo(() => {
     const out: Array<{ key: string; from: string; to: string; x: number; y: number; h: number }> = [];
     for (const d of layout.deps) {
-      if (!d.touching) continue;
+      if (!d.touching || d.hidden) continue;
       for (const r of layout.rows) {
         const bar = (id: string) => r.segs.find((g): g is Extract<typeof g, { kind: 'bar' }> => g.kind === 'bar' && !g.compact && g.itemIds.length === 1 && g.itemIds[0] === id);
         const a = bar(d.from), b = bar(d.to);
@@ -443,10 +443,25 @@ export function Chart(props: ChartProps) {
   const linkTo = link?.to ?? null;
   /** While drawing a link, the phase under the pointer stays bright even if the selection faded it. */
   const shownRelated = useMemo(() => (related && linkTo ? new Set([...related, linkTo]) : related), [related, linkTo]);
+  /**
+   * A selected phase and what it waits on or unblocks directly: shown in full. The rest of its chain, two steps or
+   * more away, stays visible but quieter.
+   */
+  const near = useMemo(() => {
+    if (!related || !focusId || focusId.startsWith('#') || focusId.startsWith('@')) return null;
+    const out = new Set([focusId]);
+    for (const d of layout.deps) {
+      if (d.from === focusId) out.add(d.to);
+      if (d.to === focusId) out.add(d.from);
+    }
+    if (linkTo) out.add(linkTo);
+    return out;
+  }, [related, focusId, layout, linkTo]);
   const handlers = {
     selected,
     multi: props.multi?.length ? new Set(props.multi) : null,
     related: shownRelated,
+    near,
     draggable: !!props.onMove,
     onEnter: enter,
     onLeave: leave,
@@ -1037,13 +1052,13 @@ export function Chart(props: ChartProps) {
             <Grid layout={layout} theme={theme} onFreeze={props.readOnly ? undefined : props.onFreeze} />
             {props.onRelane && <LaneSlots layout={layout} theme={theme} hint={props.laneHint ?? null} drag={props.laneDrag ?? null} />}
             {layout.todayX !== null && <line x1={layout.todayX} x2={layout.todayX} y1={0} y2={layout.height + 8} stroke={theme.text} strokeWidth="1" opacity="0.7" />}
-            <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="under" onJump={selectItem} />
+            <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} near={near} layer="under" onJump={selectItem} />
             {(props.baseline || props.ghost) && <Overlays doc={doc} layout={layout} theme={theme} ghost={props.ghost ?? null} baseline={props.baseline ?? null} />}
             {linkEditing && !drag && <LinkEditor layer="under" />}
             {layout.rows.map((r) => <RowMarks key={r.key} row={r} theme={theme} handlers={props.readOnly && !selected ? { ...handlers } : handlers} drag={drag} scale={layout.scale} />)}
             <FreezeLabels layout={layout} theme={theme} onFreeze={props.readOnly ? undefined : props.onFreeze} />
-            <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="over" onJump={selectItem} />
-            <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} layer="labels" onJump={selectItem} />
+            <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} near={near} layer="over" onJump={selectItem} />
+            <DepLines layout={layout} theme={theme} focus={selected} peek={link ? null : hover} all={props.allDeps} related={related} near={near} layer="labels" onJump={selectItem} />
             {linkEditing && !drag && <LinkEditor layer="over" />}
             {linkEditing && !drag && !busy && props.onMoveSeam && seams.map((m) => (
               // The seam between two joined phases: drag it to move both, hover it to disconnect them.

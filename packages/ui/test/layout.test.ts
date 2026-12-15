@@ -902,3 +902,16 @@ describe('launches that happen when ready', () => {
     expect(ms.cx).toBeLessThan(bar.x + bar.w);
   });
 });
+
+describe('links to finished work', () => {
+  it('keeps them, for what is related, but draws none', () => {
+    const d = parse(`plan "x"\ntoday 2026-12-15\n\n# G\n\n## I  lanes 2\nspike  Nov 2 .. Nov 20  a  lane 1  done\nbuild  Dec 1 .. Dec 20  b  lane 2  after a\nbeta   Jan 4 .. Jan 29  c  lane 1  after b\n`);
+    const l = computeLayout(d, expandedView(d), computeIssues(d));
+    const ab = l.deps.find((x) => x.from === 'a' && x.to === 'b')!;
+    expect(ab.hidden).toBe(true);
+    expect(ab.d).toBe('');
+    const bc = l.deps.find((x) => x.from === 'b' && x.to === 'c')!;
+    expect(bc.hidden).toBeFalsy();
+    expect(bc.d).not.toBe('');
+  });
+});
