@@ -308,7 +308,9 @@ export function goalReport(doc: Doc, week: Day, issues: Issue[] = [], end: Day =
     }
     const own = briefOf(homes.filter((h) => h.home.kind === 'goal' && h.home.id === v.id).map((h) => h.item), v.title);
     if (own.length) groups.push({ id: 'other', name: 'Other', items: order(own) });
-    const derived = initiatives.length ? lightOf(initiatives, groups) : goalLight(groups);
+    // Initiatives with no work yet: a goal whose planned work is done still has them ahead.
+    const ahead = v.initiatives.filter((ini) => !ini.items.length).map((ini) => ini.title);
+    const derived = initiatives.length ? lightOf(initiatives, groups, ahead) : goalLight(groups);
     const history = past.flatMap((p) => (p.areas?.[v.id] ? [{ week: sentWeekOf(p), confidence: p.areas[v.id]!.confidence, ...(p.areas[v.id]!.why ? { why: p.areas[v.id]!.why } : {}) }] : [])).slice(-8);
     const suggestedStatus = STATUS_OF_LIGHT[derived.light];
     const last = history.at(-1);
@@ -382,12 +384,13 @@ const RANK_STATUS: Record<UpdateStatus, number> = { done: 0, 'on-track': 1, watc
 const LIGHT_OF_STATUS: Record<UpdateStatus, Light> = { 'at-risk': 'red', watch: 'amber', 'on-track': 'green', done: 'green' };
 
 /** A goal's light from its initiatives' lights (the worst), and why: the lines of the initiatives that make it that colour. */
-function lightOf(lines: InitiativeLine[], groups: ReportGroup[]): { light: Light; why: string } {
+function lightOf(lines: InitiativeLine[], groups: ReportGroup[], ahead: string[] = []): { light: Light; why: string } {
   const worst = lines.reduce<UpdateStatus>((w, l) => worse(w, l.status), 'done');
   const light = LIGHT_OF_STATUS[worst];
   if (light === 'green') {
     const fromLog = groups.length ? goalLight(groups.filter((g) => !g.initiativeId)) : null;
     if (fromLog && fromLog.light !== 'green' && fromLog.light !== 'none') return fromLog;
+    if (worst === 'done' && ahead.length) return { light, why: `${list(lines.map((l) => l.name))} done; ${list(ahead)} still to do.` };
     return { light, why: worst === 'done' ? 'All its work is done.' : 'Every initiative is on track.' };
   }
   // Initiatives with the same reason share one sentence ("A and B: waiting on Legal").

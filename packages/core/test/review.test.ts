@@ -251,6 +251,13 @@ describe('the review', () => {
     expect(workMoved(r).map((m) => m.what)).not.toContain('Apple Pay approval');
   });
 
+  it('does not call an area finished while an initiative has no work yet', () => {
+    const d2 = parse(`plan "x"\ntoday 2026-12-14\n\n# Submission UX\n\n## Explore\nspike  Dec 4 .. Dec 11  ux-spike done\n\n## Execute\n\nnote delivered  on Dec 9 2026  by deyan  about explore  "Exploration done"\n`);
+    const r = goalReport(d2, parse('plan "x"\ntoday 2026-12-07\n').today!, computeIssues(d2));
+    const why = areaOverview(r)[0]!.why;
+    expect(why).toBe('Explore done; Execute still to do.');
+  });
+
   it('lets the review say what leaders are asked for', () => {
     const r0 = goalReport(d, WEEK, computeIssues(d));
     const legal = reportSections(r0).concerns.find((c) => c.item.text === "Legal hasn't signed off")!;
