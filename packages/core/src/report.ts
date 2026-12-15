@@ -742,15 +742,31 @@ const LIGHT_EMOJI: Record<Light, string> = { red: ':red_circle:', amber: ':large
  * The report as a Slack message, answering three questions: progress in each area, risks, blockers and help needed,
  * and changes to the release schedule. The rest is behind the link.
  */
-export function reportText(doc: Doc, report: GoalReport, opts: { link?: string } = {}): string {
+/** The parts of the report one can leave out when sharing it. */
+export type ShareSection = 'areas' | 'done' | 'help' | 'fyi' | 'dates';
+export const SHARE_SECTIONS: Array<{ id: ShareSection; name: string }> = [
+  { id: 'areas', name: 'Where each area is' },
+  { id: 'done', name: 'What we did' },
+  { id: 'help', name: 'We need your help' },
+  { id: 'fyi', name: 'To know about' },
+  { id: 'dates', name: 'Launch dates' },
+];
+/** Whether a share shows a section: every section unless a list is given. */
+export const shows = (sections: readonly ShareSection[] | undefined, s: ShareSection) => !sections || sections.includes(s);
+
+export function reportText(doc: Doc, report: GoalReport, opts: { link?: string; sections?: readonly ShareSection[] } = {}): string {
   const out: string[] = [`*${doc.title ?? 'Plan'} · week of ${shortDay(report.week)}*`];
   if (report.headline) out.push(report.headline);
   if (report.summary) out.push(report.summary);
   if (opts.link) out.push(`Full report: ${opts.link}`);
-  const { done, help, fyi, dates, kept } = reportBrief(report);
+  const brief = reportBrief(report);
+  const { done, dates, kept } = brief;
+  const on = (x: ShareSection) => shows(opts.sections, x);
+  const help = on('help') ? brief.help : [];
+  const fyi = on('fyi') ? brief.fyi : [];
 
   // Each area at a glance, most at risk first.
-  const areas = areaOverview(report);
+  const areas = on('areas') ? areaOverview(report) : [];
   if (areas.length) {
     out.push('', '*Where each area is*');
     const DOT: Record<UpdateStatus, string> = { 'at-risk': ':large_orange_circle:', watch: ':large_yellow_circle:', 'on-track': ':large_green_circle:', done: ':white_check_mark:' };
@@ -761,12 +777,14 @@ export function reportText(doc: Doc, report: GoalReport, opts: { link?: string }
     }
   }
 
-  out.push('', '*What we did*');
-  if (!done.length) out.push('Nothing delivered or decided this week.');
-  const said = (item: ReportItem) => `${item.kind === 'decided' ? 'Decided: ' : ''}${sentence(item.text)}`;
-  for (const { area, items } of doneByArea({ done, help, fyi, dates, kept })) {
-    if (items.length === 1) out.push(`• *${area}*: ${said(items[0]!)}`);
-    else out.push(`• *${area}*`, ...items.map((i) => `    ◦ ${said(i)}`));
+  if (on('done')) {
+    out.push('', '*What we did*');
+    if (!done.length) out.push('Nothing delivered or decided this week.');
+    const said = (item: ReportItem) => `${item.kind === 'decided' ? 'Decided: ' : ''}${sentence(item.text)}`;
+    for (const { area, items } of doneByArea(brief)) {
+      if (items.length === 1) out.push(`• *${area}*: ${said(items[0]!)}`);
+      else out.push(`• *${area}*`, ...items.map((i) => `    ◦ ${said(i)}`));
+    }
   }
 
   if (help.length) {
@@ -784,17 +802,19 @@ export function reportText(doc: Doc, report: GoalReport, opts: { link?: string }
       out.push(`${c.item.kind === 'unclear' ? ':white_circle:' : c.item.kind === 'waiting' ? ':large_blue_circle:' : ':large_yellow_circle:'} *${c.area}* · ${WAY_NAMES[c.item.kind] ?? 'Risk'}: ${sentence(c.item.text)}${open ? ` _(${open})_` : ''}`);
     }
   }
-  if (!help.length && !fyi.length) out.push('', 'Nothing in the way this week.');
+  if (on('help') && on('fyi') && !help.length && !fyi.length) out.push('', 'Nothing in the way this week.');
 
-  out.push('', '*Launch dates*');
-  if (!dates.length) out.push(kept.length ? 'Every launch keeps its date.' : 'No dates changed.');
-  for (const d of dates) {
-    const when = d.was && d.now ? `~${d.was}~ → *${d.now}*` : d.shift.toLowerCase();
-    out.push(`• *${d.what}* ${when}${d.why ? `: ${sentence(d.why)}` : ''}`);
+  if (on('dates')) {
+    out.push('', '*Launch dates*');
+    if (!dates.length) out.push(kept.length ? 'Every launch keeps its date.' : 'No dates changed.');
+    for (const d of dates) {
+      const when = d.was && d.now ? `~${d.was}~ → *${d.now}*` : d.shift.toLowerCase();
+      out.push(`• *${d.what}* ${when}${d.why ? `: ${sentence(d.why)}` : ''}`);
+    }
+    if (dates.length && kept.length) out.push(`Every other launch keeps its date: ${kept.map((r) => `${r.title} ${r.date}`).join(', ')}.`);
+    const moved = workMoved(report);
+    if (moved.length) out.push(`${moved.length === 1 ? '1 phase of work' : `${moved.length} phases of work`} also moved without moving a launch.`);
   }
-  if (dates.length && kept.length) out.push(`Every other launch keeps its date: ${kept.map((r) => `${r.title} ${r.date}`).join(', ')}.`);
-  const moved = workMoved(report);
-  if (moved.length) out.push(`${moved.length === 1 ? '1 phase of work' : `${moved.length} phases of work`} also moved without moving a launch.`);
 
   const more = logOnlySummary(report);
   if (more) out.push('', `_${more}${opts.link ? ' See the full report.' : ''}_`);

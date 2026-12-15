@@ -258,6 +258,18 @@ describe('the review', () => {
     expect(why).toBe('Explore done; Execute still to do.');
   });
 
+  it('shares only the sections chosen', () => {
+    const r = goalReport(d, WEEK, computeIssues(d));
+    const all = reportText(d, r);
+    expect(all).toContain('*Where each area is*');
+    const some = reportText(d, r, { sections: ['done', 'help'] });
+    expect(some).toContain('*What we did*');
+    expect(some).not.toContain('*Where each area is*');
+    expect(some).not.toContain('*Launch dates*');
+    expect(some).not.toContain('*To know about*');
+    expect(some).not.toContain('Nothing in the way');
+  });
+
   it('lets the review say what leaders are asked for', () => {
     const r0 = goalReport(d, WEEK, computeIssues(d));
     const legal = reportSections(r0).concerns.find((c) => c.item.text === "Legal hasn't signed off")!;

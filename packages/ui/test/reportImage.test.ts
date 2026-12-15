@@ -45,4 +45,13 @@ describe('the report as a picture', () => {
     expect(svg).not.toContain('Asking two other suppliers');
     expect(svg).not.toContain('Long background');
   });
+
+  it('carries only the sections chosen', () => {
+    const d = parse(PLAN);
+    const svg = reportSvg(d, goalReport(d, d.today! - 2), { font: 'Inter', sections: ['help', 'dates'] });
+    expect(svg).toContain('WE NEED YOUR HELP · ELECTRIC VANS');
+    expect(svg).toContain('LAUNCH DATES');
+    expect(svg).not.toContain('WHERE WE ARE');
+    expect(svg).not.toContain('WHAT WE DID');
+  });
 });

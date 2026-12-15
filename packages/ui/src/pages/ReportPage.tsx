@@ -4,12 +4,14 @@ import {
   type UpdateStatus,
   addSent, askWho, briefCounts, plainText, docToday, doneByArea, openFor, formatLong, goalReport, launchSnapshot, logOnlySummary, parse, periodOf, rangeLabel, reopenReport, reportBrief,
   reportPeriod, reportText, saveReview, shortDay,
-  areaOverview, workMoved, type AreaLine,
+  areaOverview, workMoved, type AreaLine, SHARE_SECTIONS, type ShareSection,
 } from '@gantt/core';
 import { Icon } from '../icons';
 import { Linkify, pasteLink } from '../Linkify';
 import type { Platform } from '../platform';
 import { svgToPng } from '../export';
+
+const SHARE_KEY = 'gantt:report-share-out';
 import { reportSvg } from '../reportImage';
 
 /**
@@ -358,8 +360,16 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
   // ── Sharing, once posted: a picture, text for Slack, and a link that opens this week's report ──
   const link = platform.planLink?.(path, { page: 'report', week }) ?? null;
   const fileName = `${doc.title ?? 'Plan'} weekly report ${rangeLabel(week, end)}`;
+  // Which sections the picture and the Slack text carry; remembered for next time.
+  const [shareOut, setShareOutRaw] = useState<ShareSection[]>(() => {
+    try { const v = JSON.parse(localStorage.getItem(SHARE_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x): x is ShareSection => SHARE_SECTIONS.some((s) => s.id === x)) : []; } catch { return []; }
+  });
+  const setShareOut = (v: ShareSection[]) => { setShareOutRaw(v); try { localStorage.setItem(SHARE_KEY, JSON.stringify(v)); } catch { /* not remembered */ } };
+  const shareBrief = reportBrief(report);
+  const shareable = SHARE_SECTIONS.filter((s) => (s.id === 'help' ? shareBrief.help.length : s.id === 'fyi' ? shareBrief.fyi.length : true));
+  const sections = SHARE_SECTIONS.map((s) => s.id).filter((id) => !shareOut.includes(id));
   const savePicture = async () => {
-    try { if (await platform.saveExport(`${fileName}.png`, 'png', await svgToPng(reportSvg(doc, report, { font, brand: doc.brand.name, logo }), 2))) flash('Picture saved'); } catch { flash('Couldn’t make the picture'); }
+    try { if (await platform.saveExport(`${fileName}.png`, 'png', await svgToPng(reportSvg(doc, report, { font, brand: doc.brand.name, logo, sections }), 2))) flash('Picture saved'); } catch { flash('Couldn’t make the picture'); }
   };
   const copy = async (s: string, done: string) => {
     try { await navigator.clipboard.writeText(s); flash(done); } catch { flash('Couldn’t copy'); }
@@ -450,10 +460,22 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
           {posted ? <>
             <span className="rp-posted"><Icon name="check" size={12} /> Posted {formatLong(report.sentOn!)}</span>
             <button className="small" onClick={() => void savePicture()}><Icon name="image" size={13} /> Download PNG</button>
-            <button className="small" onClick={() => void copy(reportText(doc, report, link ? { link } : {}), 'Copied for Slack. Paste it into a message.')}><Icon name="copy" size={13} /> Copy for Slack</button>
+            <button className="small" onClick={() => void copy(reportText(doc, report, link ? { link, sections } : { sections }), 'Copied for Slack. Paste it into a message.')}><Icon name="copy" size={13} /> Copy for Slack</button>
             {link && <button className="small" onClick={() => void copy(link, 'Link copied. It opens this report.')}><Icon name="share" size={13} /> Copy link</button>}
             <span className="grow" />
             <button className="link small" onClick={reopen} title="Takes it back to a draft you can change and post again">Edit</button>
+            <div className="rp-include" role="group" aria-label="What the picture and the Slack text include">
+              <span className="small muted">Include</span>
+              {shareable.map((s) => {
+                const on = !shareOut.includes(s.id);
+                return (
+                  <button key={s.id} className="rp-chip" aria-pressed={on}
+                    onClick={() => setShareOut(on ? [...shareOut, s.id] : shareOut.filter((x) => x !== s.id))}>
+                    {on && <Icon name="check" size={11} />}{s.name}
+                  </button>
+                );
+              })}
+            </div>
           </> : <>
             <div className="segmented" role="group" aria-label="View">
               <button aria-pressed={mode === 'review'} onClick={() => setMode('review')}>Review</button>

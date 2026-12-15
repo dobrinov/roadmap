@@ -1,4 +1,4 @@
-import { type Doc, type GoalReport, type Light, type UpdateStatus, WAY_NAMES, areaOverview, askWho, doneByArea, openFor, logOnlySummary, plainText, rangeLabel, reportBrief, workMoved } from '@gantt/core';
+import { type Doc, type GoalReport, type ShareSection, shows, type Light, type UpdateStatus, WAY_NAMES, areaOverview, askWho, doneByArea, openFor, logOnlySummary, plainText, rangeLabel, reportBrief, workMoved } from '@gantt/core';
 
 /**
  * The weekly report as a picture, to paste into Slack, as short as the report: where each area stands, what asks
@@ -58,7 +58,8 @@ function clamp(lines: string[], max: number, maxWidth: number, size: number): st
   return out;
 }
 
-export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; brand?: string; logo?: string | null }): string {
+export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; brand?: string; logo?: string | null; sections?: readonly ShareSection[] }): string {
+  const on = (x: ShareSection) => shows(opts.sections, x);
   const parts: string[] = [];
   const text = (x: number, yy: number, s: string, size: number, fill: string, weight = 400, extra = '') =>
     parts.push(`<text x="${x}" y="${yy}" font-size="${size}" font-weight="${weight}" fill="${fill}"${extra}>${esc(s)}</text>`);
@@ -78,13 +79,15 @@ export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; br
   if (report.headline || report.summary) y += 30;
 
   const brief = reportBrief(report);
-  const { done, help, fyi, dates, kept } = brief;
+  const { done, dates, kept } = brief;
+  const help = on('help') ? brief.help : [];
+  const fyi = on('fyi') ? brief.fyi : [];
   const rule = (x = PX, w = INNER) => parts.push(`<rect x="${x}" y="${y}" width="${w}" height="1" fill="${C.line}"/>`);
   const stop = (t: string) => (/[.!?]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
   const box = (top: number, h: number, fill = C.bg) => parts.push(`<rect x="${PX}" y="${top}" width="${INNER}" height="${h}" rx="14" fill="${fill}" stroke="${C.line}"/>`);
 
   // 1. The areas at a glance: light, how sure, next launch, where it is.
-  const areas = areaOverview(report);
+  const areas = on('areas') ? areaOverview(report) : [];
   if (areas.length) {
     const cols = { name: PX + 20, state: PX + 250, next: PX + 390, why: PX + 540 };
     const whyW = W - PX - 20 - cols.why;
@@ -150,13 +153,15 @@ export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; br
   };
 
   // 3. What we did.
-  label(y + 13, 'What we did');
-  y += 21;
-  if (!done.length) { rule(); text(PX, y + 34, 'Nothing delivered or decided this week.', 17, C.label); y += 52; }
-  for (const { area, items } of doneByArea(brief)) {
-    row(area, items.map((item) => stop(`${item.kind === 'decided' ? 'Decided: ' : ''}${item.text}`)).join('\n'));
+  if (on('done')) {
+    label(y + 13, 'What we did');
+    y += 21;
+    if (!done.length) { rule(); text(PX, y + 34, 'Nothing delivered or decided this week.', 17, C.label); y += 52; }
+    for (const { area, items } of doneByArea(brief)) {
+      row(area, items.map((item) => stop(`${item.kind === 'decided' ? 'Decided: ' : ''}${item.text}`)).join('\n'));
+    }
+    y += 40;
   }
-  y += 40;
 
   // 4. What else is in the way, just so they know.
   if (fyi.length) {
@@ -166,36 +171,38 @@ export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; br
     for (const c of fyi) row(`${WAY_NAMES[c.item.kind] ?? 'Risk'} · ${c.area}${aged(c)}`, stop(c.item.text),
       { dot: c.item.kind === 'unclear' ? '#9CA3AF' : c.item.kind === 'waiting' ? '#2563EB' : LIGHT.amber.fill });
     y += 40;
-  } else if (!help.length) { label(y + 13, 'In the way'); y += 21; rule(); text(PX, y + 34, 'Nothing in the way this week.', 17, C.label); y += 92; }
+  } else if (on('help') && on('fyi') && !help.length) { label(y + 13, 'In the way'); y += 21; rule(); text(PX, y + 34, 'Nothing in the way this week.', 17, C.label); y += 92; }
 
   // 5. Every launch's date: what moved, highlighted, then what holds.
-  const launchMoves = dates.filter((d) => d.launchId);
-  label(y + 13, `Launch dates${launchMoves.length ? ` · ${launchMoves.length} moved` : ''}`);
-  y += 21;
-  const DX = PX + 520, WX = PX + 660;
-  const whyW2 = W - PX - WX;
-  for (const d of dates.slice(0, DATES_SHOWN)) {
-    const why = clamp(wrap(d.was ? `Was ${d.was}. ${d.why ? stop(d.why) : ''}` : `${d.shift}. ${d.why ? stop(d.why) : ''}`, whyW2, 15), 3, whyW2, 15);
-    const name = clamp(wrap(d.what, 500, 16, true), 2, 500, 16);
-    const h = 20 + Math.max(why.length * 21, name.length * 22) + 12;
-    if (d.launchId) parts.push(`<rect x="${PX}" y="${y}" width="${INNER}" height="${h}" fill="${C.slipSoft}"/>`);
-    rule();
-    name.forEach((l, k) => text(PX + 12, y + 31 + k * 22, l, 16, C.text, 600));
-    text(DX, y + 31, d.now ?? d.shift, 16, d.tone === 'later' ? C.later : C.text, 600);
-    why.forEach((l, k) => text(WX, y + 31 + k * 21, l, 15, d.launchId ? C.later : C.body));
-    y += h;
+  if (on('dates')) {
+    const launchMoves = dates.filter((d) => d.launchId);
+    label(y + 13, `Launch dates${launchMoves.length ? ` · ${launchMoves.length} moved` : ''}`);
+    y += 21;
+    const DX = PX + 520, WX = PX + 660;
+    const whyW2 = W - PX - WX;
+    for (const d of dates.slice(0, DATES_SHOWN)) {
+      const why = clamp(wrap(d.was ? `Was ${d.was}. ${d.why ? stop(d.why) : ''}` : `${d.shift}. ${d.why ? stop(d.why) : ''}`, whyW2, 15), 3, whyW2, 15);
+      const name = clamp(wrap(d.what, 500, 16, true), 2, 500, 16);
+      const h = 20 + Math.max(why.length * 21, name.length * 22) + 12;
+      if (d.launchId) parts.push(`<rect x="${PX}" y="${y}" width="${INNER}" height="${h}" fill="${C.slipSoft}"/>`);
+      rule();
+      name.forEach((l, k) => text(PX + 12, y + 31 + k * 22, l, 16, C.text, 600));
+      text(DX, y + 31, d.now ?? d.shift, 16, d.tone === 'later' ? C.later : C.text, 600);
+      why.forEach((l, k) => text(WX, y + 31 + k * 21, l, 15, d.launchId ? C.later : C.body));
+      y += h;
+    }
+    if (dates.length > DATES_SHOWN) { y += 24; text(PX, y, `And ${dates.length - DATES_SHOWN} more in the app.`, 15, C.label); y += 10; }
+    for (const r of kept) {
+      rule();
+      text(PX + 12, y + 29, clamp(wrap(r.title, 500, 16), 1, 500, 16)[0]!, 16, C.text);
+      text(DX, y + 29, r.date, 16, C.text);
+      text(WX, y + 29, 'Holds', 15, C.label);
+      y += 44;
+    }
+    if (!dates.length && !kept.length) { rule(); text(PX, y + 34, 'No launch dates.', 17, C.label); y += 52; }
+    const moved = workMoved(report);
+    if (moved.length) { y += 34; text(PX, y, `${moved.length === 1 ? '1 phase of work' : `${moved.length} phases of work`} also moved without moving a launch.`, 15, C.label); }
   }
-  if (dates.length > DATES_SHOWN) { y += 24; text(PX, y, `And ${dates.length - DATES_SHOWN} more in the app.`, 15, C.label); y += 10; }
-  for (const r of kept) {
-    rule();
-    text(PX + 12, y + 29, clamp(wrap(r.title, 500, 16), 1, 500, 16)[0]!, 16, C.text);
-    text(DX, y + 29, r.date, 16, C.text);
-    text(WX, y + 29, 'Holds', 15, C.label);
-    y += 44;
-  }
-  if (!dates.length && !kept.length) { rule(); text(PX, y + 34, 'No launch dates.', 17, C.label); y += 52; }
-  const moved = workMoved(report);
-  if (moved.length) { y += 34; text(PX, y, `${moved.length === 1 ? '1 phase of work' : `${moved.length} phases of work`} also moved without moving a launch.`, 15, C.label); }
 
   const logOnly = logOnlySummary(report);
   if (logOnly) { y += 30; text(PX, y, `${logOnly} The details are in the app.`, 15, C.label); }
