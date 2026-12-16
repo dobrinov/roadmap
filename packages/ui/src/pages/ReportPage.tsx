@@ -3,7 +3,7 @@ import {
   type AddedLine, type BriefDate, type Concern, type Curation, type Day, type Doc, type InitiativeLine, type Issue, type NoteKind, type ReportItem,
   type UpdateStatus,
   addSent, askWho, briefCounts, plainText, docToday, doneByArea, openFor, formatLong, goalReport, launchSnapshot, logOnlySummary, parse, periodOf, rangeLabel, reopenReport, reportBrief,
-  reportPeriod, reportPost, reportText, saveReview, shortDay,
+  reportHtml, reportPeriod, reportPlain, reportPost, saveReview, shortDay,
   areaOverview, workMoved, type AreaLine, SHARE_SECTIONS, type ShareSection,
 } from '@gantt/core';
 import { Icon } from '../icons';
@@ -383,6 +383,15 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
   const copy = async (s: string, done: string) => {
     try { await navigator.clipboard.writeText(s); flash(done); } catch { flash('Couldn’t copy'); }
   };
+  /** Rich text for Slack's message box (bold, links, lists), with plain words for places that take none. */
+  const copyRich = async (html: string, plain: string, done: string) => {
+    try {
+      if (typeof ClipboardItem === 'undefined') throw new Error('no rich clipboard');
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([plain], { type: 'text/plain' }) })]);
+      flash(done);
+    } catch { void copy(plain, done); }
+  };
+  const replyOpts = link ? { link, sections } : { sections };
   const post = () => {
     if (!draft) return;
     commit(addSent(doc, { ...reviewOf(week, draft), on: today, launches: launchSnapshot(doc) }), `Posted the weekly report for ${rangeLabel(week, end)}`);
@@ -486,8 +495,8 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
                   })}
                   <div className="menu-sep" />
                   <button className="menu-item" role="menuitem" onClick={() => { setShareOpen(false); void savePicture(); }}><Icon name="image" size={14} /> Download picture</button>
-                  <button className="menu-item" role="menuitem" title="The plan's name and the link. Attach the picture to it." onClick={() => { setShareOpen(false); void copy(reportPost(doc, link ? { link } : {}), 'Post copied. Paste it, attach the picture, then copy the reply for its thread.'); }}><Icon name="copy" size={14} /> Copy Slack post</button>
-                  <button className="menu-item" role="menuitem" title="The report, for a reply in the post's thread" onClick={() => { setShareOpen(false); void copy(reportText(doc, report, link ? { link, sections } : { sections }), 'Reply copied. Paste it in the post\u2019s thread.'); }}><Icon name="copy" size={14} /> Copy Slack thread reply</button>
+                  <button className="menu-item" role="menuitem" title="The plan's name and the link. Attach the picture to it." onClick={() => { setShareOpen(false); void copyRich(`<p><b>${(doc.title ?? 'Plan').toUpperCase().replace(/[<&]/g, '')}</b>${link ? `<br>Full report: <a href="${link}">${link}</a>` : ''}</p>`, reportPost(doc, link ? { link } : {}).replace(/\*/g, ''), 'Post copied. Paste it, attach the picture, then copy the reply for its thread.'); }}><Icon name="copy" size={14} /> Copy Slack post</button>
+                  <button className="menu-item" role="menuitem" title="The report, for a reply in the post's thread" onClick={() => { setShareOpen(false); void copyRich(reportHtml(report, replyOpts), reportPlain(report, replyOpts), 'Reply copied. Paste it in the post\u2019s thread.'); }}><Icon name="copy" size={14} /> Copy Slack thread reply</button>
                   {link && <button className="menu-item" role="menuitem" onClick={() => { setShareOpen(false); void copy(link, 'Link copied. It opens this report.'); }}><Icon name="share" size={14} /> Copy link</button>}
                 </div>
               )}

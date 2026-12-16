@@ -3,7 +3,7 @@ import type { Issue } from './checks';
 import { type Assessment, type WeekEntry, assessInitiative, bare, weekEntries, weekOf } from './weekly';
 import { MONTHS, ymd } from './dates';
 import { describeDateChange } from './changes';
-import { slackLinks } from './links';
+import { linkParts, plainText, slackLinks } from './links';
 import { type AreaCall, type Curation, type Note, CONFIDENCE_NEEDS_WHY, readSent, sentWeekOf, type NoteSource, type UpdateStatus, isConcern, readNotes, reportRef } from './worklog';
 import { type Ask, type Release, asks as asksOf, callsFor, inBrief, releasePath, releases as releasesOf, reviewedInitiatives, shortDay, suggestCall, worse } from './review';
 import { docToday } from './parse';
@@ -761,68 +761,123 @@ export function reportPost(doc: Doc, opts: { link?: string } = {}): string {
   return [`*${(doc.title ?? 'Plan').toUpperCase()}*`, ...(opts.link ? [`Full report: ${opts.link}`] : [])].join('\n');
 }
 
-/** The report as a reply in the post's thread: each section under a heading in capitals, most at risk first. */
-export function reportText(doc: Doc, report: GoalReport, opts: { link?: string; sections?: readonly ShareSection[] } = {}): string {
-  const out: string[] = [];
-  if (opts.link) out.push(`[Full report](${opts.link})`);
+/**
+ * The report as a reply in the post's thread, as blocks: lines and bulleted lists under headings in capitals. Text in
+ * them marks bold `*…*`, struck `~…~` and links `[words](url)`; each way of copying writes those its own way.
+ */
+type Inline = string;
+export type ReplyBlock =
+  | { kind: 'heading'; text: Inline }
+  | { kind: 'lines'; lines: Inline[] }
+  | { kind: 'list'; items: Array<{ text: Inline; sub?: Inline[] }> };
+
+const DOTS: Record<UpdateStatus, { code: string; char: string }> = {
+  'at-risk': { code: ':large_orange_circle:', char: '🟠' }, watch: { code: ':large_yellow_circle:', char: '🟡' },
+  'on-track': { code: ':large_green_circle:', char: '🟢' }, done: { code: ':white_check_mark:', char: '✅' },
+};
+
+export function reportReply(report: GoalReport, opts: { link?: string; sections?: readonly ShareSection[] } = {}): ReplyBlock[] {
+  const out: ReplyBlock[] = [];
+  if (opts.link) out.push({ kind: 'lines', lines: [`[Full report](${opts.link})`] });
   const brief = reportBrief(report);
   const { done, dates, kept } = brief;
   const on = (x: ShareSection) => shows(opts.sections, x);
   const help = on('help') ? brief.help : [];
   const fyi = on('fyi') ? brief.fyi : [];
-  const section = (title: string) => { if (out.length) out.push(''); out.push(`*${title.toUpperCase()}*`); };
 
   // Each area at a glance, most at risk first.
   const areas = on('areas') ? areaOverview(report) : [];
   if (areas.length) {
-    section('Where each area is');
-    const DOT: Record<UpdateStatus, string> = { 'at-risk': ':large_orange_circle:', watch: ':large_yellow_circle:', 'on-track': ':large_green_circle:', done: ':white_check_mark:' };
-    for (const a of areas) out.push(`${DOT[a.status]} *${a.name}${a.next ? ` · next launch ${a.next.date}` : ''}:* ${sentence(a.why)}`);
+    out.push({ kind: 'heading', text: 'Where each area is?' });
+    out.push({ kind: 'lines', lines: areas.map((a) => `{dot:${a.status}} *${a.name}${a.next ? ` · next launch ${a.next.date}` : ''}:* ${sentence(a.why)}`) });
   }
 
   if (on('done')) {
-    section('What we did');
-    if (!done.length) out.push('Nothing delivered or decided this week.');
+    out.push({ kind: 'heading', text: 'What we did?' });
     const said = (item: ReportItem) => `${item.kind === 'decided' ? 'Decided: ' : ''}${sentence(item.text)}`;
-    for (const { area, items } of doneByArea(brief)) {
-      if (items.length === 1) out.push(`• ${area}: ${said(items[0]!)}`);
-      else out.push(`• ${area}`, ...items.map((i) => `    ◦ ${said(i)}`));
-    }
+    if (!done.length) out.push({ kind: 'lines', lines: ['Nothing delivered or decided this week.'] });
+    else out.push({ kind: 'list', items: doneByArea(brief).map(({ area, items }) => (items.length === 1 ? { text: `${area}: ${said(items[0]!)}` } : { text: area, sub: items.map(said) })) });
   }
 
   if (help.length) {
-    section('We need your help');
-    for (const c of help) {
+    out.push({ kind: 'heading', text: 'We need your help?' });
+    out.push({ kind: 'list', items: help.map((c) => {
       const who = askWho(c.item);
       const open = openFor(c);
-      out.push(`• *${c.area}${open ? ` (${open})` : ''}*: ${sentence(c.item.text)} Ask${who ? ` (${who})` : ''}: ${sentence(c.item.need!)}`);
-    }
+      return { text: `*${c.area}${open ? ` (${open})` : ''}:* ${sentence(c.item.text)} Ask${who ? ` (${who})` : ''}: ${sentence(c.item.need!)}` };
+    }) });
   }
   if (fyi.length) {
-    section('To know about');
-    for (const c of fyi) {
+    out.push({ kind: 'heading', text: 'To know about' });
+    out.push({ kind: 'list', items: fyi.map((c) => {
       const open = openFor(c);
-      out.push(`• *${c.area}* · ${WAY_NAMES[c.item.kind] ?? 'Risk'}: ${sentence(c.item.text)}${open ? ` (${open})` : ''}`);
-    }
+      return { text: `*${c.area} · ${WAY_NAMES[c.item.kind] ?? 'Risk'}:* ${sentence(c.item.text)}${open ? ` (${open})` : ''}` };
+    }) });
   }
-  if (on('help') && on('fyi') && !help.length && !fyi.length) out.push('', 'Nothing in the way this week.');
+  if (on('help') && on('fyi') && !help.length && !fyi.length) out.push({ kind: 'lines', lines: ['Nothing in the way this week.'] });
 
   if (on('dates')) {
-    section('Launch dates');
-    if (!dates.length) out.push(kept.length ? 'Every launch keeps its date.' : 'No dates changed.');
-    for (const d of dates) {
+    out.push({ kind: 'heading', text: 'Launch dates' });
+    if (!dates.length) out.push({ kind: 'lines', lines: [kept.length ? 'Every launch keeps its date.' : 'No dates changed.'] });
+    else out.push({ kind: 'list', items: dates.map((d) => {
       const when = d.was && d.now ? `~${d.was}~ → ${d.now}` : d.shift.toLowerCase();
-      out.push(d.why ? `• *${d.what} ${when}:* ${sentence(d.why)}` : `• *${d.what} ${when}*`);
-    }
+      return { text: d.why ? `*${d.what} ${when}:* ${sentence(d.why)}` : `*${d.what} ${when}*` };
+    }) });
     const tail: string[] = [];
     if (dates.length && kept.length) tail.push(`Every other launch keeps its date: ${kept.map((r) => `${r.title} ${r.date}`).join(', ')}.`);
     const moved = workMoved(report);
     if (moved.length) tail.push(`${moved.length === 1 ? '1 phase of work' : `${moved.length} phases of work`} also moved without moving a launch.`);
-    if (tail.length) out.push(tail.join(' '));
+    if (tail.length) out.push({ kind: 'lines', lines: [tail.join(' ')] });
   }
+  return out;
+}
 
-  // Linked words become Slack links.
-  return slackLinks(out.join('\n'));
+/** The reply as Slack's own text (for the API, or a place that reads it): `*bold*`, `<url|words>`, emoji codes. */
+export function reportText(_doc: Doc, report: GoalReport, opts: { link?: string; sections?: readonly ShareSection[] } = {}): string {
+  const dot = (s: string) => s.replace(/\{dot:([a-z-]+)\}/g, (_, k: UpdateStatus) => DOTS[k]?.code ?? '');
+  const out: string[] = [];
+  for (const b of reportReply(report, opts)) {
+    if (b.kind === 'heading') out.push('', `*${b.text.toUpperCase()}*`);
+    else if (b.kind === 'lines') out.push(...b.lines.map(dot));
+    else for (const it of b.items) out.push(`• ${dot(it.text)}`, ...(it.sub ?? []).map((x) => `    ◦ ${dot(x)}`));
+  }
+  return slackLinks(out.join('\n').replace(/^\n+/, ''));
+}
+
+const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** One line of the reply as HTML: bold, struck, links and the coloured dots as emoji. */
+function inlineHtml(s: string): string {
+  return linkParts(s).map((p) => {
+    const t = escHtml(p.text)
+      .replace(/\{dot:([a-z-]+)\}/g, (_, k: UpdateStatus) => DOTS[k]?.char ?? '')
+      .replace(/\*([^*\n]+)\*/g, '<b>$1</b>')
+      .replace(/~([^~\n]+)~/g, '<s>$1</s>');
+    return p.href ? `<a href="${escHtml(p.href)}">${t}</a>` : t;
+  }).join('');
+}
+
+/**
+ * The reply as rich text, for pasting into Slack's message box: it keeps bold, links and bulleted lists, which it
+ * doesn't read from Slack's own text.
+ */
+export function reportHtml(report: GoalReport, opts: { link?: string; sections?: readonly ShareSection[] } = {}): string {
+  return reportReply(report, opts).map((b) => {
+    if (b.kind === 'heading') return `<p><b>${escHtml(b.text.toUpperCase())}</b></p>`;
+    if (b.kind === 'lines') return `<p>${b.lines.map(inlineHtml).join('<br>')}</p>`;
+    return `<ul>${b.items.map((it) => `<li>${inlineHtml(it.text)}${it.sub?.length ? `<ul>${it.sub.map((x) => `<li>${inlineHtml(x)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ul>`;
+  }).join('');
+}
+
+/** The reply as plain words, for a place that takes no formatting: links as their words, dots as emoji. */
+export function reportPlain(report: GoalReport, opts: { link?: string; sections?: readonly ShareSection[] } = {}): string {
+  const line = (s: string) => plainText(s).replace(/\{dot:([a-z-]+)\}/g, (_, k: UpdateStatus) => DOTS[k]?.char ?? '').replace(/\*([^*\n]+)\*/g, '$1').replace(/~([^~\n]+)~/g, '$1');
+  const out: string[] = opts.link ? [`Full report: ${opts.link}`] : [];
+  for (const b of reportReply(report, { ...opts, link: undefined })) {
+    if (b.kind === 'heading') out.push('', b.text.toUpperCase(), '');
+    else if (b.kind === 'lines') out.push(...b.lines.map(line));
+    else for (const it of b.items) out.push(`• ${line(it.text)}`, ...(it.sub ?? []).map((x) => `    ◦ ${line(x)}`));
+  }
+  return out.join('\n').replace(/^\n+/, '').replace(/\n{3,}/g, '\n\n');
 }
 
 /** An area (a goal of the roadmap) at a glance: its light, how sure we are, its next launch and where it is. */

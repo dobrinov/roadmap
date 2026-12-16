@@ -16,6 +16,8 @@ export interface InspectorActions {
   /** Opens plan health with Claude's options for this problem. */
   onOptions: (issue: Issue) => void;
   onClose: () => void;
+  /** Exports a goal's timeline as a picture: Share, with the goal picked. */
+  onExportGoal?: (visionId: string) => void;
 }
 
 const fmt = (d: Day, ref: Day) => `${formatShort(d)}${ymd(d).year !== ymd(ref).year ? ` ${ymd(d).year}` : ''}`;
@@ -404,7 +406,7 @@ function InitiativePanel({ doc, ini, issues, commit, select, onOptions, onClose 
   );
 }
 
-function VisionPanel({ doc, visionId, commit, onClose }: { doc: Doc; visionId: string } & InspectorActions) {
+function VisionPanel({ doc, visionId, commit, onClose, onExportGoal }: { doc: Doc; visionId: string } & InspectorActions) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const v = doc.visions.find((x) => x.id === visionId)!;
   const editable = v.line >= 0 && /^\s*#\s/.test(doc.lines[v.line] ?? '');
@@ -428,7 +430,10 @@ function VisionPanel({ doc, visionId, commit, onClose }: { doc: Doc; visionId: s
           </div>
         : v.description && <p className="small">{v.description}</p>}
       <p className="muted small">A goal is the outcome you’re after. The initiatives under it are the ways you’ll get there.</p>
-      <div><button className="small" onClick={add}><Icon name="plus" size={12} /> Add initiative</button></div>
+      <div className="row gap">
+        <button className="small" onClick={add}><Icon name="plus" size={12} /> Add initiative</button>
+        {onExportGoal && v.initiatives.some((x) => x.items.length > 0) && <button className="small" onClick={() => onExportGoal(v.id)}><Icon name="image" size={12} /> Export picture</button>}
+      </div>
       {editable && movable.length > 1 && i >= 0 && (
         <div className="field"><label>Order</label>
           <div className="row gap">

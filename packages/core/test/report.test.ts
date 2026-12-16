@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addNote, assessInitiative, reportPost, dateChangesSummary, dateGroups, goalReport, reportDateChanges, noteLine, parse, periodOf, rangeLabel, readNotes, reportPeriod, reportText, sentFor, weekEntries } from '../src';
+import { addNote, assessInitiative, reportHtml, reportPlain, reportPost, dateChangesSummary, dateGroups, goalReport, reportDateChanges, noteLine, parse, periodOf, rangeLabel, readNotes, reportPeriod, reportText, sentFor, weekEntries } from '../src';
 
 const PLAN = `plan "Delivery"
 range Aug 2026 .. Jul 2027
@@ -117,6 +117,22 @@ describe('why a goal has its light', () => {
   });
 });
 
+describe('the report pasted into Slack', () => {
+  it('is rich text Slack keeps: headings, bold, links and lists, the dots as emoji', () => {
+    const d = parse(PLAN);
+    const h = reportHtml(goalReport(d, WEEK), { link: 'https://x/r' });
+    expect(h.startsWith('<p><a href="https://x/r">Full report</a></p>')).toBe(true);
+    expect(h).toContain('<p><b>WHAT WE DID?</b></p><ul><li>Every slot on time<ul><li>Live in every store.</li>');
+    expect(h).toContain('<li><b>Electric vans (open 16 days):</b> Lease approval stuck.');
+    expect(h).not.toMatch(/:[a-z_]+_circle:|\{dot:/);
+    // And plain words where nothing is formatted.
+    const p = reportPlain(goalReport(d, WEEK), { link: 'https://x/r' });
+    expect(p.split('\n')[0]).toBe('Full report: https://x/r');
+    expect(p).toContain('WHAT WE DID?\n\n• Every slot on time\n    ◦ Live in every store.');
+    expect(p).not.toContain('*');
+  });
+});
+
 describe('the report as Slack text', () => {
   it('is short: what we did, what is in the way (asking for help, or just so they know), and dates that changed', () => {
     const d = parse(PLAN);
@@ -125,12 +141,12 @@ describe('the report as Slack text', () => {
     expect(reportPost(d, { link: 'https://x/r' })).toBe('*DELIVERY*\nFull report: https://x/r');
     expect(t.split('\n')[0]).toBe('<https://x/r|Full report>');
     // What moved forward: an area once, with its things under it.
-    expect(t).toContain('*WHAT WE DID*\n• Every slot on time\n    ◦ Live in every store.\n    ◦ Decided: Weekend slots stay.');
+    expect(t).toContain('*WHAT WE DID?*\n• Every slot on time\n    ◦ Live in every store.\n    ◦ Decided: Weekend slots stay.');
     // What asks leaders for something, apart from what is just so they know.
-    expect(t).toContain('*WE NEED YOUR HELP*\n• *Electric vans (open 16 days)*: Lease approval stuck. Finance is away. Ask: A yes from finance.');
-    expect(t).toContain('*TO KNOW ABOUT*\n• *Slot engine* · Risk: Peak may overload it.');
+    expect(t).toContain('*WE NEED YOUR HELP?*\n• *Electric vans (open 16 days):* Lease approval stuck. Finance is away. Ask: A yes from finance.');
+    expect(t).toContain('*TO KNOW ABOUT*\n• *Slot engine · Risk:* Peak may overload it.');
     expect(t).toContain('*LAUNCH DATES*\nNo dates changed.');
-    expect(t).toContain('*WHERE EACH AREA IS*');
+    expect(t).toContain('*WHERE EACH AREA IS?*');
     // No areas, percentages or progress for quiet areas.
     expect(t).not.toContain('% sure');
     expect(t).not.toContain('No progress logged');

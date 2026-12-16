@@ -34,7 +34,7 @@ export function describeShared(v: SavedView, company = false): string {
 }
 
 /** Share: a link to the plan as it's being looked at now (the hosted version), or a file to send. */
-export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, platform, onClose, shared, selection }: {
+export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, platform, onClose, shared, selection, startGoals }: {
   doc: Doc; file: PlanFile; view: ViewState;
   /** Whether the app shows every dependency line: the export starts the same way. */
   allDeps?: boolean;
@@ -43,6 +43,8 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
   shared?: SavedView;
   /** Exporting only the phases and launches picked with Cmd/Ctrl+click: how many. The link doesn't apply. */
   selection?: number;
+  /** Goals to start with picked (opened from a goal): exported on their own. */
+  startGoals?: string[];
 }) {
   // The last format and options chosen come back next time.
   const [prefs, setPrefs] = useState<ExportPrefs>(loadExportPrefs);
@@ -50,7 +52,18 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
   const { look, today, legend } = prefs;
   // The embed isn't offered for the company view; fall back to HTML there.
   // A selection is exported as a picture only: an HTML file carries the whole plan's text, not just what was picked.
-  const kind: ExportKind = selection ? (prefs.kind === 'svg' ? 'svg' : 'png') : view.company && prefs.kind === 'js' ? 'html' : prefs.kind;
+  // Some goals on their own (`null`: the whole chart). Chosen here, not remembered: each export is for something.
+  const goalChoices = selection || view.company || view.board ? [] : doc.visions.filter((v) => v.initiatives.some((i) => i.items.length) && (!v.archived || view.showDone));
+  const [goals, setGoals] = useState<string[] | null>(startGoals?.length ? startGoals : null);
+  const someGoals = !!goals && goals.length > 0 && goals.length < goalChoices.length;
+  const pick = (id: string) => setGoals((g) => {
+    const cur = g ?? [];
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    return next.length ? next : null;
+  });
+  // Some goals, like a selection, are a picture only: an HTML file carries the whole plan's text.
+  const pictureOnly = !!selection || someGoals;
+  const kind: ExportKind = pictureOnly ? (prefs.kind === 'svg' ? 'svg' : 'png') : view.company && prefs.kind === 'js' ? 'html' : prefs.kind;
   const [deps, setDeps] = useState(allDeps);
   const [showOpts, setShowOpts] = useState(false);
   const [status, setStatus] = useState('');
@@ -62,11 +75,14 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
   };
 
   const exportTheme: Theme = look === 'light' ? { ...lightTheme, accent: theme.accent, font: theme.font } : look === 'dark' ? { ...darkTheme, accent: theme.accent, font: theme.font } : theme;
+  // The goals picked, opened up, on their own months.
+  const shown: ViewState = useMemo(() => (someGoals ? { ...view, onlyVisions: goals!, collapsed: {}, collapseByDefault: false, hideUndecided: true } : view), [view, someGoals, goals]);
   const svg = useMemo(() => exportSvg(doc, {
-    view, theme: exportTheme, logo, dependencies: deps, todayLine: today, legend, transparent: look === 'transparent',
-  }), [doc, view, exportTheme, logo, deps, today, legend, look]);
-  const base = file.name.replace(/\.(roadmap|(plan|gantt)(space)?)$/i, '') + (selection ? '-selection' : '');
-  const formats = selection ? FORMATS.filter((f) => f.kind === 'svg' || f.kind === 'png') : view.company ? FORMATS.filter((f) => f.kind !== 'js') : FORMATS;
+    view: shown, theme: exportTheme, logo, dependencies: deps, todayLine: today, legend, transparent: look === 'transparent',
+  }), [doc, shown, exportTheme, logo, deps, today, legend, look]);
+  const goalSlug = someGoals ? `-${goals!.join('-')}`.slice(0, 60) : '';
+  const base = file.name.replace(/\.(roadmap|(plan|gantt)(space)?)$/i, '') + (selection ? '-selection' : goalSlug);
+  const formats = pictureOnly ? FORMATS.filter((f) => f.kind === 'svg' || f.kind === 'png') : view.company ? FORMATS.filter((f) => f.kind !== 'js') : FORMATS;
   const current = FORMATS.find((f) => f.kind === kind)!;
   // The high-level and external views export as a page of their own: for customers, nothing but what they may see.
   const page = useMemo(() => {
@@ -137,6 +153,16 @@ export function ExportDialog({ doc, file, view, allDeps = false, theme, logo, pl
           <div className="modal-foot"><button className="primary" onClick={savePage}>Export page</button></div>
         </>)}
         {!page && (<>
+        {goalChoices.length > 1 && (
+          <div className="row gap wrap export-goals" role="group" aria-label="Goals to export">
+            <span className="faint small opt-label">Goals</span>
+            <button className={`chip-btn${!someGoals ? ' on' : ''}`} aria-pressed={!someGoals} onClick={() => setGoals(null)}>All</button>
+            {goalChoices.map((v) => {
+              const on = someGoals && goals!.includes(v.id);
+              return <button key={v.id} className={`chip-btn${on ? ' on' : ''}`} aria-pressed={on} onClick={() => { pick(v.id); setStatus(''); }}>{v.title}</button>;
+            })}
+          </div>
+        )}
         <div className="segmented wide" role="radiogroup" aria-label="Format">
           {formats.map((f) => <button key={f.kind} role="radio" aria-checked={kind === f.kind} aria-pressed={kind === f.kind} onClick={() => { set({ kind: f.kind }); setStatus(''); }}>{f.name}</button>)}
         </div>

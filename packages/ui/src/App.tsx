@@ -126,6 +126,8 @@ function Workspace({ platform }: { platform: Platform }) {
   /** Phases just marked done in the open plan: the person is offered to log them (or not). */
   const [doneAsk, setDoneAsk] = useState<{ path: string; ids: string[] } | null>(null);
   /** Goals a change finished: asked whether to archive them, after what was done is logged. */
+  /** Share opened from a goal: that goal is picked to export on its own. */
+  const [shareGoals, setShareGoals] = useState<string[] | undefined>(undefined);
   const [archiveAsk, setArchiveAsk] = useState<{ path: string; ids: string[] } | null>(null);
   /** The log dialog, opened from that offer, filled in for what was done. */
   const [quickLog, setQuickLog] = useState<{ kind: 'delivered'; text: string; about?: string } | null>(null);
@@ -1078,7 +1080,8 @@ function Workspace({ platform }: { platform: Platform }) {
         </main>
         {showInspector && (
           <Inspector doc={doc} issues={issues} selected={selected!} commit={change} select={select}
-            onOptions={(i) => { setHealthFocus(i.id); setSide('health'); }} onClose={() => setSelected(null)} />
+            onOptions={(i) => { setHealthFocus(i.id); setSide('health'); }} onClose={() => setSelected(null)}
+            onExportGoal={(id) => { setShareGoals([id]); setModal('share'); }} />
         )}
         {side === 'health' && !company && (
           <IssuesPanel doc={doc} issues={issues} platform={platform} path={file.path} text={text} connected={connected} focus={healthFocus}
@@ -1111,7 +1114,7 @@ function Workspace({ platform }: { platform: Platform }) {
           theme={theme} logo={logo} platform={platform} onClose={() => setModal(null)} selection={multi.length} />
       )}
       {modal === 'share' && (
-        <ExportDialog doc={doc} file={file} view={{ ...view, sections }} allDeps={allDeps} theme={theme} logo={logo} platform={platform} onClose={() => setModal(null)}
+        <ExportDialog doc={doc} file={file} view={{ ...view, sections }} allDeps={allDeps} theme={theme} logo={logo} platform={platform} onClose={() => { setModal(null); setShareGoals(undefined); }} startGoals={shareGoals}
           shared={snapshotView(view, { allDeps, compare, page: onChart ? 'chart' : page })} />
       )}
       {modal === 'customise' && settings && (
