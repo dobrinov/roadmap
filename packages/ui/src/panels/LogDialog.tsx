@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { type Day, type Doc, type Note, type NoteKind, type Team, formatIso, isConcern, parseIso, weekLabel, weekOf } from '@gantt/core';
 import { Combobox, type ComboOption } from '../Combobox';
 import { Icon } from '../icons';
@@ -15,13 +15,12 @@ export const LOG_KINDS: Array<{ kind: NoteKind; label: string; question: string;
   { kind: 'happened', label: 'Note', question: 'What should people know?', placeholder: 'e.g. A new partner signed, which lets us launch in two more countries.' },
 ];
 
-export const MIN_TEXT = 30;
 export const MAX_TEXT = 280;
 const MAX_NEED = 140;
 
 /**
  * Log something: what kind, what happened, which initiative (or not on the roadmap), when, and who. Every field is
- * needed, and the text is written for people outside the team, who read it in the weekly update.
+ * needed (any length of text), and the text is written for people outside the team, who read it in the weekly update.
  */
 export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, onLog, onClose }: {
   doc: Doc; team: Team;
@@ -38,7 +37,10 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
   onClose: () => void;
 }) {
   const [kind, setKind] = useState<NoteKind>(initial?.kind ?? 'delivered');
-  const [text, setText] = useState(initial?.text ?? '');
+  const [text, setTextRaw] = useState(initial?.text ?? '');
+  /** The text was typed (or came with the dialog), so choosing a delivered initiative no longer fills it in. */
+  const [typed, setTyped] = useState(!!initial?.text);
+  const setText = (t: string | ((was: string) => string)) => { setTyped(true); setTextRaw(t); };
   const [need, setNeed] = useState('');
   const [doing, setDoing] = useState('');
   const concern = isConcern(kind);
@@ -69,8 +71,12 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
   const on = when === 'today' ? today : when === 'yesterday' ? today - 1 : Math.min(earlier, today);
   const week = weekOf(on);
   const len = text.trim().length;
+  /** "X delivered" for the chosen initiative or goal, while nothing is typed. */
+  const aboutName = offRoadmap ? '' : aboutOptions.find((o) => o.value === about)?.label.replace(/: the whole goal$/, '') ?? '';
+  const suggested = kind === 'delivered' && aboutName ? `${aboutName} delivered` : '';
+  useEffect(() => { if (!typed) setTextRaw(suggested); }, [suggested, typed]);
   const missing = [
-    len === 0 ? 'a description' : len < MIN_TEXT ? `${MIN_TEXT - len} more character${MIN_TEXT - len === 1 ? '' : 's'}` : '',
+    len === 0 ? 'a description' : '',
     offRoadmap ? (topic ? '' : 'a topic') : about ? '' : 'an initiative',
     people.length && !by ? 'who logged it' : '',
   ].filter(Boolean);
@@ -116,7 +122,7 @@ export function LogDialog({ doc, team, me, today, topics, sentWeeks, initial, on
           <textarea id="log-text" className="log-text" rows={3} maxLength={MAX_TEXT} autoFocus value={text} placeholder={k.placeholder} onChange={(e) => setText(e.target.value)} onPaste={(e) => pasteLink(e, setText)} />
           <div className="log-help">
             <span>Say what changed and why it matters. Spell out acronyms and code names.</span>
-            <span className={len >= MAX_TEXT - 20 ? 'watch-text' : ''}>{len < MIN_TEXT ? `${len} / ${MAX_TEXT} · at least ${MIN_TEXT}` : `${len} / ${MAX_TEXT}`}</span>
+            <span className={len >= MAX_TEXT - 20 ? 'watch-text' : ''}>{`${len} / ${MAX_TEXT}`}</span>
           </div>
         </div>
 
