@@ -5,6 +5,13 @@ import { SAMPLE_PLAN } from './fixtures';
 const doc = parse(SAMPLE_PLAN);
 
 describe('parse', () => {
+  it('ignores a blocked flag once all of the initiative\'s work is done', () => {
+    const d = parse('plan "A"\ntoday 2026-12-18\n# V\n## Legal  blocked "waiting for legal"\nbuild Dec 4 .. Dec 17 a done\n## B\nbuild Dec 18 .. Dec 20 b after a');
+    expect(d.initiatives[0]!.blocked).toBeUndefined();
+    expect(computeIssues(d).filter((i) => i.kind === 'blocked')).toEqual([]);
+    expect(blockedItems(d).size).toBe(0);
+    expect(parse(d.text.replace(' done', '')).initiatives[0]!.blocked).toEqual({ reason: 'waiting for legal' });
+  });
   it('reads the title from plan and from the older gantt keyword', () => {
     expect(parse('plan "Café"').title).toBe('Café');
     expect(parse('gantt "Café"').title).toBe('Café');

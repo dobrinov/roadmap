@@ -655,6 +655,8 @@ export function parse(text: string, opts: ParseOptions = {}): Doc {
   });
 
   const itemById = new Map(items.map((it) => [it.id, it] as const));
+  // Finished work can't be held up: a `blocked` flag left on an initiative whose phases are all done is ignored.
+  for (const ini of initiatives) if (ini.blocked && ini.items.length && ini.items.every((it) => it.done)) delete ini.blocked;
   for (const it of items) {
     for (const ref of it.after) {
       if (ref.includes(':')) continue; // cross-plan reference, resolved by a workspace
