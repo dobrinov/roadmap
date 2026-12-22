@@ -4,7 +4,7 @@ import { type Assessment, type WeekEntry, assessInitiative, bare, weekEntries, w
 import { MONTHS, ymd } from './dates';
 import { describeDateChange } from './changes';
 import { linkParts, plainText, slackLinks } from './links';
-import { type AreaCall, type Curation, type Note, CONFIDENCE_NEEDS_WHY, readSent, sentWeekOf, type NoteSource, type UpdateStatus, isConcern, readNotes, reportRef } from './worklog';
+import { type AreaCall, type Curation, type Note, needsWhy, STATUS_NAMES, readSent, sentWeekOf, type NoteSource, type UpdateStatus, isConcern, readNotes, reportRef } from './worklog';
 import { type Ask, type Release, asks as asksOf, callsFor, inBrief, releasePath, releases as releasesOf, reviewedInitiatives, shortDay, suggestCall, worse } from './review';
 import { docToday } from './parse';
 import type { Doc } from './types';
@@ -90,14 +90,14 @@ export interface ReportGoal {
   counts: Partial<Record<ReportKind, number>>;
   /** Its initiatives that get a light (open work, or something logged), with the light. Empty for a topic. */
   initiatives: InitiativeLine[];
-  /** A goal of the roadmap: what the reviewer confirmed for it (light, confidence, why), if they did. */
+  /** A goal of the roadmap: what the reviewer confirmed for it (light, why), if they did. */
   call?: AreaCall;
-  /** What the app suggests for it: the light from its initiatives, and a confidence (last week's, or one for the light). */
+  /** What the app suggests for it: the light from its initiatives, and why. */
   suggested?: AreaCall & { by?: 'agent' };
   /** A goal's launches still to come: its own, and others' that count toward it too (`also`). */
   launches?: Release[];
-  /** Its confidence in the reports posted before this week, oldest first (at most 8). */
-  history?: Array<{ week: Day; confidence: number; why?: string }>;
+  /** Its light in the reports posted before this week, oldest first (at most 8). */
+  history?: Array<{ week: Day; status: UpdateStatus; why?: string }>;
 }
 
 export interface GoalReport {
@@ -290,7 +290,7 @@ export function goalReport(doc: Doc, week: Day, issues: Issue[] = [], end: Day =
   const briefOf = (items: ReportItem[], goal: string) => items.filter((it) => (it.brief ? true : (logOnly.push({ goal, item: it }), false)));
 
   const reviewed = new Set(reviewedInitiatives(doc, entries));
-  // Reports posted before this week, oldest first: where each area's confidence comes from.
+  // Reports posted before this week, oldest first: each area's light as it was posted.
   const past = readSent(doc).filter((p) => sentWeekOf(p) < week).sort((a, b) => sentWeekOf(a) - sentWeekOf(b) || a.on - b.on);
   const goals: ReportGoal[] = doc.visions.map((v) => {
     const groups: ReportGroup[] = [];
@@ -313,17 +313,15 @@ export function goalReport(doc: Doc, week: Day, issues: Issue[] = [], end: Day =
     // Initiatives with no work yet: a goal whose planned work is done still has them ahead.
     const ahead = v.initiatives.filter((ini) => !ini.items.length).map((ini) => ini.title);
     const derived = initiatives.length ? lightOf(initiatives, groups, ahead) : goalLight(groups);
-    const history = past.flatMap((p) => (p.areas?.[v.id] ? [{ week: sentWeekOf(p), confidence: p.areas[v.id]!.confidence, ...(p.areas[v.id]!.why ? { why: p.areas[v.id]!.why } : {}) }] : [])).slice(-8);
+    const history = past.flatMap((p) => (p.areas?.[v.id] ? [{ week: sentWeekOf(p), status: p.areas[v.id]!.status, ...(p.areas[v.id]!.why ? { why: p.areas[v.id]!.why } : {}) }] : [])).slice(-8);
     const suggestedStatus = STATUS_OF_LIGHT[derived.light];
-    const last = history.at(-1);
     const fromAgent = cur?.suggest?.[v.id];
     const suggested: AreaCall & { by?: 'agent' } = fromAgent ? { ...fromAgent, by: 'agent' } : {
       status: suggestedStatus,
-      confidence: last && past.at(-1)?.areas?.[v.id]?.status === suggestedStatus ? last.confidence : CONFIDENCE_FOR[suggestedStatus],
       ...(derived.why ? { why: derived.why } : {}),
     };
     const call = cur?.areas?.[v.id];
-    // The reviewer's light wins; its reason is theirs, below 70% at least.
+    // The reviewer's light wins; its reason is theirs, for watch or at risk at least.
     const light = call ? LIGHT_OF_STATUS[call.status] : derived.light;
     const why = call?.why ?? derived.why;
     return { id: v.id, name: v.title, onRoadmap: true, ...(v.archived ? { archived: true } : {}), light, why, groups, counts: countOf(groups), initiatives, ...(call ? { call } : {}), suggested, history };
@@ -351,7 +349,7 @@ export function goalReport(doc: Doc, week: Day, issues: Issue[] = [], end: Day =
     const borrowed = g.launches.filter((r) => r.also?.includes(g.name) && r.goal !== g.name);
     const worst = borrowed.filter((r) => r.status !== 'done').sort((a, b) => RANK_OF[a.status] - RANK_OF[b.status])[0];
     if (!worst || !g.suggested || g.suggested.by === 'agent' || RANK_OF[worst.status] >= RANK_OF[g.suggested.status]) continue;
-    g.suggested = { ...g.suggested, status: worst.status, confidence: Math.min(g.suggested.confidence, CONFIDENCE_FOR[worst.status]),
+    g.suggested = { ...g.suggested, status: worst.status,
       why: `${g.suggested.why ? `${g.suggested.why} ` : ''}${worst.title}: ${worst.why}` };
     if (!g.call) g.light = LIGHT_OF[worst.status];
   }
@@ -406,19 +404,17 @@ function lightOf(lines: InitiativeLine[], groups: ReportGroup[], ahead: string[]
 }
 
 const STATUS_OF_LIGHT: Record<Light, UpdateStatus> = { red: 'at-risk', amber: 'watch', green: 'on-track', none: 'on-track' };
-/** A confidence to start from when there's no earlier one for the light. */
-const CONFIDENCE_FOR: Record<UpdateStatus, number> = { 'on-track': 90, done: 90, watch: 75, 'at-risk': 40 };
 
-/** Areas still to confirm before the report can be posted: no call, or under 70% without a reason. */
+/** Areas still to confirm before the report can be posted: no call, or watch or at risk without a reason. */
 export function areasToConfirm(report: GoalReport): ReportGoal[] {
-  return report.goals.filter((g) => !g.archived).filter((g) => !g.call || (g.call.confidence < CONFIDENCE_NEEDS_WHY && !g.call.why?.trim()));
+  return report.goals.filter((g) => !g.archived).filter((g) => !g.call || (needsWhy(g.call.status) && !g.call.why?.trim()));
 }
 
-/** How an area's confidence moved since the last posted report: "↓ 30", "no change", or null when there's none to compare. */
-export function confidenceDelta(g: ReportGoal): number | null {
-  const now = (g.call ?? g.suggested)?.confidence;
-  const last = g.history?.at(-1)?.confidence;
-  return now === undefined || last === undefined ? null : now - last;
+/** An area's light in the last posted report, when it's not the light it has now; otherwise undefined. */
+export function lightChange(g: ReportGoal): UpdateStatus | undefined {
+  const now = (g.call ?? g.suggested)?.status;
+  const was = g.history?.at(-1)?.status;
+  return now && was && was !== now ? was : undefined;
 }
 
 const TONE_RANK = { later: 0, earlier: 1, same: 2 } as const;
@@ -789,7 +785,7 @@ export function reportReply(report: GoalReport, opts: { link?: string; sections?
   const areas = on('areas') ? areaOverview(report) : [];
   if (areas.length) {
     out.push({ kind: 'heading', text: 'Where each area is?' });
-    out.push({ kind: 'lines', lines: areas.map((a) => `{dot:${a.status}} *${a.name}${a.next ? ` · next launch ${a.next.date}` : ''}:* ${sentence(a.why)}`) });
+    out.push({ kind: 'lines', lines: areas.map((a) => `{dot:${a.status}} *${a.name}${a.was ? ` (was ${STATUS_NAMES[a.was].toLowerCase()})` : ''}${a.next ? ` · next launch ${a.next.date}` : ''}:* ${sentence(a.why)}`) });
   }
 
   if (on('done')) {
@@ -880,30 +876,33 @@ export function reportPlain(report: GoalReport, opts: { link?: string; sections?
   return out.join('\n').replace(/^\n+/, '').replace(/\n{3,}/g, '\n\n');
 }
 
-/** An area (a goal of the roadmap) at a glance: its light, how sure we are, its next launch and where it is. */
+/** An area (a goal of the roadmap) at a glance: its light (and the one it had in the last posted report, if that's different), its next launch and where it is. */
 export interface AreaLine {
   id: string;
   name: string;
   status: UpdateStatus;
-  confidence?: number;
+  /** Its light in the last posted report, when it has changed since. */
+  was?: UpdateStatus;
   /** Where it is, in a sentence or two: the review's words for it, else why it has its light. */
   why: string;
   next?: { title: string; date: string };
 }
 
 const SEVERITY: UpdateStatus[] = ['at-risk', 'watch', 'on-track', 'done'];
+/** 1 when an area's light is worse than in the last posted report. */
+const worsened = (a: AreaLine) => (a.was && SEVERITY.indexOf(a.status) < SEVERITY.indexOf(a.was) ? 1 : 0);
 
-/** The areas the team works on, most at risk first, then least sure. */
+/** The areas the team works on, most at risk first; among the same light, ones that got worse first. */
 export function areaOverview(report: GoalReport): AreaLine[] {
   return report.goals.filter((g) => g.onRoadmap && !g.archived).map((g) => {
     const call = g.call ?? g.suggested;
     const next = (g.launches ?? []).filter((l) => !l.done).sort((a, b) => a.day - b.day)[0];
     return {
       id: g.id, name: g.name, status: call?.status ?? 'on-track', why: call?.why ?? g.why,
-      ...(call?.confidence !== undefined ? { confidence: call.confidence } : {}),
+      ...(lightChange(g) ? { was: lightChange(g) } : {}),
       ...(next ? { next: { title: next.title, date: next.date } } : {}),
     };
-  }).sort((a, b) => SEVERITY.indexOf(a.status) - SEVERITY.indexOf(b.status) || (a.confidence ?? 100) - (b.confidence ?? 100));
+  }).sort((a, b) => SEVERITY.indexOf(a.status) - SEVERITY.indexOf(b.status) || worsened(b) - worsened(a));
 }
 
 /** Work whose dates moved in the week without moving a launch: every logged move, whatever the review kept. */

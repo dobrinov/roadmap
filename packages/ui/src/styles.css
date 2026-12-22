@@ -1562,7 +1562,7 @@ button.wu-card:hover:not(:disabled) { background: var(--surface); border-color: 
 
 /* What asks leaders for help: a calm amber label with a raised hand, not an alarm. */
 .rb-tag.help { display: inline-flex; align-items: center; gap: 5px; background: #fef3c7; color: #92400e; }
-/* The areas at a glance: light, how sure, next launch, where it is. */
+/* The areas at a glance: light (and what it was, if it changed), next launch, where it is. */
 .rb-areas { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .rb-area { display: grid; grid-template-columns: minmax(120px, 1.1fr) 120px minmax(110px, .9fr) minmax(0, 2.6fr); gap: 14px; align-items: baseline; padding: 10px 16px; font-size: 13.5px; line-height: 1.45; }
 .rb-area + .rb-area { border-top: 1px solid var(--line); }
@@ -1570,6 +1570,9 @@ button.wu-card:hover:not(:disabled) { background: var(--surface); border-color: 
 .rb-area-name { font-weight: 600; }
 .rb-area-why { color: var(--muted); }
 .rb-area-next .faint { display: block; font-size: 12px; }
+.rb-state-cell { display: flex; flex-direction: column; gap: 1px; }
+.rb-was { font-size: 12px; color: var(--muted); white-space: nowrap; padding-left: 15px; }
+.rb-was.worse { color: var(--risk); }
 .rb-state { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .rb-state-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
 .rb-state.at-risk .rb-state-dot { background: #ea580c; }

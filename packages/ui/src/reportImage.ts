@@ -17,6 +17,8 @@ const C = { bg: '#FFFFFF', text: '#15171A', body: '#4B5260', label: '#6B7280', l
 const STATE: Record<UpdateStatus, { name: string; dot: string }> = {
   'at-risk': { name: 'At risk', dot: '#EA580C' }, watch: { name: 'Watch', dot: '#EAB308' }, 'on-track': { name: 'On track', dot: '#16A34A' }, done: { name: 'Done', dot: '#A1A1AA' },
 };
+/** Lights, worst first. */
+const RANK: UpdateStatus[] = ['at-risk', 'watch', 'on-track', 'done'];
 /** The picture lists this many date changes; the rest are counted. */
 const DATES_SHOWN = 8;
 const LIGHT: Record<Light, { fill: string; ring: string }> = {
@@ -86,7 +88,7 @@ export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; br
   const stop = (t: string) => (/[.!?]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
   const box = (top: number, h: number, fill = C.bg) => parts.push(`<rect x="${PX}" y="${top}" width="${INNER}" height="${h}" rx="14" fill="${fill}" stroke="${C.line}"/>`);
 
-  // 1. The areas at a glance: light, how sure, next launch, where it is.
+  // 1. The areas at a glance: light (and what it was, if it changed), next launch, where it is.
   const areas = on('areas') ? areaOverview(report) : [];
   if (areas.length) {
     const cols = { name: PX + 20, state: PX + 250, next: PX + 390, why: PX + 540 };
@@ -95,7 +97,7 @@ export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; br
     const rows: Array<{ a: (typeof areas)[number]; why: string[]; name: string[]; h: number }> = areas.map((a) => {
       const why = clamp(wrap(a.why, whyW, 14), 2, whyW, 14);
       const name = clamp(wrap(a.name, 210, 15, true), 2, 210, 15);
-      return { a, why, name, h: 22 + Math.max(why.length, name.length, a.next ? 2 : 1) * 19 };
+      return { a, why, name, h: 22 + Math.max(why.length, name.length, a.next || a.was ? 2 : 1) * 19 };
     });
     const height = 38 + rows.reduce((n, r) => n + r.h, 0);
     box(top, height);
@@ -108,7 +110,12 @@ export function reportSvg(doc: Doc, report: GoalReport, opts: { font: string; br
       const base = y + 26;
       r.name.forEach((l, k) => text(cols.name, base + k * 19, l, 15, C.text, 600));
       parts.push(`<circle cx="${cols.state + 4}" cy="${base - 5}" r="4.5" fill="${STATE[r.a.status].dot}"/>`);
-      text(cols.state + 16, base, `${STATE[r.a.status].name}${r.a.confidence !== undefined ? ` ${r.a.confidence}%` : ''}`, 14, C.text);
+      text(cols.state + 16, base, STATE[r.a.status].name, 14, C.text);
+      // Its light changed since the last posted report: what it was, and which way.
+      if (r.a.was) {
+        const worse = RANK.indexOf(r.a.status) < RANK.indexOf(r.a.was);
+        text(cols.state + 16, base + 19, `${worse ? '↓' : '↑'} was ${STATE[r.a.was].name.toLowerCase()}`, 12, worse ? STATE['at-risk'].dot : C.label);
+      }
       if (r.a.next) { text(cols.next, base, r.a.next.date, 14, C.text, 600); text(cols.next, base + 19, clamp(wrap(r.a.next.title, 140, 12), 1, 140, 12)[0]!, 12, C.label); }
       else text(cols.next, base, 'None planned', 14, C.label);
       r.why.forEach((l, k) => text(cols.why, base + k * 19, l, 14, C.body));

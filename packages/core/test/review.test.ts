@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addSent, asks, computeIssues, goalReport, inBrief, launchSnapshot, parse, readNotes, readReviews, readSent, releasePath, reportText,
-  areasToConfirm, areaOverview, workMoved, reportBrief, confidenceDelta, releaseRows, reportSections, linkParts, plainText, slackLinks, reopenReport, reviewFor, saveReview, sentFor, weekEntries,
+  areasToConfirm, areaOverview, workMoved, reportBrief, lightChange, releaseRows, reportSections, linkParts, plainText, slackLinks, reopenReport, reviewFor, saveReview, sentFor, weekEntries,
 } from '../src';
 
 const PLAN = `plan "Payments"
@@ -192,35 +192,44 @@ describe('the review', () => {
     expect(reviewFor(d3, WEEK)?.launches).toBeUndefined();
   });
 
-  it('asks for every area: a light and how sure we are, and why below 70%; it remembers earlier weeks', () => {
+  it('asks for every area: a light, and why for watch or at risk; it remembers the light it had before', () => {
     const goals = goalReport(d, WEEK, computeIssues(d)).goals;
     expect(areasToConfirm(goalReport(d, WEEK, computeIssues(d))).map((g) => g.id)).toEqual(goals.map((g) => g.id));
     // An earlier posted week, then this week's review.
-    const prev = parse(addSent(d, { on: day('2026-12-07'), week: WEEK - 7, statuses: {}, areas: { cards: { status: 'on-track', confidence: 75 } } }));
-    const areas = Object.fromEntries(goals.map((g) => [g.id, { status: 'on-track' as const, confidence: 90 }]));
-    const d2 = parse(saveReview(prev, { week: WEEK, statuses: {}, areas: { ...areas, cards: { status: 'watch', confidence: 40 } } }));
-    expect(reviewFor(d2, WEEK)?.areas?.cards).toEqual({ status: 'watch', confidence: 40 });
+    const prev = parse(addSent(d, { on: day('2026-12-07'), week: WEEK - 7, statuses: {}, areas: { cards: { status: 'on-track' } } }));
+    const areas = Object.fromEntries(goals.map((g) => [g.id, { status: 'on-track' as const }]));
+    const d2 = parse(saveReview(prev, { week: WEEK, statuses: {}, areas: { ...areas, cards: { status: 'watch' } } }));
+    expect(reviewFor(d2, WEEK)?.areas?.cards).toEqual({ status: 'watch' });
     const r = goalReport(d2, WEEK, computeIssues(d2));
     const cards = r.goals.find((g) => g.id === 'cards')!;
     expect(cards.light).toBe('amber');
-    expect(cards.history).toEqual([{ week: WEEK - 7, confidence: 75 }]);
-    expect(confidenceDelta(cards)).toBe(-35);
-    // Below 70% without a reason: not yet.
+    expect(cards.history).toEqual([{ week: WEEK - 7, status: 'on-track' }]);
+    expect(lightChange(cards)).toBe('on-track');
+    expect(areaOverview(r).find((a) => a.id === 'cards')!.was).toBe('on-track');
+    expect(areaOverview(r).find((a) => a.id !== 'cards')?.was).toBeUndefined();
+    // Watch or at risk without a reason: not yet.
     expect(areasToConfirm(r).map((g) => g.id)).toEqual(['cards']);
-    const d3 = parse(saveReview(prev, { week: WEEK, statuses: {}, areas: { ...areas, cards: { status: 'watch', confidence: 40, why: 'Apple may take until 9 Feb' } } }));
+    const d3 = parse(saveReview(prev, { week: WEEK, statuses: {}, areas: { ...areas, cards: { status: 'watch', why: 'Apple may take until 9 Feb' } } }));
     const r3 = goalReport(d3, WEEK, computeIssues(d3));
     expect(areasToConfirm(r3)).toEqual([]);
-    // Confidence is kept with the review, not shown in the short report.
-    expect(reportText(d3, r3)).not.toContain('% sure');
+    // The short report says the light changed.
+    expect(reportText(d3, r3)).toContain('(was on track)');
+  });
+
+  it('reads an old area line with a confidence, and writes it without one', () => {
+    const d2 = parse(saveReview(d, { week: WEEK, statuses: {}, areas: { cards: { status: 'watch', why: 'Apple' } } }));
+    expect(d2.text).toContain('area cards watch "Apple"');
+    const old = parse(d2.text.replace('area cards watch "Apple"', 'area cards watch 75 "Apple"'));
+    expect(reviewFor(old, WEEK)?.areas?.cards).toEqual({ status: 'watch', why: 'Apple' });
   });
 
   it('keeps what Claude suggests for an area as a suggestion: it still has to be confirmed', () => {
-    const d2 = parse(saveReview(d, { week: WEEK, statuses: {}, suggest: { cards: { status: 'at-risk', confidence: 40, why: 'Apple approval' } } }));
-    expect(d2.text).toContain('suggest cards at-risk 40 "Apple approval"');
+    const d2 = parse(saveReview(d, { week: WEEK, statuses: {}, suggest: { cards: { status: 'at-risk', why: 'Apple approval' } } }));
+    expect(d2.text).toContain('suggest cards at-risk "Apple approval"');
     const r = goalReport(d2, WEEK, computeIssues(d2));
     const cards = r.goals.find((g) => g.id === 'cards')!;
     expect(cards.call).toBeUndefined();
-    expect(cards.suggested).toEqual({ status: 'at-risk', confidence: 40, why: 'Apple approval', by: 'agent' });
+    expect(cards.suggested).toEqual({ status: 'at-risk', why: 'Apple approval', by: 'agent' });
     expect(areasToConfirm(r).map((g) => g.id)).toContain('cards');
   });
 

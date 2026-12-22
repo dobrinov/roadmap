@@ -81,6 +81,9 @@ const WAY_KINDS: Array<{ kind: NoteKind; label: string }> = [
   { kind: 'problem', label: 'Blocked' }, { kind: 'risk', label: 'Risk' }, { kind: 'waiting', label: 'Waiting' }, { kind: 'unclear', label: 'Unclear' },
 ];
 const STATE_NAMES: Record<UpdateStatus, string> = { 'at-risk': 'At risk', watch: 'Watch', 'on-track': 'On track', done: 'Done' };
+const STATE_RANK: UpdateStatus[] = ['at-risk', 'watch', 'on-track', 'done'];
+/** A light that's worse than the one before it. */
+const worse = (now: UpdateStatus, was: UpdateStatus) => STATE_RANK.indexOf(now) < STATE_RANK.indexOf(was);
 /** A raised hand: what asks leaders for help, without the alarm of red. */
 const HelpIcon = () => (
   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -435,7 +438,11 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
   const areaRow = (a: AreaLine) => (
     <div className="rb-area" key={a.id}>
       <span className="rb-area-name">{a.name}</span>
-      <span className={`rb-state ${a.status}`}><span className="rb-state-dot" aria-hidden />{STATE_NAMES[a.status]}{a.confidence !== undefined && <span className="faint"> {a.confidence}%</span>}</span>
+      <span className="rb-state-cell">
+        <span className={`rb-state ${a.status}`}><span className="rb-state-dot" aria-hidden />{STATE_NAMES[a.status]}</span>
+        {/* Its light changed since the last posted report: what it was, and which way. */}
+        {a.was && <span className={`rb-was ${worse(a.status, a.was) ? 'worse' : 'better'}`}>{worse(a.status, a.was) ? '↓' : '↑'} was {STATE_NAMES[a.was].toLowerCase()}</span>}
+      </span>
       <span className="rb-area-next">{a.next ? <><b>{a.next.date}</b> <span className="faint">{a.next.title}</span></> : <span className="faint">None planned</span>}</span>
       <span className="rb-area-why"><Linkify text={a.why} /></span>
     </div>

@@ -112,30 +112,27 @@ export interface AddedLine {
   text: string;
 }
 
-/** The steps a reviewer picks for how sure we are that an area lands as planned. */
-export const CONFIDENCE_STEPS = [90, 75, 55, 40, 20] as const;
-/** Below this, the reviewer says why. */
-export const CONFIDENCE_NEEDS_WHY = 70;
-export const CONFIDENCE_NAMES: Record<number, string> = { 90: 'Sure', 75: 'Likely', 55: 'Coin flip', 40: 'Unlikely', 20: 'Won\u2019t' };
-
 /**
- * What the reviewer confirmed for an area (a goal): its light, how sure we are it lands as planned (a percentage), and
- * below 70% why. `area <goal id> <status> <confidence> ["why"]`.
+ * What the reviewer confirmed for an area (a goal): its light and, unless it's on track or done, why.
+ * `area <goal id> <status> ["why"]`. Older files carry a confidence after the status (`area cards watch 75 "why"`):
+ * it is read past and dropped.
  */
 export interface AreaCall {
   status: UpdateStatus;
-  confidence: number;
   why?: string;
 }
+
+/** A light that needs a reason before the report can be posted. */
+export const needsWhy = (status: UpdateStatus) => status === 'watch' || status === 'at-risk';
 
 /**
  * The report's own wording, and what it shows: the log is the raw record, the report is curated from it. Lines of the
  * log are named by `reportRef` of their key.
  */
 export interface Curation {
-  /** Each area (goal, by id) the reviewer confirmed: its light, confidence and why. */
+  /** Each area (goal, by id) the reviewer confirmed: its light and why. */
   areas?: Record<string, AreaCall>;
-  /** What an agent (Claude) suggests for an area before anyone reviews it (`suggest <goal> <status> <n> "why"`): shown as a suggestion, never as confirmed. */
+  /** What an agent (Claude) suggests for an area before anyone reviews it (`suggest <goal> <status> "why"`): shown as a suggestion, never as confirmed. */
   suggest?: Record<string, AreaCall>;
   /** A launch's own light and what leaders hear about it (`release <launch id> <status> "why"`), whatever its initiative's light. */
   releases?: Record<string, { status: UpdateStatus; why?: string }>;
@@ -309,9 +306,11 @@ function readReportTail(toks: Token[], k: number, s: Omit<SentUpdate, 'on' | 'li
       if (d) { (s.launches ??= {})[toks[k + 1]!.text] = d.day; k = d.next - 1; continue; }
     }
     const ref = toks[k + 1] && !toks[k + 1]!.quoted ? toks[k + 1]!.text : undefined;
-    if ((t.text === 'area' || t.text === 'suggest') && ref && STATUSES.includes(toks[k + 2]?.text as UpdateStatus) && /^\d{1,3}$/.test(toks[k + 3]?.text ?? '')) {
-      const call: AreaCall = { status: toks[k + 2]!.text as UpdateStatus, confidence: Math.min(100, +toks[k + 3]!.text) };
-      k += 3;
+    if ((t.text === 'area' || t.text === 'suggest') && ref && STATUSES.includes(toks[k + 2]?.text as UpdateStatus)) {
+      const call: AreaCall = { status: toks[k + 2]!.text as UpdateStatus };
+      k += 2;
+      // A confidence from before lights alone (`area cards watch 75`): skipped.
+      if (/^\d{1,3}$/.test(toks[k + 1]?.text ?? '') && !toks[k + 1]!.quoted) k++;
       if (toks[k + 1]?.quoted) { if (toks[k + 1]!.text.trim()) call.why = toks[k + 1]!.text.trim(); k++; }
       (t.text === 'area' ? (s.areas ??= {}) : (s.suggest ??= {}))[ref] = call;
       continue;
@@ -426,8 +425,8 @@ function reportTail(s: Omit<SentUpdate, 'on' | 'line'>): string[] {
     s.headline?.trim() ? q(s.headline) : '',
     s.summary?.trim() ? `summary ${q(s.summary)}` : '',
     ...Object.entries(s.statuses).map(([id, st]) => `status ${id} ${st}${s.messages?.[id]?.trim() ? ` ${q(s.messages[id]!)}` : ''}`),
-    ...Object.entries(s.areas ?? {}).map(([id, a]) => `area ${id} ${a.status} ${a.confidence}${a.why?.trim() ? ` ${q(a.why)}` : ''}`),
-    ...Object.entries(s.suggest ?? {}).map(([id, a]) => `suggest ${id} ${a.status} ${a.confidence}${a.why?.trim() ? ` ${q(a.why)}` : ''}`),
+    ...Object.entries(s.areas ?? {}).map(([id, a]) => `area ${id} ${a.status}${a.why?.trim() ? ` ${q(a.why)}` : ''}`),
+    ...Object.entries(s.suggest ?? {}).map(([id, a]) => `suggest ${id} ${a.status}${a.why?.trim() ? ` ${q(a.why)}` : ''}`),
     ...Object.entries(s.releases ?? {}).map(([id, r]) => `release ${id} ${r.status}${r.why?.trim() ? ` ${q(r.why)}` : ''}`),
     ...Object.entries(s.pick ?? {}).map(([ref, p]) => `${p === 'in' ? 'keep' : 'drop'} ${ref}`),
     ...Object.entries(s.say ?? {}).filter(([, t]) => t.trim()).map(([ref, t]) => `say ${ref} ${q(t)}`),
