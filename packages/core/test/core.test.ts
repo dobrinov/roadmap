@@ -59,10 +59,15 @@ describe('parse', () => {
   it('keeps red, amber and orange for problems', () => {
     expect(calmColor('amber')).toBe('teal');
     expect(calmColor('red')).toBe('indigo');
-    expect(calmColor('orange')).toBe('pink');
+    expect(calmColor('orange')).toBe('purple');
+    expect(calmColor('pink')).toBe('purple');
+    expect(calmColor('#EC4899')).toBe('indigo');
+    expect(calmColor('#EAB308')).toBe('indigo');
     expect(calmColor('#E11D48')).toBe('indigo');
     expect(calmColor('#2563EB')).toBe('#2563EB');
     expect(COLOR_NAMES).not.toContain('amber');
+    expect(COLOR_NAMES).not.toContain('pink');
+    expect(COLOR_NAMES.length).toBeGreaterThanOrEqual(12);
   });
 
   it('reads a planned timeframe on an initiative heading', () => {

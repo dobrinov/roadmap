@@ -38,28 +38,37 @@ export const PROCESS_TEMPLATES: ProcessTemplate[] = [
 
 export const DEFAULT_PROCESS = PROCESS_TEMPLATES[0]!;
 
+/** In the order the colour picker shows them: blues, greens, purples, then greys. */
 export const NAMED_COLORS: Record<string, { fill: string; border: string; text: string; soft: string }> = {
-  violet: { fill: '#EDE9FE', border: '#8B5CF6', text: '#4C1D95', soft: '#F5F3FF' },
   blue: { fill: '#BFDBFE', border: '#60A5FA', text: '#1E3A8A', soft: '#DBEAFE' },
+  sky: { fill: '#BAE6FD', border: '#38BDF8', text: '#0C4A6E', soft: '#E0F2FE' },
+  cyan: { fill: '#A5F3FC', border: '#22D3EE', text: '#164E63', soft: '#ECFEFF' },
+  navy: { fill: '#C3CDE6', border: '#3B4F8C', text: '#1A2550', soft: '#E3E8F4' },
+  teal: { fill: '#CCFBF1', border: '#14B8A6', text: '#134E4A', soft: '#F0FDFA' },
+  emerald: { fill: '#A7F3D0', border: '#10B981', text: '#064E3B', soft: '#D1FAE5' },
+  green: { fill: '#86EFAC', border: '#22C55E', text: '#14532D', soft: '#DCFCE7' },
+  sage: { fill: '#D1DDD3', border: '#7A9A82', text: '#2F4535', soft: '#EBF0EC' },
+  indigo: { fill: '#C7D2FE', border: '#818CF8', text: '#312E81', soft: '#E0E7FF' },
+  violet: { fill: '#EDE9FE', border: '#8B5CF6', text: '#4C1D95', soft: '#F5F3FF' },
+  purple: { fill: '#E9D5FF', border: '#A855F7', text: '#581C87', soft: '#F3E8FF' },
+  slate: { fill: '#E4E4E7', border: '#A1A1AA', text: '#27272A', soft: '#F4F4F5' },
+  steel: { fill: '#CBD5E1', border: '#64748B', text: '#1E293B', soft: '#E2E8F0' },
+  // Kept for problems, never drawn as a phase (see RESERVED).
   red: { fill: '#FEF2F2', border: '#F87171', text: '#7F1D1D', soft: '#FEE2E2' },
   amber: { fill: '#FDE68A', border: '#F5C542', text: '#713F12', soft: '#FEF3C7' },
-  green: { fill: '#86EFAC', border: '#22C55E', text: '#14532D', soft: '#DCFCE7' },
-  teal: { fill: '#CCFBF1', border: '#14B8A6', text: '#134E4A', soft: '#F0FDFA' },
-  pink: { fill: '#FCE7F3', border: '#EC4899', text: '#831843', soft: '#FDF2F8' },
   orange: { fill: '#FED7AA', border: '#FB923C', text: '#7C2D12', soft: '#FFEDD5' },
-  indigo: { fill: '#C7D2FE', border: '#818CF8', text: '#312E81', soft: '#E0E7FF' },
-  slate: { fill: '#E4E4E7', border: '#A1A1AA', text: '#27272A', soft: '#F4F4F5' },
+  pink: { fill: '#FCE7F3', border: '#EC4899', text: '#831843', soft: '#FDF2F8' },
 };
 
-/** Red, amber and orange mean a problem (late, blocked, at risk), so phases never use them. */
-const RESERVED: Record<string, string> = { red: 'indigo', amber: 'teal', orange: 'pink' };
+/** Red, amber and orange mean a problem (late, blocked, at risk), and pink reads as red, so phases never use them. */
+const RESERVED: Record<string, string> = { red: 'indigo', amber: 'teal', orange: 'purple', pink: 'purple' };
 
 /** Colours a phase may use: everything except the ones kept for problems. */
 export const COLOR_NAMES = Object.keys(NAMED_COLORS).filter((c) => !RESERVED[c]);
 
 /**
- * The colour a phase is actually drawn in. Red, amber and orange (named, or a #hex in that range) are
- * kept for problems, so a phase asking for one is drawn in a calm colour instead.
+ * The colour a phase is actually drawn in. Red, amber, orange and pink (named, or a #hex from magenta round
+ * through red to yellow) are kept for problems, so a phase asking for one is drawn in a calm colour instead.
  */
 export function calmColor(color: string): string {
   if (RESERVED[color]) return RESERVED[color]!;
@@ -68,11 +77,11 @@ export function calmColor(color: string): string {
     const max = Math.max(r, g, b);
     const min = Math.min(r, g, b);
     const sat = max === 0 ? 0 : (max - min) / max;
-    if (sat > 0.35 && max > 0.35) {
+    if (sat > 0.3 && max > 0.35) {
       const d = max - min;
       let hue = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
       hue = (hue * 60 + 360) % 360;
-      if (hue < 50 || hue > 335) return 'indigo';
+      if (hue < 65 || hue > 300) return 'indigo';
     }
   }
   return color;

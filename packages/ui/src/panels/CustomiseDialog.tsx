@@ -1,7 +1,7 @@
 import { uiPhaseColors } from '../theme';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  type Doc, type Freeze, type LaneMode, type PhaseStyle, COLOR_NAMES, MONTHS, MONTHS_LONG, addPhase, dayFromYMD, docRange, docToday, formatIso, formatLong, formatShort,
+  type Doc, type Freeze, type LaneMode, type PhaseStyle, COLOR_NAMES, MONTHS, calmColor, MONTHS_LONG, addPhase, dayFromYMD, docRange, docToday, formatIso, formatLong, formatShort,
   freezeStops, parse, parseIso, removePhase, setBufferRule, setFreeze, setPhase, setRange as setPlanRange, upsertDirective, ymd,
 } from '@gantt/core';
 import type { Platform, Settings } from '../platform';
@@ -73,22 +73,56 @@ function NameInput({ value, onCommit }: { value: string; onCommit: (v: string) =
   return <input value={v} aria-label="Phase name" onChange={(e) => setV(e.target.value)} onBlur={() => v.trim() && v.trim() !== value && onCommit(v.trim())} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />;
 }
 
+/** A phase's swatch; click it for every calm colour to pick from. */
+function ColorPicker({ phase, onPick }: { phase: Doc['phases'][number]; onPick: (color: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc, true);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc, true); };
+  }, [open]);
+  const swatch = (color: string) => {
+    const c = uiPhaseColors(color);
+    return phase.style === 'milestone'
+      ? <span className="sw-ms" style={{ background: c.border, borderColor: c.border }} />
+      : <span className={`sw-bar ${phase.style}`} style={{ background: c.fill, borderColor: c.border }} />;
+  };
+  const current = calmColor(phase.color);
+  return (
+    <div className="color-pick" ref={ref}>
+      <button className="cbtn" aria-label={`Colour of ${phase.name}: ${phase.color}`} aria-expanded={open} data-tip="Change colour" onClick={() => setOpen((o) => !o)}>
+        {swatch(phase.color)}
+      </button>
+      {open && (
+        <div className="color-pop" role="listbox" aria-label={`Colours for ${phase.name}`}>
+          {COLOR_NAMES.map((color) => (
+            <button key={color} role="option" aria-selected={color === current} className={color === current ? 'on' : ''} data-tip={color} aria-label={color}
+              onClick={() => { setOpen(false); if (color !== phase.color) onPick(color); }}>
+              {swatch(color)}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ProcessPane({ doc, onPlanChange }: { doc: Doc; onPlanChange: (t: string, m: string) => void }) {
   const used = new Set(doc.items.map((i) => i.phase));
   const change = (id: string, patch: Parameters<typeof setPhase>[2], msg: string) => onPlanChange(setPhase(doc, id, patch), msg);
   return (
     <>
       <h3>Process</h3>
-      <p className="lead">The phases your work goes through{doc.processName ? `, from “${doc.processName}”` : ''}. Colours stay calm on purpose: red and amber are kept for problems.</p>
+      <p className="lead">The phases your work goes through{doc.processName ? `, from “${doc.processName}”` : ''}. Colours stay calm on purpose: red, pink, orange and yellow are kept for problems.</p>
       <div className="phase-ed">
         {doc.phases.map((p) => {
-          const c = uiPhaseColors(p.color);
-          const next = COLOR_NAMES[(COLOR_NAMES.indexOf(p.color) + 1) % COLOR_NAMES.length]!;
           return (
             <div key={p.id} className="phase-ed-row">
-              <button className="cbtn" aria-label={`Colour of ${p.name}: ${p.color}. Click for ${next}`} data-tip="Change colour" onClick={() => change(p.id, { color: next }, `${p.name} is now ${next}`)}>
-                {p.style === 'milestone' ? <span className="sw-ms" style={{ background: c.border, borderColor: c.border }} /> : <span className={`sw-bar ${p.style}`} style={{ background: c.fill, borderColor: c.border }} />}
-              </button>
+              <ColorPicker phase={p} onPick={(color) => change(p.id, { color }, `${p.name} is now ${color}`)} />
               <NameInput value={p.name} onCommit={(v) => change(p.id, { name: v }, `Renamed ${p.name} to ${v}`)} />
               <select value={p.style} aria-label={`How ${p.name} is drawn`} onChange={(e) => change(p.id, { style: e.target.value as PhaseStyle }, `${p.name} is drawn as a ${STYLES.find((s) => s[0] === e.target.value)![1].toLowerCase()}`)}>
                 {STYLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}

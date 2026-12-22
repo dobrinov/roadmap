@@ -127,7 +127,7 @@ today 2026-11-27
 brand name "Mobile"
 
 process "Design → Build → Beta → Release"
-phase design    "Design"   pink    solid optional
+phase design    "Design"   purple  solid optional
 phase build     "Build"    blue    solid required
 phase beta      "Beta"     amber   solid optional
 phase release   "Release"  green   milestone required

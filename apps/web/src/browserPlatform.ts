@@ -71,7 +71,7 @@ function renamePaymentsPlan(f: Record<string, string>): boolean {
 /**
  * One-time move to calm phase colours in plans kept in the browser: amber reads as a warning and red
  * as a problem, so Beta-like phases become teal and external waits indigo. A phase that was already
- * teal moves to violet (or pink) so the two don't clash. Each changed plan gets a history entry.
+ * teal moves to violet (or purple) so the two don't clash. Each changed plan gets a history entry.
  */
 function calmColours(f: Record<string, string>): boolean {
   const DONE = 'gantt:calm-colours';
@@ -82,7 +82,7 @@ function calmColours(f: Record<string, string>): boolean {
     const lines = text.split('\n');
     const phase = (l: string) => /^phase\s+(\S+)\s+"[^"]*"\s+(\S+)\s+(\S+)/.exec(l);
     const colours = new Set(lines.map(phase).filter(Boolean).map((m) => m![2]));
-    const free = ['violet', 'pink', 'blue'].find((c) => !colours.has(c)) ?? 'violet';
+    const free = ['violet', 'purple', 'blue'].find((c) => !colours.has(c)) ?? 'violet';
     let touched = false;
     const next = lines.map((l) => {
       const m = phase(l);

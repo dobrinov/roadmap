@@ -638,6 +638,11 @@ input.invalid { border-color: var(--risk); }
 .phase-ed-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 150px auto auto 28px; gap: 6px; align-items: center; }
 .phase-ed-row input, .phase-ed-row select { min-width: 0; width: 100%; }
 .cbtn { width: 32px; height: 32px; padding: 0; justify-content: center; }
+.color-pick { position: relative; }
+.color-pop { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; display: grid; grid-template-columns: repeat(5, 32px); gap: 4px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+.color-pop button { width: 32px; height: 32px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 8px; background: transparent; }
+.color-pop button:hover { background: var(--hover); }
+.color-pop button.on { border-color: var(--text); }
 .freeze-ed { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; }
 .freeze-ed.focus { border-color: var(--faint); }
 .freeze-ed-top { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto 28px; gap: 6px; align-items: center; }
