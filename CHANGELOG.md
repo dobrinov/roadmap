@@ -6,6 +6,21 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.44 — 2026-12-22
+
+- **A weekly report you review, then post.** Confirm each area's traffic light (watch or at risk needs a reason), reword or drop lines, add ones the log doesn't have, and post it. It reads high level first: each area at a glance, what we did, what's in the way (asking leaders for help, or just so they know), and launch dates.
+- **See when an area's light changed.** An area whose light isn't what it was in the last posted report says so: "↓ was on track".
+- **Share it to Slack as a post and a reply.** The post carries the plan's name and the link, the reply the report, copied as rich text Slack keeps: headings, bold, links, lists and emoji. Choose which sections to share. Reports sit in the top nav next to Log.
+- **Export some goals' timeline as a picture.** From Share, or from a goal's panel.
+- **Archive a finished goal.** Finishing a goal's last phase asks whether to archive it: it leaves the chart and the reports, and stays in the file.
+- **Work that takes a range of time.** A phase or a wait can take, say, 6 to 8 weeks (Dec 19 +6w ~+8w): the bar shows the likely end and a faint tail to the latest, and work that may start too early is flagged as at risk.
+- **Swimlanes by hand.** Add a line anywhere in an initiative, drag lines up or down to reorder them, and remove a line once it's empty. Work running at the same time never draws over other work.
+- **A simpler phase card.** Status, dates that check what waits on them, links, updates, and the rest in a menu. Change a timeline between a bar and a launch from its card.
+- **Clearer links.** Selecting a phase shows its own links in full and the rest of its chain quieter, including what the work it unblocks waits on. Links to finished work are no longer drawn.
+- **More phase colours.** Pick from 13 calm colours. Red, pink, orange and yellow are kept for problems, so a phase never uses them.
+- **Finished work isn't blocked.** An initiative whose work is all done no longer counts as blocked or holds anything up.
+- **Smaller things.** Web addresses in logged text are links. Every open item past its end shows as late. Date changes go into the log with a reason you can add later.
+
 ## 0.2.43 — 2026-12-08
 
 - **A weekly report for leaders.** Log › Reports has a report for every week: each goal with a traffic light (hover it for why), and under it what each initiative delivered, its problems and risks with what you're doing about them, and the decisions. Open a line for its context and the Slack threads or pull requests it came from.
