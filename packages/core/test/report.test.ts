@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addNote, assessInitiative, reportHtml, reportPlain, reportPost, dateChangesSummary, dateGroups, goalReport, reportDateChanges, noteLine, parse, periodOf, rangeLabel, readNotes, reportPeriod, reportText, sentFor, weekEntries } from '../src';
+import { addNote, assessInitiative, reportHtml, reportPlain, reportPost, dateChangesSummary, dateGroups, goalReport, reportDateChanges, noteLine, parse, periodOf, reportPeriods, addSent, readSent, goalReport as gr, rangeLabel, readNotes, reportPeriod, reportText, sentFor, weekEntries } from '../src';
 
 const PLAN = `plan "Delivery"
 range Aug 2026 .. Jul 2027
@@ -95,6 +95,28 @@ describe('the report period', () => {
     for (const d of ['2026-12-07', '2026-12-09', '2026-12-13']) expect(reportPeriod(day(d))).toEqual({ week: WEEK, end: day('2026-12-06') });
     expect(rangeLabel(WEEK, day('2026-12-06'))).toBe('30 Nov – 6 Dec 2026');
     expect(periodOf(day('2026-11-23'), day('2026-12-07'))).toEqual({ week: day('2026-11-23'), end: day('2026-11-29') });
+  });
+  it('runs the latest report from the last posted one, so a skipped week goes into it', () => {
+    // Posted for 30 Nov – 6 Dec; nothing posted for 7–13 Dec.
+    const d = parse(`${PLAN}\nposted  on Dec 7 2026  week Nov 30 2026\nnote delivered  on Dec 9 2026  about driver-app  "Driver app beta"\nnote delivered  on Dec 16 2026  about driver-app  "Driver app GA"\n`);
+    // On Monday 14 Dec the latest is just 7–13 Dec.
+    expect(reportPeriod(day('2026-12-14'), d)).toEqual({ week: day('2026-12-07'), end: day('2026-12-13') });
+    // A week later, still not posted: 7–20 Dec, with what was logged in both weeks.
+    const two = reportPeriod(day('2026-12-21'), d);
+    expect(two).toEqual({ week: day('2026-12-07'), end: day('2026-12-20') });
+    const texts = gr(d, two.week, [], two.end).goals.flatMap((g) => g.groups.flatMap((x) => x.items.map((i) => i.text)));
+    expect(texts).toEqual(expect.arrayContaining(['Driver app beta', 'Driver app GA']));
+    // The posted report keeps its own week; the list has no separate card for 7–13 Dec.
+    expect(reportPeriods(day('2026-12-21'), d).slice(0, 2).map((p) => p.week)).toEqual([day('2026-12-07'), day('2026-11-30')]);
+    // Posting it records its last day, and it keeps that period afterwards.
+    const posted = parse(addSent(d, { on: day('2026-12-21'), week: two.week, until: two.end, statuses: {} }));
+    expect(readSent(posted).at(-1)!.until).toBe(day('2026-12-20'));
+    expect(posted.text).toContain('until Dec 20 2026');
+    expect(reportPeriods(day('2026-12-28'), posted).slice(0, 2)).toEqual([{ week: day('2026-12-21'), end: day('2026-12-27') }, { week: day('2026-12-07'), end: day('2026-12-20') }]);
+    // Never more than four weeks in one report.
+    expect(reportPeriod(day('2027-01-25'), d)).toEqual({ week: day('2026-12-28'), end: day('2027-01-24') });
+    // Without any posted report, each week stands on its own.
+    expect(reportPeriod(day('2026-12-21'), parse(PLAN))).toEqual({ week: day('2026-12-14'), end: day('2026-12-20') });
   });
   it('files a sent report under the week it reported on', () => {
     const d = parse(`${PLAN}\nsent  on Dec 7 2026\nsent  on Dec 15 2026  week Nov 23 2026\n`);

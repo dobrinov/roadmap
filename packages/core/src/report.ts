@@ -493,18 +493,59 @@ function goalLight(groups: ReportGroup[]): { light: Light; why: string } {
   return { light: worst, why: drivers.slice(0, 3).join(' ') + (drivers.length > 3 ? ` And ${drivers.length - 3} more.` : '') };
 }
 
+/** The most weeks one report covers: weeks without a report of their own beyond this get one each. */
+export const MAX_REPORT_WEEKS = 4;
+
 /**
- * The report a day shows first: the last full week, Monday to Sunday. A week gets its report once it's over, so
- * there's never one for part of a week; reports go out the following week (usually the Monday).
+ * Every report period, newest first, from the first week with a log entry or a report to the last full week. A posted
+ * report keeps the period it was posted for. The weeks after the last posted report make one report together (up to
+ * MAX_REPORT_WEEKS), so skipping a week's report means the next one covers both weeks. Other weeks without a report
+ * are a week each. Without a doc, just the last full week.
  */
-export function reportPeriod(today: Day): { week: Day; end: Day } {
-  const week = weekOf(today) - 7;
-  return { week, end: week + 6 };
+export function reportPeriods(today: Day, doc?: Doc): Array<{ week: Day; end: Day }> {
+  const last = weekOf(today) - 7;
+  if (!doc) return [{ week: last, end: last + 6 }];
+  const posted = readSent(doc).map((s) => ({ week: sentWeekOf(s), end: s.until ?? sentWeekOf(s) + 6 })).filter((p) => p.week <= last);
+  const days = [...readNotes(doc).map((n) => n.on), ...posted.map((p) => p.week)];
+  const first = days.length ? Math.min(last, weekOf(Math.min(...days))) : last;
+  const out: Array<{ week: Day; end: Day }> = [];
+  // After the last posted report: one report, up to the last full week.
+  const lastEnd = posted.length ? Math.max(...posted.map((p) => p.end)) : last + 6;
+  let w = last;
+  // Only once a report has been posted: until then each week stands on its own.
+  if (posted.length && lastEnd < last + 6) {
+    const start = Math.max(lastEnd + 1, last - 7 * (MAX_REPORT_WEEKS - 1));
+    const from = weekOf(start);
+    out.push({ week: from, end: last + 6 });
+    w = from - 7;
+  }
+  // Earlier: the posted reports' periods, and a week each for weeks without one.
+  for (; w >= first; w -= 7) {
+    const p = posted.filter((x) => x.week <= w && w <= x.end).sort((a, b) => b.week - a.week)[0];
+    if (p) { if (!out.some((o) => o.week === p.week)) out.push(p); w = p.week; continue; }
+    out.push({ week: w, end: w + 6 });
+  }
+  return out;
 }
 
-/** A report's week: Monday to Sunday, always the whole week. */
-export function periodOf(week: Day, _today?: Day): { week: Day; end: Day } {
-  return { week, end: week + 6 };
+/**
+ * The report a day shows first: from the day after the last posted report to the end of the last full week, so a
+ * skipped week goes into the next report. A report is never for part of a week; reports go out the following week.
+ */
+export function reportPeriod(today: Day, doc?: Doc): { week: Day; end: Day } {
+  return reportPeriods(today, doc)[0]!;
+}
+
+/** A report's period from its first Monday: a whole week, or longer for a report that covers weeks without their own. */
+export function periodOf(week: Day, today?: Day, doc?: Doc): { week: Day; end: Day } {
+  const found = today !== undefined && doc ? reportPeriods(today, doc).find((p) => p.week === week) : undefined;
+  return found ?? { week, end: week + 6 };
+}
+
+/** "this week", or "these 2 weeks" for a report that covers more. */
+export function periodWords(week: Day, end: Day): string {
+  const n = Math.round((end - week + 1) / 7);
+  return n > 1 ? `these ${n} weeks` : 'this week';
 }
 
 /** "30 Nov – 7 Dec 2026". */
@@ -791,7 +832,7 @@ export function reportReply(report: GoalReport, opts: { link?: string; sections?
   if (on('done')) {
     out.push({ kind: 'heading', text: 'What we did?' });
     const said = (item: ReportItem) => `${item.kind === 'decided' ? 'Decided: ' : ''}${sentence(item.text)}`;
-    if (!done.length) out.push({ kind: 'lines', lines: ['Nothing delivered or decided this week.'] });
+    if (!done.length) out.push({ kind: 'lines', lines: [`Nothing delivered or decided ${periodWords(report.week, report.end)}.`] });
     else out.push({ kind: 'list', items: doneByArea(brief).map(({ area, items }) => (items.length === 1 ? { text: `${area}: ${said(items[0]!)}` } : { text: area, sub: items.map(said) })) });
   }
 
@@ -810,7 +851,7 @@ export function reportReply(report: GoalReport, opts: { link?: string; sections?
       return { text: `*${c.area} · ${WAY_NAMES[c.item.kind] ?? 'Risk'}:* ${sentence(c.item.text)}${open ? ` (${open})` : ''}` };
     }) });
   }
-  if (on('help') && on('fyi') && !help.length && !fyi.length) out.push({ kind: 'lines', lines: ['Nothing in the way this week.'] });
+  if (on('help') && on('fyi') && !help.length && !fyi.length) out.push({ kind: 'lines', lines: [`Nothing in the way ${periodWords(report.week, report.end)}.`] });
 
   if (on('dates')) {
     out.push({ kind: 'heading', text: 'Launch dates' });

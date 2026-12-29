@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { type Doc, type Issue, dayLabel, docToday, goalReport, periodOf, rangeLabel, readNotes, readSent, reportPeriod, sentWeekOf, weekEntries, weekOf } from '@gantt/core';
+import { type Doc, type Issue, dayLabel, docToday, goalReport, rangeLabel, readNotes, readSent, reportPeriods, sentWeekOf, weekEntries, weekOf } from '@gantt/core';
 import { reportSvg } from '../reportImage';
 
 /** How many weeks show before "Show all". */
@@ -21,7 +21,8 @@ export function updateWeeks(doc: Doc, _path?: string): UpdateWeek[] {
   const first = days.length ? Math.min(now, weekOf(Math.min(...days))) : now;
   const out: UpdateWeek[] = [];
   for (let week = now; week >= first; week -= 7) {
-    const s = sent.filter((x) => sentWeekOf(x) === week).sort((a, b) => b.on - a.on)[0];
+    // A report posted for several weeks counts for each of them.
+    const s = sent.filter((x) => sentWeekOf(x) <= week && week <= (x.until ?? sentWeekOf(x) + 6)).sort((a, b) => b.on - a.on)[0];
     const logged = weekEntries(doc, week).length;
     out.push({ week, state: s ? 'sent' : 'none', ...(s ? { sentOn: s.on } : {}), logged });
   }
@@ -29,9 +30,9 @@ export function updateWeeks(doc: Doc, _path?: string): UpdateWeek[] {
 }
 
 /**
- * The weekly reports: a card for every finished week (Monday to Sunday) with a picture of its report, made from
- * the log. A card opens that week's report to review, post and share. The week under way gets its card when
- * it's over.
+ * The weekly reports: a card for every report period with a picture of its report, made from the log: a finished week
+ * (Monday to Sunday), or several when weeks went without a report (the latest covers every week since the last posted
+ * one). A card opens that report to review, post and share. The week under way gets its card when it's over.
  */
 export function WeeklyUpdates({ doc, issues, font, logo, weeks, onOpen }: {
   doc: Doc; path: string; issues: Issue[]; font: string; logo: string | null;
@@ -40,12 +41,12 @@ export function WeeklyUpdates({ doc, issues, font, logo, weeks, onOpen }: {
 }) {
   const [all, setAll] = useState(false);
   const today = docToday(doc);
-  const latest = reportPeriod(today).week;
-  const cards = useMemo(() => weeks.filter((w) => w.week <= latest).map((w) => {
-    const { end } = periodOf(w.week, today);
-    const sent = readSent(doc).filter((x) => sentWeekOf(x) === w.week).sort((a, b) => b.on - a.on)[0];
-    return { ...w, end, sentOn: sent?.on, state: sent ? 'sent' as const : 'none' as const, logged: weekEntries(doc, w.week, end).length };
-  }), [doc, weeks, latest, today]);
+  const periods = useMemo(() => reportPeriods(today, doc), [doc, today]);
+  const latest = periods[0]!.week;
+  const cards = useMemo(() => periods.map(({ week, end }) => {
+    const sent = readSent(doc).filter((x) => sentWeekOf(x) === week).sort((a, b) => b.on - a.on)[0];
+    return { week, end, sentOn: sent?.on, state: sent ? 'sent' as const : 'none' as const, logged: weekEntries(doc, week, end).length };
+  }), [doc, periods, weeks]);
   const shown = all ? cards : cards.slice(0, FIRST);
 
   // The pictures: the report as it would be shared, cut to its top.
@@ -91,7 +92,7 @@ export function WeeklyUpdates({ doc, issues, font, logo, weeks, onOpen }: {
         ))}
       </div>
       {cards.length > FIRST && (
-        <div><button className="link strong small" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${cards.length} weeks`}</button></div>
+        <div><button className="link strong small" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${cards.length} reports`}</button></div>
       )}
     </section>
   );

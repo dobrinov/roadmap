@@ -2,8 +2,8 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type AddedLine, type BriefDate, type Concern, type Curation, type Day, type Doc, type InitiativeLine, type Issue, type NoteKind, type ReportItem,
   type UpdateStatus,
-  addSent, askWho, briefCounts, plainText, docToday, doneByArea, openFor, formatLong, goalReport, launchSnapshot, logOnlySummary, parse, periodOf, rangeLabel, reopenReport, reportBrief,
-  reportHtml, reportPeriod, reportPlain, reportPost, saveReview, shortDay,
+  addSent, askWho, briefCounts, plainText, docToday, doneByArea, openFor, formatLong, goalReport, launchSnapshot, logOnlySummary, parse, rangeLabel, reopenReport, reportBrief, reportPeriods,
+  reportHtml, reportPlain, reportPost, saveReview, shortDay,
   areaOverview, workMoved, type AreaLine, SHARE_SECTIONS, type ShareSection,
 } from '@gantt/core';
 import { Icon } from '../icons';
@@ -104,11 +104,16 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
   onClose: () => void;
 }) {
   const today = docToday(doc);
-  const latest = reportPeriod(today).week;
-  const [week, setWeekRaw] = useState<Day>(startWeek !== undefined && startWeek <= latest ? startWeek : latest);
+  // The reports, newest first: the latest runs from the last posted one, so a week without a report goes into it.
+  const periods = useMemo(() => reportPeriods(today, doc), [doc, today]);
+  const latest = periods[0]!.week;
+  // A week inside a longer report opens that report.
+  const periodAt = (w: Day) => periods.find((p) => p.week <= w && w <= p.end) ?? periods.find((p) => p.week === w);
+  const [week, setWeekRaw] = useState<Day>(startWeek !== undefined && startWeek <= latest + 6 ? periodAt(startWeek)?.week ?? startWeek : latest);
   const [note, setNoteMsg] = useState<string | null>(null);
   const flash = (m: string) => { setNoteMsg(m); setTimeout(() => setNoteMsg(null), 2800); };
-  const { end } = periodOf(week, today);
+  const { end } = periods.find((p) => p.week === week) ?? { end: week + 6 };
+  const at = periods.findIndex((p) => p.week === week);
   const saved = useMemo(() => goalReport(doc, week, issues, end), [doc, week, issues, end]);
   const posted = saved.sentOn !== undefined;
 
@@ -397,7 +402,7 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
   const replyOpts = link ? { link, sections } : { sections };
   const post = () => {
     if (!draft) return;
-    commit(addSent(doc, { ...reviewOf(week, draft), on: today, launches: launchSnapshot(doc) }), `Posted the weekly report for ${rangeLabel(week, end)}`);
+    commit(addSent(doc, { ...reviewOf(week, draft), ...(end !== week + 6 ? { until: end } : {}), on: today, launches: launchSnapshot(doc) }), `Posted the weekly report for ${rangeLabel(week, end)}`);
     setChanged(null);
     setMode('review');
     if (link) void copy(link, 'Posted. The link is copied: paste it where leaders will see it.');
@@ -468,14 +473,14 @@ export function ReportPage({ doc, issues, path, platform, font, logo, startWeek,
       <div className="rp-col rb">
         <header className="rp-head">
           <div className="rp-title">
-            <span className="rp-eyebrow">{doc.title ? `${doc.title} · ` : ''}Weekly report{posted ? '' : ' · Draft'}</span>
+            <span className="rp-eyebrow">{doc.title ? `${doc.title} · ` : ''}{end - week > 6 ? `Report for ${Math.round((end - week + 1) / 7)} weeks` : 'Weekly report'}{posted ? '' : ' · Draft'}</span>
             <h1>{rangeLabel(week, end)}</h1>
           </div>
           <div className="rp-head-actions">
             <div className="segmented" role="group" aria-label="Week">
-              <button aria-label="Week before" disabled={dirty} onClick={() => setWeek(week - 7)}><Icon name="left" size={12} /></button>
+              <button aria-label="Report before" disabled={dirty || at < 0 || at >= periods.length - 1} onClick={() => setWeek(periods[at + 1]!.week)}><Icon name="left" size={12} /></button>
               <button aria-pressed={week === latest} disabled={dirty} onClick={() => setWeek(latest)}>Latest</button>
-              <button aria-label="Week after" disabled={dirty || week >= latest} onClick={() => setWeek(week + 7)}><Icon name="right" size={12} /></button>
+              <button aria-label="Report after" disabled={dirty || at <= 0} onClick={() => setWeek(periods[at - 1]!.week)}><Icon name="right" size={12} /></button>
             </div>
             <button className="icon-btn rp-close" aria-label="Close" data-tip="Close (Esc)" onClick={onClose} autoFocus><Icon name="close" size={16} /></button>
           </div>

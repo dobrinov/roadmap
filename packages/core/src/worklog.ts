@@ -162,6 +162,8 @@ export interface SentUpdate extends Curation {
   on: Day;
   /** The week it reported on (its Monday): `week <day>`. Older lines don't say: theirs is the week before they were sent. */
   week?: Day;
+  /** Its last day, when it covers more than one week (weeks that got no report of their own): `until <day>`. */
+  until?: Day;
   headline?: string;
   /** Each initiative's status (by id) as sent. */
   statuses: Record<string, UpdateStatus>;
@@ -300,6 +302,7 @@ function readReportTail(toks: Token[], k: number, s: Omit<SentUpdate, 'on' | 'li
     const t = toks[k]!;
     if (t.quoted) { if (s.headline === undefined && t.text.trim()) s.headline = t.text.trim(); continue; }
     if (t.text === 'week') { const w = dateAt(toks, k + 1); if (w) { s.week = w.day; k = w.next - 1; continue; } }
+    if (t.text === 'until') { const u = dateAt(toks, k + 1); if (u) { s.until = u.day; k = u.next - 1; continue; } }
     if (t.text === 'summary' && toks[k + 1]?.quoted) { if (toks[k + 1]!.text.trim()) s.summary = toks[k + 1]!.text.trim(); k++; continue; }
     if (t.text === 'launch' && toks[k + 1] && !toks[k + 1]!.quoted) {
       const d = dateAt(toks, k + 2);
@@ -438,11 +441,11 @@ function reportTail(s: Omit<SentUpdate, 'on' | 'line'>): string[] {
 }
 
 export function sentLine(s: Omit<SentUpdate, 'line'>): string {
-  return [`posted  on ${fullDate(s.on)}`, s.week !== undefined ? `week ${fullDate(s.week)}` : '', ...reportTail(s)].filter(Boolean).join('  ');
+  return [`posted  on ${fullDate(s.on)}`, s.week !== undefined ? `week ${fullDate(s.week)}` : '', s.until !== undefined ? `until ${fullDate(s.until)}` : '', ...reportTail(s)].filter(Boolean).join('  ');
 }
 
 export function reviewLine(r: Omit<Review, 'line'>): string {
-  return [`review  week ${fullDate(r.week)}`, ...reportTail(r)].filter(Boolean).join('  ');
+  return [`review  week ${fullDate(r.week)}`, r.until !== undefined ? `until ${fullDate(r.until)}` : '', ...reportTail(r)].filter(Boolean).join('  ');
 }
 
 /** A new person id from a name ("Maya Rossi" → "maya"), unique in the team. */
@@ -542,7 +545,7 @@ export function reopenReport(doc: Doc, week: Day): string {
   if (!ready.length) return doc.text;
   const last = ready.sort((a, b) => b.on - a.on)[0]!;
   const text = replaceLines(doc.text, new Map(ready.map((s) => [s.line, null] as [number, null])));
-  const { on: _on, line: _line, launches: _launches, week: _week, ...rest } = last;
+  const { on: _on, line: _line, launches: _launches, week: _week, until: _until, ...rest } = last;
   return saveReview(parse(text), { ...rest, week });
 }
 
