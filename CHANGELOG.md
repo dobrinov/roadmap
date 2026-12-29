@@ -6,6 +6,10 @@ section per release, newest first, with short bullets. The app shows the section
 hasn't seen yet after it updates, and the newest section becomes the release notes.
 -->
 
+## 0.2.45 — 2026-12-29
+
+- **Skip a week's report.** Don't post one week, and the next report covers both weeks, with everything logged in them. It runs from your last posted report, up to four weeks, and says "Report for 2 weeks" at the top.
+
 ## 0.2.44 — 2026-12-22
 
 - **A weekly report you review, then post.** Confirm each area's traffic light (watch or at risk needs a reason), reword or drop lines, add ones the log doesn't have, and post it. It reads high level first: each area at a glance, what we did, what's in the way (asking leaders for help, or just so they know), and launch dates.
